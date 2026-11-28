@@ -321,8 +321,6 @@ func render(t theme, mark wordmark, fs fonts) (string, error) {
 	}
 	n := len(externals)
 	c.box(xx+40+float64(n%3)*205, xy+60+float64(n/3)*78, 185, 60, "Your own", boxOpts{size: 24, dashed: true})
-	c.text(xx+xw/2, xy+xh-160, "uses: github.com/<owner>/<repo>@<SHA>", 20, textOpts{class: "t m"})
-	c.text(xx+xw/2, xy+xh-130, "or a local ./path", 20, textOpts{class: "t m"})
 	c.text(xx+xw/2, xy+xh-85, "release binary named in action.yml,", 20, textOpts{class: "t m"})
 	c.text(xx+xw/2, xy+xh-55, "SHA-256 checked on every start", 20, textOpts{class: "t m"})
 
