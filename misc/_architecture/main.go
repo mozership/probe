@@ -297,13 +297,12 @@ func render(t theme, mark wordmark, fs fonts) (string, error) {
 	}
 	runnerY := 290 + float64(len(engine)-1)*96 + 39
 
-	const bx, by, bw, bh = 1010.0, 230.0, 500.0, 520.0
+	const bx, by, bw, bh = 1010.0, 290.0, 500.0, 366.0
 	c.frame(bx, by, bw, bh, "Built-in Actions", 32, false)
 	for i, name := range []string{"HTTP", "Shell", "SMTP", "SSH", "File", "Embedded"} {
 		col, row := float64(i%2), float64(i/2)
 		c.box(bx+40+col*225, by+50+row*90, 195, 66, name, boxOpts{size: 28})
 	}
-	c.text(bx+bw/2, by+bh-60, "served by the probe binary itself", 20, textOpts{class: "t m"})
 	c.text(bx+bw/2, by+bh-30, "uses: http", 20, textOpts{class: "t m"})
 
 	const xx, xw, xy, xh = 1680.0, 680.0, py, ph
