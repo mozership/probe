@@ -287,23 +287,27 @@ func render(t theme, mark wordmark, fs fonts) (string, error) {
 		num(logoBoxX), num(py), num(px), num(py), num(px), num(py+ph), num(px+pw), num(py+ph), num(px+pw), num(py), num(logoBoxX+logoBoxW), num(py))
 	c.rect(logoBoxX, py-logoH/2-logoPadY, logoBoxW, logoH+2*logoPadY, 4, true, false)
 	c.logo(mark, logoX, py, logoH)
-	c.add(`<rect class="f" x="%s" y="%s" width="56" height="%s"/>`, num(px), num(py), num(ph))
-	c.text(0, 0, "Parser / Validator", 30, textOpts{bold: true, class: "t inv", transform: fmt.Sprintf("translate(%s,%s) rotate(-90)", num(px+38), num(py+ph/2))})
+	const barW = 56.0
+	sideBar := func(x float64, label string) {
+		c.add(`<rect class="f" x="%s" y="%s" width="%s" height="%s"/>`, num(x), num(py), num(barW), num(ph))
+		c.text(0, 0, label, 30, textOpts{bold: true, class: "t inv", transform: fmt.Sprintf("translate(%s,%s) rotate(-90)", num(x+38), num(py+ph/2))})
+	}
+	runnerX := px + pw - barW
+	sideBar(px, "Parser / Validator")
+	sideBar(runnerX, "Action Runner")
 
 	c.text(ex+ew/2, 250, "Workflow Engine", 32, textOpts{bold: true})
-	engine := []string{"Scheduler", "Executor", "Expr", "Guard", "Printer / Reporter", "Action Runner"}
+	engine := []string{"Scheduler", "Executor", "Expr", "Guard", "Printer / Reporter"}
 	for i, label := range engine {
 		c.box(ex, 290+float64(i)*96, ew, 78, label, boxOpts{size: 27})
 	}
-	runnerY := 290 + float64(len(engine)-1)*96 + 39
 
-	const bx, by, bw, bh = 1010.0, 290.0, 500.0, 366.0
+	const bx, by, bw, bh = 977.0, 290.0, 500.0, 336.0
 	c.frame(bx, by, bw, bh, "Built-in Actions", 32, false)
 	for i, name := range []string{"HTTP", "Shell", "SMTP", "SSH", "File", "Embedded"} {
 		col, row := float64(i%2), float64(i/2)
 		c.box(bx+40+col*225, by+50+row*90, 195, 66, name, boxOpts{size: 28})
 	}
-	c.text(bx+bw/2, by+bh-30, "uses: http", 20, textOpts{class: "t m"})
 
 	const xx, xw, xy, xh = 1680.0, 680.0, py, ph
 	c.frame(xx, xy, xw, xh, "External Actions", 32, true)
@@ -324,12 +328,9 @@ func render(t theme, mark wordmark, fs fonts) (string, error) {
 	c.text(xx+xw/2, xy+xh-85, "release binary named in action.yml,", 20, textOpts{class: "t m"})
 	c.text(xx+xw/2, xy+xh-55, "SHA-256 checked on every start", 20, textOpts{class: "t m"})
 
-	const branchX = bx + bw/2
-	c.line(ex+ew, runnerY, xx, runnerY)
-	c.line(branchX, runnerY, branchX, by+bh)
-	c.add(`<circle class="f" cx="%s" cy="%s" r="6"/>`, num(branchX), num(runnerY))
-	c.text(branchX+14, runnerY-24, "gRPC", 19, textOpts{start: true, class: "t m"})
-	c.text(1630, runnerY-14, "gRPC", 19, textOpts{class: "t m"})
+	const linkY = py + ph/2
+	c.line(bx+bw, linkY, runnerX, linkY)
+	c.line(px+pw, linkY, xx, linkY)
 
 	if c.err != nil {
 		return "", c.err
