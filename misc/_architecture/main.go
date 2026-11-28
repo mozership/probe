@@ -288,13 +288,19 @@ func render(t theme, mark wordmark, fs fonts) (string, error) {
 	c.rect(logoBoxX, py-logoH/2-logoPadY, logoBoxW, logoH+2*logoPadY, 4, true, false)
 	c.logo(mark, logoX, py, logoH)
 	const barW = 56.0
-	sideBar := func(x float64, label string) {
-		c.add(`<rect class="f" x="%s" y="%s" width="%s" height="%s"/>`, num(x), num(py), num(barW), num(ph))
-		c.text(0, 0, label, 30, textOpts{bold: true, class: "t inv", transform: fmt.Sprintf("translate(%s,%s) rotate(-90)", num(x+38), num(py+ph/2))})
+	sideBar := func(x float64, label string, filled bool) {
+		class := "t"
+		if filled {
+			c.add(`<rect class="f" x="%s" y="%s" width="%s" height="%s"/>`, num(x), num(py), num(barW), num(ph))
+			class = "t inv"
+		} else {
+			c.rect(x, py, barW, ph, 0, true, false)
+		}
+		c.text(0, 0, label, 30, textOpts{bold: true, class: class, transform: fmt.Sprintf("translate(%s,%s) rotate(-90)", num(x+38), num(py+ph/2))})
 	}
 	runnerX := px + pw - barW
-	sideBar(px, "Parser / Validator")
-	sideBar(runnerX, "Action Runner")
+	sideBar(px, "Parser / Validator", true)
+	sideBar(runnerX, "Action Runner", false)
 
 	c.text(ex+ew/2, 250, "Workflow Engine", 32, textOpts{bold: true})
 	engine := []string{"Scheduler", "Executor", "Expr", "Guard", "Printer / Reporter"}
@@ -302,7 +308,7 @@ func render(t theme, mark wordmark, fs fonts) (string, error) {
 		c.box(ex, 290+float64(i)*96, ew, 78, label, boxOpts{size: 27})
 	}
 
-	const bx, by, bw, bh = 977.0, 290.0, 500.0, 336.0
+	const bx, by, bw, bh = 977.0, 290.0, 500.0, 462.0
 	c.frame(bx, by, bw, bh, "Built-in Actions", 32, false)
 	for i, name := range []string{"HTTP", "Shell", "SMTP", "SSH", "File", "Embedded"} {
 		col, row := float64(i%2), float64(i/2)
