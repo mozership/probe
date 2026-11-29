@@ -12,9 +12,6 @@ import (
 	"unicode/utf8"
 )
 
-// redactedValue replaces the value of a header that carries credentials.
-const redactedValue = "<redacted>"
-
 // MinLength is the fewest characters a value must have to be masked inside
 // other text. A shorter value, such as 1, ok or dev, is as likely to stand
 // inside an unrelated word as for itself: replacing it wherever it appears
@@ -215,15 +212,6 @@ func (m *Masker) String(s string) string {
 		s = r.Replace(s)
 	}
 	return redactURLPasswords(s)
-}
-
-// secretPrefix starts what a secret value is replaced by, <secret:NAME>.
-const secretPrefix = "<secret:"
-
-// Hides reports whether s holds what a masker writes in place of a value it
-// hides: a secret's label, or what a credential is shown as.
-func Hides(s string) bool {
-	return strings.Contains(s, secretPrefix) || strings.Contains(s, redactedValue)
 }
 
 // number returns the label of a value too short to mask inside other text

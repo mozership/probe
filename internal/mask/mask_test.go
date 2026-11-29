@@ -305,17 +305,3 @@ func TestGeneration(t *testing.T) {
 		t.Errorf("Generation() after learning a short credential = %d, want another than %d", got, g)
 	}
 }
-
-func TestHides(t *testing.T) {
-	m := New([]string{"S"}, map[string]string{"S": "sekret"})
-	for _, s := range []string{m.String("a sekret"), redactedValue, "x" + redactedValue, m.String("https://u:p@h/")} {
-		if !Hides(s) {
-			t.Errorf("Hides(%q) = false", s)
-		}
-	}
-	for _, s := range []string{"", "plain", "<secret", "redacted"} {
-		if Hides(s) {
-			t.Errorf("Hides(%q) = true", s)
-		}
-	}
-}
