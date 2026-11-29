@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -272,6 +273,16 @@ func TestCmd_errorf(t *testing.T) {
 	c.errorf("%s: %v", "w.yml", "100%")
 	if got, want := fmt.Sprint(c.errWriter), "[ERROR] w.yml: 100%\n"; got != want {
 		t.Errorf("errorf() wrote %q, want %q", got, want)
+	}
+}
+
+func TestCmd_fail(t *testing.T) {
+	c := newBufferCmd()
+	if got := c.fail(errors.New("100% wrong")); got != probe.ExitConfigError {
+		t.Errorf("fail() = %d, want %d", got, probe.ExitConfigError)
+	}
+	if got, want := fmt.Sprint(c.errWriter), "[ERROR] 100% wrong\n"; got != want {
+		t.Errorf("fail() wrote %q, want %q", got, want)
 	}
 }
 

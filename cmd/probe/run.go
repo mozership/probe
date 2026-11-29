@@ -15,12 +15,10 @@ import (
 func (c *Cmd) runProbe() int {
 	p := c.newProbe(c.WorkflowPath)
 	if err := c.configure(&p.Config); err != nil {
-		c.errorf("%v", err)
-		return probe.ExitConfigError
+		return c.fail(err)
 	}
 	if err := p.Do(); err != nil {
-		c.errorf("%v", err)
-		return probe.ExitConfigError
+		return c.fail(err)
 	}
 	return p.ExitStatus()
 }

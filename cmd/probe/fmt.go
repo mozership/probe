@@ -31,8 +31,7 @@ func (c *Cmd) runFmt() int {
 
 	files, err := fmtFiles(args)
 	if err != nil {
-		c.errorf("%v", err)
-		return probe.ExitConfigError
+		return c.fail(err)
 	}
 
 	code := probe.ExitOK
@@ -59,8 +58,7 @@ func (c *Cmd) runFmt() int {
 func (c *Cmd) fmtStdin() int {
 	src, err := io.ReadAll(c.inReader)
 	if err != nil {
-		c.errorf("%v", err)
-		return probe.ExitConfigError
+		return c.fail(err)
 	}
 	out, err := yamlfmt.Format(src)
 	if err != nil {

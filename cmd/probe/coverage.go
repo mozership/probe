@@ -23,8 +23,7 @@ func (c *Cmd) runCoverage() int {
 
 	r, err := oas.ReadReport(c.SubCommandArgs[1])
 	if err != nil {
-		c.errorf("%v", err)
-		return probe.ExitConfigError
+		return c.fail(err)
 	}
 	// The steps of the jobs a run narrowed with --job left out are not in
 	// the report, so the coverage is less than that of the workflow.
@@ -39,12 +38,10 @@ func (c *Cmd) runCoverage() int {
 	}
 	cov, err := newCoverage(c.SubCommandArgs[0], r)
 	if err != nil {
-		c.errorf("%v", err)
-		return probe.ExitConfigError
+		return c.fail(err)
 	}
 	if err := cov.Write(c.outWriter); err != nil {
-		c.errorf("%v", err)
-		return probe.ExitConfigError
+		return c.fail(err)
 	}
 	return 0
 }

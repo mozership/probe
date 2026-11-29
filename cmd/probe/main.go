@@ -224,6 +224,13 @@ func (c *Cmd) errorf(format string, a ...any) {
 	_, _ = fmt.Fprintf(c.errWriter, "[ERROR] "+format+"\n", a...)
 }
 
+// fail writes err, as errorf does, and returns the exit status of an error
+// in how the command is used.
+func (c *Cmd) fail(err error) int {
+	c.errorf("%v", err)
+	return probe.ExitConfigError
+}
+
 // usageError writes an error, as errorf does, and then usage, which tells
 // how the command is used.
 func (c *Cmd) usageError(usage, format string, a ...any) {
