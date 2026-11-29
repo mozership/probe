@@ -276,3 +276,13 @@ func TestLoadEnvFiles(t *testing.T) {
 		t.Errorf("loadEnvFiles() = %v, want the file and the line", err)
 	}
 }
+
+func TestFlagOrEnv(t *testing.T) {
+	t.Setenv("PROBE_TEST_FLAG_OR_ENV", "env")
+	if got := flagOrEnv("flag", "PROBE_TEST_FLAG_OR_ENV"); got != "flag" {
+		t.Errorf("flagOrEnv of a given flag = %q, want flag", got)
+	}
+	if got := flagOrEnv("", "PROBE_TEST_FLAG_OR_ENV"); got != "env" {
+		t.Errorf("flagOrEnv of a flag not given = %q, want env", got)
+	}
+}

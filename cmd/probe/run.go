@@ -14,77 +14,76 @@ import (
 
 func (c *Cmd) runProbe() int {
 	p := c.newProbe(c.WorkflowPath)
-	p.Config.Trace = c.Trace
-	if c.Timing {
-		p.Config.Timing = true
-	}
-
-	// The flag wins over PROBE_OUTPUT, which in turn wins over auto detection.
-	outputMode := c.Output
-	if outputMode == "" {
-		outputMode = os.Getenv("PROBE_OUTPUT")
-	}
-	mode, err := probe.ParseOutputMode(outputMode)
-	if err != nil {
+	if err := c.configure(&p.Config); err != nil {
 		c.errorf("%v", err)
 		return probe.ExitConfigError
 	}
-	p.Config.Output = mode
-
-	// Likewise the flag wins over PROBE_REPORT.
-	spec := c.Report
-	if spec == "" {
-		spec = os.Getenv("PROBE_REPORT")
-	}
-	reports, err := report.ParseTargets(spec)
-	if err != nil {
-		c.errorf("%v", err)
-		return probe.ExitConfigError
-	}
-	p.Config.Reports = reports
-
-	// And over PROBE_BASELINE. The file is read before the run, so that a
-	// run is not made for reports that cannot be compared.
-	baseline := c.Baseline
-	if baseline == "" {
-		baseline = os.Getenv("PROBE_BASELINE")
-	}
-	if baseline != "" {
-		r, err := report.ReadBaseline(baseline)
-		if err != nil {
-			c.errorf("--baseline: %v", err)
-			return probe.ExitConfigError
-		}
-		p.Config.Baseline = r
-	}
-
-	guard, err := c.guard()
-	if err != nil {
-		c.errorf("%v", err)
-		return probe.ExitConfigError
-	}
-	p.Config.Guard = guard
-
-	// The files give variables for the vars of the workflow to read, as
-	// they read the environment.
-	env, err := loadEnvFiles(c.EnvFiles)
-	if err != nil {
-		c.errorf("--env-file: %v", err)
-		return probe.ExitConfigError
-	}
-	p.Config.Env = env
-	vars, err := c.vars()
-	if err != nil {
-		c.errorf("--vars-file: %v", err)
-		return probe.ExitConfigError
-	}
-	p.Config.Vars = vars
-
 	if err := p.Do(); err != nil {
 		c.errorf("%v", err)
 		return probe.ExitConfigError
 	}
 	return p.ExitStatus()
+}
+
+// configure sets what the flags, and the environment variables of those not
+// given, tell of the run of a workflow.
+func (c *Cmd) configure(cfg *probe.Config) error {
+	cfg.Trace = c.Trace
+	if c.Timing {
+		cfg.Timing = true
+	}
+
+	// PROBE_OUTPUT in turn wins over auto detection.
+	mode, err := probe.ParseOutputMode(flagOrEnv(c.Output, "PROBE_OUTPUT"))
+	if err != nil {
+		return err
+	}
+	cfg.Output = mode
+
+	reports, err := report.ParseTargets(flagOrEnv(c.Report, "PROBE_REPORT"))
+	if err != nil {
+		return err
+	}
+	cfg.Reports = reports
+
+	// The file is read before the run, so that a run is not made for
+	// reports that cannot be compared.
+	if baseline := flagOrEnv(c.Baseline, "PROBE_BASELINE"); baseline != "" {
+		r, err := report.ReadBaseline(baseline)
+		if err != nil {
+			return fmt.Errorf("--baseline: %w", err)
+		}
+		cfg.Baseline = r
+	}
+
+	guard, err := c.guard()
+	if err != nil {
+		return err
+	}
+	cfg.Guard = guard
+
+	// The files give variables for the vars of the workflow to read, as
+	// they read the environment.
+	env, err := loadEnvFiles(c.EnvFiles)
+	if err != nil {
+		return fmt.Errorf("--env-file: %w", err)
+	}
+	cfg.Env = env
+	vars, err := c.vars()
+	if err != nil {
+		return fmt.Errorf("--vars-file: %w", err)
+	}
+	cfg.Vars = vars
+	return nil
+}
+
+// flagOrEnv returns the value of a flag, or the environment variable env
+// when the flag is not given.
+func flagOrEnv(flag, env string) string {
+	if flag != "" {
+		return flag
+	}
+	return os.Getenv(env)
 }
 
 // newProbe returns the Probe of the workflow at path, with the built-in
