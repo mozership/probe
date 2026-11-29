@@ -1,5 +1,6 @@
-// Package fielderr rewrites the paths of the *expr.FieldError joined into an
-// error, so that a path names the value from where the error is reported.
+// Package fielderr rewrites the *expr.FieldError joined into an error: their
+// paths, so that a path names the value from where the error is reported,
+// and the errors of credentials, so that they quote none.
 package fielderr
 
 import (
