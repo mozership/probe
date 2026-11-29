@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sync"
 	"testing"
 
 	"github.com/mozership/probe/internal/expr"
@@ -387,5 +388,28 @@ func TestStepRepeatCounterUpdate(t *testing.T) {
 	}
 	if counter.Name != "Test Step" {
 		t.Errorf("Expected Name to be 'Test Step', got %s", counter.Name)
+	}
+}
+
+func TestStep_updateCounter(t *testing.T) {
+	step := &stepRun{Step: &Step{ID: "probe", Test: "res.code == 200"}, idx: 2}
+	jCtx := &JobContext{repeat: newJobRepeat(5, 1)}
+
+	var wg sync.WaitGroup
+	for range 10 {
+		wg.Go(func() {
+			step.updateCounter(jCtx, "Probe", func(c *outcome.RepeatCounter) {
+				c.SuccessCount++
+			})
+		})
+	}
+	wg.Wait()
+
+	got := jCtx.repeat.counters[step.counterKey()]
+	if got.ID != "probe" || got.Name != "Probe" || got.Test != "res.code == 200" || got.RepeatTotal != 4 {
+		t.Errorf("counter = %+v, want it started with the step's id, name, test and the counted runs", got)
+	}
+	if got.SuccessCount != 10 {
+		t.Errorf("SuccessCount = %d, want 10", got.SuccessCount)
 	}
 }
