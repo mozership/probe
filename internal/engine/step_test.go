@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"os"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -956,5 +958,187 @@ func TestStep_IDAt(t *testing.T) {
 	}
 	if got := (&Step{}).IDAt(2); got != "step_2" {
 		t.Errorf("idAt of a step without one = %q, want step_2", got)
+	}
+}
+
+func TestStep_verdict(t *testing.T) {
+	tests := []struct {
+		name         string
+		test         string
+		uses         string
+		needsNoCheck []string
+		wantStatus   outcome.Status
+		wantFailed   bool
+		wantOutput   bool
+	}{
+		{name: "a test that holds passes", test: "res.code == 0", wantStatus: outcome.StatusSuccess},
+		{name: "a test that does not hold fails the job", test: "res.code == 1", wantStatus: outcome.StatusError, wantFailed: true, wantOutput: true},
+		{name: "an action that needs no check passes", uses: "hello", needsNoCheck: []string{"hello"}, wantStatus: outcome.StatusSuccess},
+		{name: "a step that nothing checks is a warning", uses: "hello", wantStatus: outcome.StatusWarning},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			st := &stepRun{Step: &Step{Test: tt.test, Uses: tt.uses}, expr: &expr.Expr{}, ctx: StepContext{Res: map[string]any{"code": 0}}}
+			jCtx := &JobContext{
+				runEnv: &runEnv{
+					Config:  Config{NeedsNoCheck: tt.needsNoCheck},
+					Printer: newBufferPrinter(),
+					Outcome: outcome.New(),
+				},
+			}
+
+			status := st.verdict(jCtx)
+			if status != tt.wantStatus {
+				t.Errorf("status = %v, want %v", status, tt.wantStatus)
+			}
+			if out := failureTextOf(st.failure, st.Test); (out != "") != tt.wantOutput {
+				t.Errorf("output = %q, want one: %v", out, tt.wantOutput)
+			}
+			if jCtx.Failed != tt.wantFailed {
+				t.Errorf("Failed = %v, want %v", jCtx.Failed, tt.wantFailed)
+			}
+			if got := jCtx.Outcome.HasFailure(outcome.FailureAssertion); got != tt.wantFailed {
+				t.Errorf("assertion failure recorded = %v, want %v", got, tt.wantFailed)
+			}
+			if (st.failure != nil) != tt.wantFailed {
+				t.Errorf("failure = %+v, want one: %v", st.failure, tt.wantFailed)
+			}
+		})
+	}
+}
+
+func TestStep_handleRepeatExecution_AccumulatesEchoes(t *testing.T) {
+	step := &stepRun{
+		Step: &Step{
+			Echo: "iteration {{vars.i}}",
+		},
+		idx:  1,
+		expr: &expr.Expr{},
+	}
+
+	jCtx := &JobContext{
+		runEnv: &runEnv{
+			Printer: newBufferPrinter(),
+			Outcome: outcome.New(),
+		},
+		repeat: &jobRepeat{
+			counters: make(map[int]outcome.RepeatCounter),
+			total:    3,
+		},
+		CurrentJobID: "job-1",
+	}
+	jCtx.Outcome.Jobs["job-1"] = &outcome.Job{JobID: "job-1"}
+
+	// Runs are counted from 0, as the executor counts them.
+	for i := range 3 {
+		jCtx.RepeatCurrent = i
+		step.ctx = StepContext{
+			Vars: map[string]any{"i": i + 1},
+		}
+		step.handleRepeatExecution(jCtx, "Repeat Step", false)
+	}
+
+	counter, ok := jCtx.repeat.counters[step.idx]
+	if !ok {
+		t.Fatal("StepCounters[1] missing")
+	}
+	if got := len(counter.Echoes); got != 3 {
+		t.Fatalf("Echoes length = %d, want 3", got)
+	}
+	for i, out := range counter.Echoes {
+		if want := fmt.Sprintf("iteration %d", i+1); out != want {
+			t.Errorf("Echoes[%d] = %q, want %q", i, out, want)
+		}
+	}
+
+	// The runs themselves add no result; the executor makes one from the
+	// counter once they are done.
+	if got := len(jCtx.Outcome.Jobs["job-1"].StepResults); got != 0 {
+		t.Fatalf("StepResults length = %d after the runs, want 0", got)
+	}
+	e := &Executor{job: &Job{ID: "job-1", Steps: []*Step{{Name: "first"}, step.Step}}}
+	e.appendRepeatStepResults(jCtx)
+
+	stepResults := jCtx.Outcome.Jobs["job-1"].StepResults
+	if len(stepResults) != 1 {
+		t.Fatalf("StepResults length = %d, want 1", len(stepResults))
+	}
+	if stepResults[0].Echo != "" || stepResults[0].HasEcho {
+		t.Errorf("StepResult.Echo should be empty for repeat steps, got %q", stepResults[0].Echo)
+	}
+	if stepResults[0].RepeatCounter == nil {
+		t.Fatal("StepResult.RepeatCounter is nil")
+	}
+	if got := len(stepResults[0].RepeatCounter.Echoes); got != 3 {
+		t.Errorf("StepResult.RepeatCounter.Echoes length = %d, want 3", got)
+	}
+}
+
+func TestStepRepeatCounterUpdate(t *testing.T) {
+	// Test counter update logic
+	jCtx := &JobContext{
+		runEnv: &runEnv{
+			Printer: newBufferPrinter(),
+		},
+		repeat: &jobRepeat{
+			total:    10,
+			counters: make(map[int]outcome.RepeatCounter),
+		},
+		RepeatCurrent: 3,
+	}
+
+	step := &stepRun{
+		Step: &Step{
+			Name: "Test Step",
+			Test: "true", // Always success
+		},
+		idx:  0,
+		expr: &expr.Expr{},
+	}
+
+	// Capture stdout to avoid test output noise
+	oldStdout := os.Stdout
+	os.Stdout, _ = os.Open(os.DevNull)
+	defer func() { os.Stdout = oldStdout }()
+
+	// Execute multiple times
+	for i := 1; i <= 3; i++ {
+		jCtx.RepeatCurrent = i
+		step.handleRepeatExecution(jCtx, "Test Step", false) // false = no error
+	}
+
+	// Check final counter state
+	counter := jCtx.repeat.counters[0]
+	if counter.SuccessCount != 3 {
+		t.Errorf("Expected SuccessCount to be 3, got %d", counter.SuccessCount)
+	}
+	if counter.FailureCount != 0 {
+		t.Errorf("Expected FailureCount to be 0, got %d", counter.FailureCount)
+	}
+	if counter.Name != "Test Step" {
+		t.Errorf("Expected Name to be 'Test Step', got %s", counter.Name)
+	}
+}
+
+func TestStep_updateCounter(t *testing.T) {
+	step := &stepRun{Step: &Step{ID: "probe", Test: "res.code == 200"}, idx: 2}
+	jCtx := &JobContext{repeat: newJobRepeat(5, 1)}
+
+	var wg sync.WaitGroup
+	for range 10 {
+		wg.Go(func() {
+			step.updateCounter(jCtx, "Probe", func(c *outcome.RepeatCounter) {
+				c.SuccessCount++
+			})
+		})
+	}
+	wg.Wait()
+
+	got := jCtx.repeat.counters[step.counterKey()]
+	if got.ID != "probe" || got.Name != "Probe" || got.Test != "res.code == 200" || got.RepeatTotal != 4 {
+		t.Errorf("counter = %+v, want it started with the step's id, name, test and the counted runs", got)
+	}
+	if got.SuccessCount != 10 {
+		t.Errorf("SuccessCount = %d, want 10", got.SuccessCount)
 	}
 }
