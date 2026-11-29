@@ -11,68 +11,49 @@ import (
 	"github.com/mozership/probe"
 )
 
-func TestCmd_isValid(t *testing.T) {
-	c := newBufferCmd()
-
+func TestLookupFlag(t *testing.T) {
 	tests := []struct {
-		name     string
-		flag     string
-		expected bool
+		name string
+		want string
+		ok   bool
 	}{
-		{
-			name:     "valid short flag",
-			flag:     "-help",
-			expected: true,
-		},
-		{
-			name:     "valid long flag",
-			flag:     "--help",
-			expected: true,
-		},
-		{
-			name:     "invalid flag",
-			flag:     "--invalid",
-			expected: false,
-		},
-		{
-			name:     "invalid short flag",
-			flag:     "-invalid",
-			expected: false,
-		},
-		{
-			name:     "valid verbose flag",
-			flag:     "--verbose",
-			expected: true,
-		},
-		{
-			name:     "valid timing flag",
-			flag:     "--timing",
-			expected: true,
-		},
-		{
-			name:     "valid v flag (shorthand)",
-			flag:     "-v",
-			expected: true,
-		},
-		{
-			name:     "valid h flag (shorthand)",
-			flag:     "-h",
-			expected: true,
-		},
-		{
-			name:     "valid version flag",
-			flag:     "--version",
-			expected: true,
-		},
+		{"help", "help", true},
+		{"h", "help", true},
+		{"verbose", "verbose", true},
+		{"v", "verbose", true},
+		{"vv", "vv", true},
+		{"allow-host", "allow-host", true},
+		{"invalid", "", false},
+		{"", "", false},
 	}
-
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := c.isValid(tt.flag)
-			if result != tt.expected {
-				t.Errorf("isValid(%q) = %v, want %v", tt.flag, result, tt.expected)
+		f, ok := lookupFlag(tt.name)
+		if ok != tt.ok || f.long != tt.want {
+			t.Errorf("lookupFlag(%q) = %q, %v, want %q, %v", tt.name, f.long, ok, tt.want, tt.ok)
+		}
+	}
+}
+
+// Every flag in flagSpecs is one parseArgs takes, by each of its names.
+func TestCmd_parseArgs_everyFlag(t *testing.T) {
+	values := map[string]string{"output": "auto", "report": "json", "var": "a=b"}
+	for _, f := range flagSpecs {
+		for _, name := range []string{"--" + f.long, "-" + f.short} {
+			if name == "-" || f.long == "vv" && name != "-vv" {
+				continue
 			}
-		})
+			args := []string{name}
+			if f.takesValue {
+				v, ok := values[f.long]
+				if !ok {
+					v = "x"
+				}
+				args = append(args, v)
+			}
+			if err := newBufferCmd().parseArgs(args); err != nil {
+				t.Errorf("parseArgs(%q) = %v, want no error", args, err)
+			}
+		}
 	}
 }
 

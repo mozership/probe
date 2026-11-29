@@ -89,27 +89,25 @@ type Cmd struct {
 	guardFlags map[string]bool
 	// firstFile is the first workflow file given before any --, checked
 	// as a possibly mistyped subcommand.
-	firstFile  string
-	validFlags []string
-	ver        string
-	rev        string
-	inReader   io.Reader
-	outWriter  io.Writer
-	errWriter  io.Writer
-	mocking    bool
+	firstFile string
+	ver       string
+	rev       string
+	inReader  io.Reader
+	outWriter io.Writer
+	errWriter io.Writer
+	mocking   bool
 }
 
 func newCmd() *Cmd {
 	info, ok := debug.ReadBuildInfo()
 	ver, rev := resolveVersion(version, commit, info, ok)
 	return &Cmd{
-		validFlags: []string{"help", "h", "version", "timing", "verbose", "v", "vv", "mermaid", "check", "output", "report", "baseline", "read-only", "allow-host", "allow-action", "var", "vars-file", "env-file", "job"},
-		ver:        ver,
-		rev:        rev,
-		inReader:   os.Stdin,
-		outWriter:  os.Stdout,
-		errWriter:  os.Stderr,
-		mocking:    false,
+		ver:       ver,
+		rev:       rev,
+		inReader:  os.Stdin,
+		outWriter: os.Stdout,
+		errWriter: os.Stderr,
+		mocking:   false,
 	}
 }
 
@@ -205,30 +203,13 @@ Options:`
 }
 
 func (c *Cmd) printOptions() {
-	options := []struct {
-		short, long, description string
-	}{
-		{"-h", "--help", "Show command usage"},
-		{"", "--version", "Show version information"},
-		{"", "--timing", "Show timing (start time, response time)"},
-		{"-v", "--verbose", "Show each step's request, response and test; -vv also how actions are run"},
-		{"", "--output", "Report output: auto, spinner or stream (env: PROBE_OUTPUT)"},
-		{"", "--report", "Write reports: json, junit, markdown, github-summary as format[=path],... (env: PROBE_REPORT)"},
-		{"", "--baseline", "Compare the response times to those of a --report json file (env: PROBE_BASELINE)"},
-		{"", "--read-only", "Refuse what writes, such as an HTTP POST or an UPDATE (env: PROBE_READ_ONLY)"},
-		{"", "--allow-host", "Refuse connecting to hosts but these, as host[:port] or *.domain,... (env: PROBE_ALLOW_HOSTS)"},
-		{"", "--allow-action", "Run these actions under --read-only or --allow-host although they do not keep to them (env: PROBE_ALLOW_ACTIONS)"},
-		{"", "--var", "Give a var of the workflow as name=value, in place of what it writes; can be repeated"},
-		{"", "--vars-file", "Give vars of the workflow as a JSON object read from a file, or from the standard input as -"},
-		{"", "--env-file", "Read variables for the vars from files of NAME=value lines, as file,...; can be repeated"},
-		{"", "--job", "Run only these jobs, by id or name, as job,..., with the jobs they need and the always jobs after them; can be repeated"},
-	}
-
-	for _, opt := range options {
-		if opt.short != "" {
-			_, _ = fmt.Fprintf(c.errWriter, "  %s, %-14s %s\n", opt.short, opt.long, opt.description)
-		} else {
-			_, _ = fmt.Fprintf(c.errWriter, "      %-14s %s\n", opt.long, opt.description)
+	for _, f := range flagSpecs {
+		switch {
+		case f.description == "":
+		case f.short != "":
+			_, _ = fmt.Fprintf(c.errWriter, "  -%s, --%-12s %s\n", f.short, f.long, f.description)
+		default:
+			_, _ = fmt.Fprintf(c.errWriter, "      --%-12s %s\n", f.long, f.description)
 		}
 	}
 }
