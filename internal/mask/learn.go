@@ -74,7 +74,7 @@ func collectSensitive(v any, found *[]string) {
 				addCredentials(k, found, from)
 				continue
 			}
-			if dsn, ok := e.(string); ok && holdsURL(k) {
+			if dsn, ok := e.(string); ok && HoldsURL(k) {
 				*found = append(*found, dsnPassword(dsn)...)
 				continue
 			}
@@ -87,7 +87,7 @@ func collectSensitive(v any, found *[]string) {
 				from := len(*found)
 				*found = append(*found, s)
 				addCredentials(k, found, from)
-			case holdsURL(k):
+			case HoldsURL(k):
 				*found = append(*found, dsnPassword(s)...)
 			}
 		}

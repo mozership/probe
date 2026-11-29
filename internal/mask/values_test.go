@@ -157,3 +157,22 @@ func TestMasker_Data(t *testing.T) {
 		t.Errorf("nil Data = %v", got)
 	}
 }
+
+// A map of strings is masked by its keys as Map masks a request.
+func TestMasker_ValueOfStringMapAsMap(t *testing.T) {
+	m := New([]string{"TOKEN"}, map[string]string{"TOKEN": "s3cr3t-token"})
+	strs := map[string]string{
+		"Authorization": "Bearer abc",
+		"cookie":        "a",
+		"url":           "redis://app:pw@host/0",
+		"dsn":           "postgres://app:secret@db/main",
+		"note":          "uses s3cr3t-token",
+	}
+	anys := make(map[string]any, len(strs))
+	for k, v := range strs {
+		anys[k] = v
+	}
+	if got, want := m.Value(strs), any(m.Map(anys)); !reflect.DeepEqual(got, want) {
+		t.Errorf("Value() = %v, want %v as Map gives", got, want)
+	}
+}

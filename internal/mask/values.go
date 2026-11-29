@@ -12,17 +12,22 @@ func (m *Masker) Map(data map[string]any) map[string]any {
 	}
 	out := make(map[string]any, len(data))
 	for k, v := range data {
-		if sensitiveKeys[strings.ToLower(k)] {
-			out[k] = redacted(v)
-			continue
-		}
-		if s, ok := v.(string); ok && holdsURL(k) {
-			out[k] = redactURLPassword(m.leaf(s))
-			continue
-		}
-		out[k] = m.value(v)
+		out[k] = m.keyed(k, v)
 	}
 	return out
+}
+
+// keyed returns v, the value under key in a request or a response, with
+// secret values hidden: a credential's outright, and the password of a URL
+// under dsn or url whatever its length.
+func (m *Masker) keyed(key string, v any) any {
+	if sensitiveKeys[strings.ToLower(key)] {
+		return redacted(v)
+	}
+	if s, ok := v.(string); ok && HoldsURL(key) {
+		return redactURLPassword(m.leaf(s))
+	}
+	return m.value(v)
 }
 
 // Data returns v, a value a workflow gives on, with secret values and the
@@ -101,15 +106,7 @@ func (m *Masker) value(v any) any {
 	case map[string]string:
 		out := make(map[string]any, len(val))
 		for k, s := range val {
-			if sensitiveKeys[strings.ToLower(k)] {
-				out[k] = redactedValue
-				continue
-			}
-			if holdsURL(k) {
-				out[k] = redactURLPassword(m.leaf(s))
-				continue
-			}
-			out[k] = m.leaf(s)
+			out[k] = m.keyed(k, s)
 		}
 		return out
 	case []any:

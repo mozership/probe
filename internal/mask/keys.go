@@ -34,9 +34,9 @@ const dsnKey = "dsn"
 // is written there is worth showing in a message.
 const urlKey = "url"
 
-// holdsURL reports whether the parameter named key holds a URL whose
-// password is a credential.
-func holdsURL(key string) bool {
+// HoldsURL reports whether the parameter named key holds a URL whose
+// password is a credential, as dsn and url do.
+func HoldsURL(key string) bool {
 	k := strings.ToLower(key)
 	return k == dsnKey || k == urlKey
 }
@@ -48,12 +48,6 @@ func holdsURL(key string) bool {
 func HoldsCredential(key string) bool {
 	k := strings.ToLower(key)
 	return sensitiveKeys[k] || k == dsnKey
-}
-
-// HoldsURL reports whether the parameter named key holds a URL whose
-// password is a credential, as dsn and url do.
-func HoldsURL(key string) bool {
-	return holdsURL(key)
 }
 
 // basicAuthKey names the parameter of the http action that holds the username
