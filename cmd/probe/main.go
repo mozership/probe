@@ -12,14 +12,10 @@ import (
 	"github.com/fatih/color"
 	"github.com/mattn/go-isatty"
 	"github.com/mozership/probe"
-	"github.com/mozership/probe/internal/actionref"
 	"github.com/mozership/probe/internal/actions"
 	"github.com/mozership/probe/internal/envfile"
-	"github.com/mozership/probe/internal/oas"
-	"github.com/mozership/probe/internal/protocoverage"
 	"github.com/mozership/probe/internal/report"
 	"github.com/mozership/probe/internal/suggest"
-	"github.com/mozership/probe/internal/thirdparty"
 	"github.com/mozership/probe/internal/varsfile"
 	"github.com/mozership/probe/sdk"
 )
@@ -441,19 +437,10 @@ func (c *Cmd) printOptions() {
 }
 
 // The usages written after an error in how the command is used, each ending
-// in a newline. fmtUsage is with the fmt subcommand.
+// in a newline. Those of the subcommands are with them.
 const (
-	tryHelp           = "try --help to know more\n"
-	genUsage          = "Usage: probe gen <openapi-file>\n"
-	dagUsage          = "Usage: probe dag [--mermaid] [--job <job>] <workflow-file>...\n"
-	jobUsage          = "Usage: probe --job <job> <workflow-file>...\n       probe dag [--mermaid] [--job <job>] <workflow-file>...\n"
-	checkUsage        = "Usage: probe check <workflow-file>...\n"
-	coverageUsage     = "Usage: probe coverage <openapi-file|proto-file> <report-file>\n"
-	guideUsage        = "Usage: probe guide [topic]\n       probe guide <action> [workflow-file]\n"
-	skillUsage        = "Usage: probe skill [install [dir]]\n"
-	manifestInitUsage = "Usage: probe manifest init <owner>/<repo>\n"
-	manifestUsage     = manifestInitUsage + "       probe manifest <tag> <checksums-file> [action-file]\n"
-	licensesUsage     = "Usage: probe licenses [package]\n"
+	tryHelp  = "try --help to know more\n"
+	jobUsage = "Usage: probe --job <job> <workflow-file>...\n       probe dag [--mermaid] [--job <job>] <workflow-file>...\n"
 )
 
 // errorf writes an error to the error writer, as a line that starts with
@@ -552,26 +539,6 @@ func (c *Cmd) runSubCommand() int {
 	}
 }
 
-func (c *Cmd) runGen() int {
-	if len(c.SubCommandArgs) == 0 {
-		c.usageError(genUsage, "OpenAPI spec file is required")
-		return probe.ExitConfigError
-	}
-	if len(c.SubCommandArgs) > 1 {
-		c.usageError(genUsage, "gen takes one OpenAPI spec file, not %d", len(c.SubCommandArgs))
-		return probe.ExitConfigError
-	}
-
-	output, err := oas.Generate(c.SubCommandArgs[0])
-	if err != nil {
-		c.errorf("%v", err)
-		return probe.ExitConfigError
-	}
-
-	_, _ = fmt.Fprint(c.outWriter, output)
-	return 0
-}
-
 func (c *Cmd) runProbe() int {
 	p := c.newProbe(c.WorkflowPath)
 	p.Config.Trace = c.Trace
@@ -656,32 +623,6 @@ func (c *Cmd) newProbe(path string) *probe.Probe {
 	p.Config.Warn = c.errWriter
 	p.Config.Jobs = c.Jobs
 	return p
-}
-
-func (c *Cmd) runDag() int {
-	if len(c.SubCommandArgs) == 0 {
-		c.usageError(dagUsage, "workflow file is required")
-		return probe.ExitConfigError
-	}
-
-	if c.mocking {
-		return 0
-	}
-
-	p := c.newProbe(strings.Join(c.SubCommandArgs, ","))
-	var graph string
-	var err error
-	if c.DagMermaid {
-		graph, err = p.DagMermaid()
-	} else {
-		graph, err = p.DagAscii()
-	}
-	if err != nil {
-		c.errorf("%v", err)
-		return probe.ExitConfigError
-	}
-	_, _ = fmt.Fprint(c.outWriter, graph)
-	return 0
 }
 
 // parseVar reads a --var, name=value. The value is all that comes after the
@@ -801,238 +742,6 @@ func splitList(s string) []string {
 		}
 	}
 	return out
-}
-
-// runCheck prints what is wrong or weak in a workflow, without running it.
-// It exits with 2 when it finds an error, and with 0 when it finds only
-// warnings or nothing.
-func (c *Cmd) runCheck() int {
-	if len(c.SubCommandArgs) == 0 {
-		c.usageError(checkUsage, "workflow file is required")
-		return probe.ExitConfigError
-	}
-
-	opts := actions.CheckOptions()
-	opts.Manifest = actionref.ReadManifest
-	findings, err := probe.Check(strings.Join(c.SubCommandArgs, ","), opts)
-	if err != nil {
-		c.errorf("%v", err)
-		return probe.ExitConfigError
-	}
-
-	errs, warnings := 0, 0
-	for _, f := range findings {
-		_, _ = fmt.Fprintln(c.outWriter, f.String())
-		if f.Severity == probe.SeverityError {
-			errs++
-		} else {
-			warnings++
-		}
-	}
-	if len(findings) == 0 {
-		_, _ = fmt.Fprintln(c.outWriter, "No problems found")
-		return 0
-	}
-	_, _ = fmt.Fprintf(c.outWriter, "\n%s, %s\n", plural(errs, "error"), plural(warnings, "warning"))
-	if errs > 0 {
-		return probe.ExitConfigError
-	}
-	return 0
-}
-
-func plural(n int, word string) string {
-	if n == 1 {
-		return "1 " + word
-	}
-	return fmt.Sprintf("%d %ss", n, word)
-}
-
-// runCoverage prints which operations and responses of an OpenAPI
-// document, or methods of a .proto file, the steps of a run checked, as its
-// JSON report records them.
-func (c *Cmd) runCoverage() int {
-	if len(c.SubCommandArgs) != 2 {
-		c.usageError(coverageUsage, "an OpenAPI spec file or a .proto file, and a report file, are required")
-		return probe.ExitConfigError
-	}
-
-	r, err := oas.ReadReport(c.SubCommandArgs[1])
-	if err != nil {
-		c.errorf("%v", err)
-		return probe.ExitConfigError
-	}
-	// The steps of the jobs a run narrowed with --job left out are not in
-	// the report, so the coverage is less than that of the workflow.
-	if p := r.Partial(); p != "" {
-		_, _ = fmt.Fprintln(c.errWriter, color.New(color.FgYellow).Sprintf("[WARN] %s; the steps of the others are not counted", p))
-	}
-	// A .proto file is the contract of the grpc action, and any other the
-	// OpenAPI document of the http action.
-	newCoverage := oas.NewCoverage
-	if strings.HasSuffix(c.SubCommandArgs[0], ".proto") {
-		newCoverage = protocoverage.New
-	}
-	cov, err := newCoverage(c.SubCommandArgs[0], r)
-	if err != nil {
-		c.errorf("%v", err)
-		return probe.ExitConfigError
-	}
-	if err := cov.Write(c.outWriter); err != nil {
-		c.errorf("%v", err)
-		return probe.ExitConfigError
-	}
-	return 0
-}
-
-// runGuide prints the topic list, or the page for the topic or the
-// external action given, with the workflow file whose names it may be.
-func (c *Cmd) runGuide() int {
-	if len(c.SubCommandArgs) == 0 {
-		_, _ = fmt.Fprint(c.outWriter, probe.GuideIndex())
-		return 0
-	}
-	if len(c.SubCommandArgs) > 2 {
-		c.usageError(guideUsage, "guide takes a topic or an action, and a workflow file, not %d arguments", len(c.SubCommandArgs))
-		return probe.ExitConfigError
-	}
-
-	workflow := ""
-	if len(c.SubCommandArgs) == 2 {
-		workflow = c.SubCommandArgs[1]
-	}
-	page, err := probe.GuideAction(c.SubCommandArgs[0], workflow, actionref.ReadDoc)
-	if err != nil {
-		c.errorf("%v", err)
-		return probe.ExitConfigError
-	}
-	_, _ = fmt.Fprint(c.outWriter, page)
-	return 0
-}
-
-// runSkill prints the agent skill, or installs it with "install [dir]".
-func (c *Cmd) runSkill() int {
-	args := c.SubCommandArgs
-	switch {
-	case len(args) == 0:
-		_, _ = fmt.Fprint(c.outWriter, probe.Skill())
-		return 0
-	case args[0] == "install" && len(args) <= 2:
-		dir := ""
-		if len(args) == 2 {
-			dir = args[1]
-		}
-		if c.mocking && dir == "" {
-			return 0
-		}
-		path, err := probe.InstallSkill(dir)
-		if err != nil {
-			c.errorf("%v", err)
-			return probe.ExitConfigError
-		}
-		_, _ = fmt.Fprintf(c.outWriter, "Wrote %s\n", path)
-		return 0
-	default:
-		if s := suggest.Closest(args[0], []string{"install"}); s != "" && s != args[0] {
-			c.usageError(skillUsage, "unknown skill argument %q; did you mean %q?", args[0], s)
-			return probe.ExitConfigError
-		}
-		c.usageError(skillUsage, "unknown skill arguments: %s", strings.Join(args, " "))
-		return probe.ExitConfigError
-	}
-}
-
-// fileExists reports whether the first of args names a file that exists.
-func fileExists(args []string) bool {
-	if len(args) == 0 {
-		return false
-	}
-	_, err := os.Stat(args[0])
-	return err == nil
-}
-
-// runManifest prints the action.yml of a release of an external action,
-// from the one of the release before it and the checksums of its
-// executables, or, with "init <owner>/<repo>", one to start a new action
-// from.
-func (c *Cmd) runManifest() int {
-	args := c.SubCommandArgs
-	// A word close to init, such as ini, may yet be a tag: lint is one.
-	// After a tag comes a checksums file, and after init a repository, so
-	// init is suggested only when the next argument names no file.
-	if len(args) > 0 && args[0] != "init" && suggest.Closest(args[0], []string{"init"}) != "" && !fileExists(args[1:]) {
-		c.usageError(manifestUsage, "unknown manifest argument %q; did you mean %q?", args[0], "init")
-		return probe.ExitConfigError
-	}
-	if len(args) > 0 && args[0] == "init" {
-		if len(args) != 2 {
-			c.usageError(manifestInitUsage, "a repository is required")
-			return probe.ExitConfigError
-		}
-		out, err := actionref.Scaffold(args[1])
-		if err != nil {
-			c.errorf("%v", err)
-			return probe.ExitConfigError
-		}
-		_, _ = c.outWriter.Write(out)
-		return 0
-	}
-	if len(args) < 2 || len(args) > 3 {
-		c.usageError(manifestUsage, "a tag and a checksums file are required")
-		return probe.ExitConfigError
-	}
-	actionFile := actionref.ManifestFile
-	if len(args) == 3 {
-		actionFile = args[2]
-	}
-
-	manifest, err := os.ReadFile(actionFile)
-	if err != nil {
-		c.errorf("%v", err)
-		return probe.ExitConfigError
-	}
-	checksums, err := os.Open(args[1])
-	if err != nil {
-		c.errorf("%v", err)
-		return probe.ExitConfigError
-	}
-	defer func() { _ = checksums.Close() }()
-
-	out, err := actionref.Release(manifest, args[0], checksums)
-	if err != nil {
-		c.errorf("%v", err)
-		return probe.ExitConfigError
-	}
-	_, _ = c.outWriter.Write(out)
-	return 0
-}
-
-// runLicenses prints the licenses of the modules that a command package is
-// built from, on every platform it is released for, and of the Go standard
-// library. Nothing is printed when a module has no license file.
-func (c *Cmd) runLicenses() int {
-	if len(c.SubCommandArgs) > 1 {
-		c.usageError(licensesUsage, "licenses takes one package, not %d", len(c.SubCommandArgs))
-		return probe.ExitConfigError
-	}
-	pkg := "."
-	if len(c.SubCommandArgs) == 1 {
-		pkg = c.SubCommandArgs[0]
-	}
-	name, err := thirdparty.Executable(".", pkg)
-	if err != nil {
-		c.errorf("%v", err)
-		return probe.ExitConfigError
-	}
-	modules, err := thirdparty.Modules(".", pkg, thirdparty.Platforms)
-	if err != nil {
-		c.errorf("%v", err)
-		return probe.ExitConfigError
-	}
-	if err := thirdparty.Write(c.outWriter, name, modules); err != nil {
-		c.errorf("%v", err)
-		return probe.ExitConfigError
-	}
-	return 0
 }
 
 func (c *Cmd) printVersion() {
