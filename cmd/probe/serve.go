@@ -24,8 +24,7 @@ func (c *Cmd) runServe() int {
 	}
 	config, warnings, err := serve.Load(c.SubCommandArgs[0])
 	if err != nil {
-		c.errorf("%v", err)
-		return probe.ExitConfigError
+		return c.fail(err)
 	}
 	if c.mocking {
 		return probe.ExitOK
