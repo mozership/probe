@@ -44,6 +44,16 @@ func TestRedactCredentials(t *testing.T) {
 			&expr.FieldError{Path: "with.url", Err: templateErr}, true,
 		},
 		{
+			"URL that is not a string",
+			map[string]any{"url": map[string]any{"host": "{{vars.host}}"}},
+			&expr.FieldError{Path: "with.url", Err: templateErr}, false,
+		},
+		{
+			"path through a value that is not a map",
+			map[string]any{"targets": "redis://app:{{vars.pw}}@host"},
+			&expr.FieldError{Path: "with.targets.url", Err: templateErr}, true,
+		},
+		{
 			"URL index out of range",
 			map[string]any{"url": []any{"https://host"}},
 			&expr.FieldError{Path: "with.url[3]", Err: templateErr}, true,
