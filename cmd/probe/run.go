@@ -33,7 +33,7 @@ func (c *Cmd) configure(cfg *probe.Config) error {
 		cfg.Timing = true
 	}
 
-	// PROBE_OUTPUT in turn wins over auto detection.
+	// A flag wins over PROBE_OUTPUT, which in turn wins over auto detection.
 	mode, err := probe.ParseOutputMode(flagOrEnv(c.Output, "PROBE_OUTPUT"))
 	if err != nil {
 		return err
@@ -78,7 +78,7 @@ func (c *Cmd) configure(cfg *probe.Config) error {
 }
 
 // flagOrEnv returns the value of a flag, or the environment variable env
-// when the flag is not given.
+// when the flag is empty, given so or not.
 func flagOrEnv(flag, env string) string {
 	if flag != "" {
 		return flag

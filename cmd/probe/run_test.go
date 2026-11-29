@@ -283,6 +283,6 @@ func TestFlagOrEnv(t *testing.T) {
 		t.Errorf("flagOrEnv of a given flag = %q, want flag", got)
 	}
 	if got := flagOrEnv("", "PROBE_TEST_FLAG_OR_ENV"); got != "env" {
-		t.Errorf("flagOrEnv of a flag not given = %q, want env", got)
+		t.Errorf("flagOrEnv of an empty flag = %q, want env", got)
 	}
 }
