@@ -47,13 +47,14 @@ func (c *Cmd) parseArgs(args []string) error {
 				flagName = flagName[:idx]
 			}
 
-			if !c.isValidFlag(flagName) {
+			spec, ok := lookupFlag(flagName)
+			if !ok {
 				return fmt.Errorf("unknown flag: %s", arg)
 			}
 
 			// A flag that takes a value has it after =, as --report=junit,
 			// or as the next argument, as --report junit.
-			if takesValue(flagName) && !hasValue {
+			if spec.takesValue && !hasValue {
 				// - alone is the standard input, which only --vars-file reads.
 				next := ""
 				if i+1 < len(args) {
@@ -168,13 +169,44 @@ func (c *Cmd) parseArgs(args []string) error {
 	return nil
 }
 
-// takesValue reports whether the flag of name takes a value.
-func takesValue(name string) bool {
-	switch name {
-	case "output", "report", "baseline", "allow-host", "allow-action", "var", "vars-file", "env-file", "job":
-		return true
+// flagSpec is a flag of probe. One without a description is not listed
+// under Options: -vv is told of with -v, and --mermaid and --check with
+// their subcommands.
+type flagSpec struct {
+	long, short string
+	takesValue  bool
+	description string
+}
+
+var flagSpecs = []flagSpec{
+	{"help", "h", false, "Show command usage"},
+	{"version", "", false, "Show version information"},
+	{"timing", "", false, "Show timing (start time, response time)"},
+	{"verbose", "v", false, "Show each step's request, response and test; -vv also how actions are run"},
+	{"vv", "", false, ""},
+	{"mermaid", "", false, ""},
+	{"check", "", false, ""},
+	{"output", "", true, "Report output: auto, spinner or stream (env: PROBE_OUTPUT)"},
+	{"report", "", true, "Write reports: json, junit, markdown, github-summary as format[=path],... (env: PROBE_REPORT)"},
+	{"baseline", "", true, "Compare the response times to those of a --report json file (env: PROBE_BASELINE)"},
+	{"read-only", "", false, "Refuse what writes, such as an HTTP POST or an UPDATE (env: PROBE_READ_ONLY)"},
+	{"allow-host", "", true, "Refuse connecting to hosts but these, as host[:port] or *.domain,... (env: PROBE_ALLOW_HOSTS)"},
+	{"allow-action", "", true, "Run these actions under --read-only or --allow-host although they do not keep to them (env: PROBE_ALLOW_ACTIONS)"},
+	{"var", "", true, "Give a var of the workflow as name=value, in place of what it writes; can be repeated"},
+	{"vars-file", "", true, "Give vars of the workflow as a JSON object read from a file, or from the standard input as -"},
+	{"env-file", "", true, "Read variables for the vars from files of NAME=value lines, as file,...; can be repeated"},
+	{"job", "", true, "Run only these jobs, by id or name, as job,..., with the jobs they need and the always jobs after them; can be repeated"},
+}
+
+// lookupFlag returns the flag whose long or short name is name, given
+// without its dashes.
+func lookupFlag(name string) (flagSpec, bool) {
+	for _, f := range flagSpecs {
+		if f.long == name || f.short != "" && f.short == name {
+			return f, true
+		}
 	}
-	return false
+	return flagSpec{}, false
 }
 
 var subCommands = []string{"gen", "dag", "check", "fmt", "coverage", "guide", "skill", "manifest", "licenses", "serve"}
@@ -198,18 +230,6 @@ func mistypedSubCommand(name string) string {
 		return ""
 	}
 	return s
-}
-
-func (c *Cmd) isValidFlag(flagName string) bool {
-	return slices.Contains(c.validFlags, flagName)
-}
-
-func (c *Cmd) isValid(flag string) bool {
-	if idx := strings.Index(flag, "="); idx != -1 {
-		flag = flag[:idx]
-	}
-
-	return slices.Contains(c.validFlags, strings.TrimLeft(flag, "-"))
 }
 
 func (c *Cmd) markGuardFlag(name string) {

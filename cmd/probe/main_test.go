@@ -226,12 +226,6 @@ func TestCmd_start(t *testing.T) {
 			if output != tt.expectOutput {
 				t.Errorf("start(%v) output to %q, want %q", tt.args, output, tt.expectOutput)
 			}
-
-			// Check validFlags
-			expectedFlags := []string{"help", "h", "version", "timing", "verbose", "v", "vv", "mermaid", "check", "output", "report", "baseline", "read-only", "allow-host", "allow-action", "var", "vars-file", "env-file", "job"}
-			if len(c.validFlags) != len(expectedFlags) {
-				t.Errorf("start(%v) validFlags length = %d, want %d", tt.args, len(c.validFlags), len(expectedFlags))
-			}
 		})
 	}
 }
