@@ -6,15 +6,12 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/mozership/probe/internal/display"
-	"github.com/mozership/probe/internal/duration"
 	"github.com/mozership/probe/internal/expr"
 	"github.com/mozership/probe/internal/fielderr"
-	"github.com/mozership/probe/internal/mask"
 	"github.com/mozership/probe/internal/notes"
 	"github.com/mozership/probe/internal/outcome"
 	"github.com/mozership/probe/internal/report"
@@ -164,7 +161,7 @@ func (st *stepRun) executeAction(name string, jCtx *JobContext) (ActionResult, e
 		// error about another value cannot show them, and the details of a
 		// credential's own error are left out.
 		jCtx.Printer.Masker().Learn(expW)
-		return ActionResult{}, redactCredentialErrors(fielderr.Prefix(err, "with."), st.With)
+		return ActionResult{}, fielderr.RedactCredentials(fielderr.Prefix(err, "with."), st.With)
 	}
 
 	st.given = expW
@@ -482,68 +479,6 @@ func (st *stepRun) verdict(jCtx *JobContext) outcome.Status {
 	}
 }
 
-// createStepResult creates the result of a step whose action ran, with the
-// status verdict came to. It changes nothing: the step's failure, if any,
-// is the one the check left.
-func (st *stepRun) createStepResult(name string, jCtx *JobContext, status outcome.Status) outcome.Step {
-	result := st.baseResult(name, jCtx)
-	result.Status = status
-	if status == outcome.StatusError {
-		result.Failure = st.failure
-	}
-	// The notes are read only of an action that returned: what the context
-	// holds after an error is what an earlier attempt of a retry returned.
-	var errs []error
-	result.Notes, errs = notes.Parse(st.ctx.Res["notes"])
-	warnNotes(jCtx.Printer, st.idx, name, errs)
-
-	if st.Echo != "" {
-		result.Echo = st.evalEcho()
-		result.HasEcho = true
-	}
-
-	return result
-}
-
-// baseResult is what the result of a step that was not skipped shows,
-// whether it passed or failed: where it is, its test, the attempts of its
-// retry, its timing, its report and its contract.
-func (st *stepRun) baseResult(name string, jCtx *JobContext) outcome.Step {
-	result := outcome.Step{
-		Index:    st.idx,
-		ID:       st.repeatID(),
-		Name:     name,
-		HasTest:  st.checked() || st.needsNoCheck(jCtx),
-		RT:       "",
-		WaitTime: st.getWaitTimeForDisplay(),
-		Test:     st.Test,
-		Elapsed:  st.elapsed(),
-	}
-
-	if st.Retry != nil && st.retryAttempt > 0 {
-		result.RetryAttempt = st.retryAttempt
-		result.RetryMax = st.Retry.MaxAttempts
-	}
-
-	if jCtx.Timing {
-		if !st.startedAt.IsZero() {
-			result.StartedAt = st.startedAt
-		}
-		if st.ctx.RT.Duration != "" {
-			result.RT = st.ctx.RT.Duration
-			result.RTSec = st.ctx.RT.Sec
-		}
-	}
-	if v, ok := st.ctx.Res["report"]; ok {
-		if report, sok := v.(string); sok {
-			result.Report = report
-		}
-	}
-
-	result.Contract = st.contractMatched()
-	return result
-}
-
 // warnNotes warns of the notes of the step at idx, called name, that errs
 // say were left out of what it left for people.
 func warnNotes(p *Printer, idx int, name string, errs []error) {
@@ -612,53 +547,37 @@ func (st *stepRun) handleRepeatExecution(jCtx *JobContext, name string, hasError
 		echoRaw, echoErr = st.expr.EvalTemplate(st.Echo, st.ctx)
 	}
 
-	// Update counter atomically with lock held throughout
-	jCtx.repeat.mu.Lock()
-	counter, exists := jCtx.repeat.counters[st.counterKey()]
-	if !exists {
-		counter = outcome.RepeatCounter{
-			ID:          st.repeatID(),
-			Name:        name,
-			Test:        st.Test,
-			RepeatTotal: jCtx.repeat.total,
+	var warnOfNotes bool
+	st.updateCounter(jCtx, name, func(counter *outcome.RepeatCounter) {
+		if hasError || (hasTest && !testResult) {
+			counter.FailureCount++
+		} else {
+			counter.SuccessCount++
 		}
-	}
-
-	// Update counts based on result
-	if hasError || (hasTest && !testResult) {
-		counter.FailureCount++
-	} else {
-		counter.SuccessCount++
-	}
-	counter.LastResult = testResult
-	// A run whose action ended in an error returned no time. What the
-	// context holds then is that of an earlier attempt of a retry, if any.
-	if !hasError && st.ctx.RT.Duration != "" {
-		counter.RTs = append(counter.RTs, st.ctx.RT.Sec)
-	}
-	if st.contractChecked() || st.needsNoCheck(jCtx) {
-		counter.Checked = true
-	}
-	if counter.Contract == nil {
-		counter.Contract = st.contractMatched()
-	}
-	if counter.Failure == nil {
-		counter.KeepNotes(runNotes, jCtx.RepeatCurrent-jCtx.repeat.warmup+1, failure != nil)
-		counter.Failure = failure
-	}
-	warnOfNotes := len(notesErrs) > 0 && !counter.NotesWarned
-	if warnOfNotes {
-		counter.NotesWarned = true
-	}
-
-	if st.Echo != "" {
-		counter.Echoes = append(counter.Echoes, echoText(echoRaw, echoErr))
-	}
-
-	// Store updated counter back to map. The step's result is made from the
-	// counter once every run is done (Executor.appendRepeatStepResults).
-	jCtx.repeat.counters[st.counterKey()] = counter
-	jCtx.repeat.mu.Unlock()
+		counter.LastResult = testResult
+		// A run whose action ended in an error returned no time. What the
+		// context holds then is that of an earlier attempt of a retry, if any.
+		if !hasError && st.ctx.RT.Duration != "" {
+			counter.RTs = append(counter.RTs, st.ctx.RT.Sec)
+		}
+		if st.contractChecked() || st.needsNoCheck(jCtx) {
+			counter.Checked = true
+		}
+		if counter.Contract == nil {
+			counter.Contract = st.contractMatched()
+		}
+		if counter.Failure == nil {
+			counter.KeepNotes(runNotes, jCtx.RepeatCurrent-jCtx.repeat.warmup+1, failure != nil)
+			counter.Failure = failure
+		}
+		warnOfNotes = len(notesErrs) > 0 && !counter.NotesWarned
+		if warnOfNotes {
+			counter.NotesWarned = true
+		}
+		if st.Echo != "" {
+			counter.Echoes = append(counter.Echoes, echoText(echoRaw, echoErr))
+		}
+	})
 
 	if warnOfNotes {
 		warnNotes(jCtx.Printer, st.idx, name, notesErrs)
@@ -932,105 +851,6 @@ func (st *stepRun) bindContext(j JobContext, override map[string]any) {
 	}
 }
 
-// handleWait processes the wait field and sleeps if necessary
-func (st *stepRun) handleWait(jCtx *JobContext) {
-	if st.Wait == "" {
-		return
-	}
-
-	// Evaluate wait expression template first
-	waitExpr, err := st.expr.EvalTemplate(st.Wait, st.ctx)
-	if err != nil {
-		jCtx.Printer.PrintError("wait expression evaluation error: %v", err)
-		return
-	}
-
-	duration, err := parseWaitDuration(waitExpr)
-	if err != nil {
-		jCtx.Printer.PrintError("wait duration parsing error: %v", err)
-		return
-	}
-
-	if duration > 0 {
-		sleepWithMessage(duration, st.waitMessage(duration), jCtx.Printer.AddSpinnerSuffix)
-	}
-}
-
-// waitMessage is what the spinner shows while the step waits for duration:
-// the wait and the name of the step, evaluated as prepare evaluated it.
-func (st *stepRun) waitMessage(duration time.Duration) string {
-	msg := display.ColorWarning().Sprintf("(%s wait)", st.formatWaitTime(duration))
-	return fmt.Sprintf("%s %s", msg, st.expandedName)
-}
-
-func sleepWithMessage(d time.Duration, m string, fn func(m string)) {
-	if d < time.Second {
-		time.Sleep(d)
-		return
-	}
-
-	ticker := time.NewTicker(1 * time.Second)
-	defer ticker.Stop()
-
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-
-	for {
-		select {
-		case <-ticker.C:
-			fn(m)
-		case <-timer.C:
-			return
-		}
-	}
-}
-
-// parseWaitDuration reads the wait of a step, once its templates are
-// evaluated, as duration.Parse reads a duration. Zero waits for nothing.
-func parseWaitDuration(wait string) (time.Duration, error) {
-	d, err := duration.Parse(wait)
-	if err != nil {
-		return 0, fmt.Errorf("invalid wait %s: %w", wait, err)
-	}
-	return d, nil
-}
-
-// formatWaitTime formats duration for display
-func (st *stepRun) formatWaitTime(duration time.Duration) string {
-	if duration < time.Second {
-		return duration.String()
-	}
-	if duration%time.Second == 0 {
-		return fmt.Sprintf("%ds", int(duration/time.Second))
-	}
-	return duration.String()
-}
-
-// getWaitTimeForDisplay returns formatted wait time for display
-func (st *stepRun) getWaitTimeForDisplay() string {
-	if st.Wait == "" {
-		return ""
-	}
-
-	// Note: st.ctx might not be fully initialized when this is called during result creation
-	// So we need to handle template evaluation carefully
-	waitExpr := st.Wait
-	if st.expr != nil {
-		if evaluated, err := st.expr.EvalTemplate(st.Wait, st.ctx); err == nil {
-			waitExpr = evaluated
-		}
-	}
-
-	// A wait that is not a time, or whose templates could not be evaluated
-	// yet, shows nothing rather than an error in the result.
-	duration, err := parseWaitDuration(waitExpr)
-	if err != nil {
-		return ""
-	}
-
-	return st.formatWaitTime(duration)
-}
-
 // shouldSkip evaluates the skipif expression and returns true if step should be skipped
 func (st *stepRun) shouldSkip(jCtx *JobContext) bool {
 	if st.SkipIf == "" {
@@ -1166,144 +986,36 @@ func (st *stepRun) handleSkipRepeatExecution(jCtx *JobContext, name string, notR
 	if jCtx.warmingUp() {
 		return
 	}
-	// Update counter atomically with lock held throughout
-	jCtx.repeat.mu.Lock()
-	counter, exists := jCtx.repeat.counters[st.counterKey()]
-	if !exists {
+	st.updateCounter(jCtx, name, func(counter *outcome.RepeatCounter) {
+		if notRun {
+			counter.SkippedCount++
+		} else {
+			counter.SuccessCount++
+			counter.LastResult = true
+		}
+	})
+}
+
+// updateCounter applies update to the counter of the step, under the lock of
+// the job's counts, starting the counter on the step's first counted run.
+// The step's result is made from the counter once every run is done
+// (Executor.appendRepeatStepResults).
+func (st *stepRun) updateCounter(jCtx *JobContext, name string, update func(*outcome.RepeatCounter)) {
+	r := jCtx.repeat
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	key := st.counterKey()
+	counter, ok := r.counters[key]
+	if !ok {
 		counter = outcome.RepeatCounter{
 			ID:          st.repeatID(),
 			Name:        name,
 			Test:        st.Test,
-			RepeatTotal: jCtx.repeat.total,
+			RepeatTotal: r.total,
 		}
 	}
-
-	if notRun {
-		counter.SkippedCount++
-	} else {
-		// Count as successful (skipped is not a failure)
-		counter.SuccessCount++
-		counter.LastResult = true
-	}
-
-	// Store updated counter back to map. The step's result is made from the
-	// counter once every run is done (Executor.appendRepeatStepResults).
-	jCtx.repeat.counters[st.counterKey()] = counter
-	jCtx.repeat.mu.Unlock()
-}
-
-// createSkippedStepResult creates the outcome.Step of a skipped step
-func (st *stepRun) createSkippedStepResult(name string, jCtx *JobContext) outcome.Step {
-	return outcome.Step{
-		Index:    st.idx,
-		ID:       st.repeatID(),
-		Name:     name,
-		Status:   outcome.StatusSkipped,
-		RT:       "",
-		WaitTime: st.getWaitTimeForDisplay(),
-		HasTest:  false,
-	}
-}
-
-// createFailedStepResult creates the result of a step that failed before
-// its test could run, with the error it failed with.
-func (st *stepRun) createFailedStepResult(name string, jCtx *JobContext) outcome.Step {
-	result := st.baseResult(name, jCtx)
-	result.Status = outcome.StatusError
-
-	// Include error information if available
-	if st.err != nil {
-		result.Failure = st.errorFailure()
-	}
-
-	return result
-}
-
-// errCredentialTemplate replaces why the template of a credential could not
-// be evaluated: the template, the excerpt of it in the error, and a value in
-// the error, such as the input of a failed conversion, may each hold the
-// credential.
-var errCredentialTemplate = errors.New("the template could not be evaluated; the details are not shown, as the value is a credential")
-
-// redactCredentialErrors replaces the error of each *expr.FieldError joined
-// into err whose path goes through a credential, such as
-// with.headers.authorization or with.password, keeping the path. So is that
-// of a URL written in with whose user info holds a template, as the password
-// of redis://app:{{vars.pw}}@host does.
-func redactCredentialErrors(err error, with map[string]any) error {
-	var errs []error
-	for _, e := range unwrapJoined(err) {
-		var fe *expr.FieldError
-		// A key named by a template is a credential when it comes to name
-		// one, as a header named by a var may. Only a template that could
-		// not be evaluated is hidden: another error, such as two keys that
-		// come to one, quotes no credential.
-		var te *expr.TemplateError
-		if errors.As(e, &fe) && errors.As(fe.Err, &te) && (pathHoldsCredential(fe.Path) || pathHoldsCredential(fe.EvaluatedPath) || urlCredentialTemplated(with, fe.Path)) {
-			e = &expr.FieldError{Path: fe.Path, EvaluatedPath: fe.EvaluatedPath, Err: errCredentialTemplate}
-		}
-		errs = append(errs, e)
-	}
-	return errors.Join(errs...)
-}
-
-// templatePlaceholder stands for a template in a value read without them.
-const templatePlaceholder = "\x00"
-
-// urlCredentialTemplated reports whether the value at path, as with.url, is
-// a URL written in with whose user info holds a template: the template, or
-// why it could not be evaluated, may then quote the password. A URL whose
-// templates are elsewhere, as most are, keeps its error. A value that cannot
-// be found by its path is taken to hold one.
-func urlCredentialTemplated(with map[string]any, path string) bool {
-	keys := strings.Split(strings.TrimPrefix(path, "with."), ".")
-	last := keys[len(keys)-1]
-	if i := strings.IndexByte(last, '['); i >= 0 {
-		last = last[:i]
-	}
-	if !mask.HoldsURL(last) {
-		return false
-	}
-	var v any = with
-	for _, key := range keys {
-		name, index, _ := strings.Cut(key, "[")
-		m, ok := v.(map[string]any)
-		if !ok {
-			return true
-		}
-		if v, ok = m[name]; !ok {
-			return true
-		}
-		for index != "" {
-			var n string
-			n, index, _ = strings.Cut(index, "[")
-			items, ok := v.([]any)
-			i, err := strconv.Atoi(strings.TrimSuffix(n, "]"))
-			if !ok || err != nil || i < 0 || i >= len(items) {
-				return true
-			}
-			v = items[i]
-		}
-	}
-	written, ok := v.(string)
-	if !ok {
-		return false
-	}
-	return strings.Contains(mask.Userinfo(expr.ReplaceTemplates(written, templatePlaceholder)), templatePlaceholder)
-}
-
-// pathHoldsCredential reports whether any key in path, such as
-// headers.cookie[0], names a credential.
-func pathHoldsCredential(path string) bool {
-	for key := range strings.SplitSeq(path, ".") {
-		if i := strings.IndexByte(key, '['); i >= 0 {
-			key = key[:i]
-		}
-		if mask.HoldsCredential(key) {
-			return true
-		}
-	}
-	return false
+	update(&counter)
+	r.counters[key] = counter
 }
 
 // failureKindOf tells a template that could not be evaluated, and what the
