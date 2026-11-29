@@ -27,8 +27,7 @@ func (c *Cmd) runGuide() int {
 	}
 	page, err := probe.GuideAction(c.SubCommandArgs[0], workflow, actionref.ReadDoc)
 	if err != nil {
-		c.errorf("%v", err)
-		return probe.ExitConfigError
+		return c.fail(err)
 	}
 	_, _ = fmt.Fprint(c.outWriter, page)
 	return 0

@@ -42,8 +42,7 @@ func (c *Cmd) runManifest() int {
 		}
 		out, err := actionref.Scaffold(args[1])
 		if err != nil {
-			c.errorf("%v", err)
-			return probe.ExitConfigError
+			return c.fail(err)
 		}
 		_, _ = c.outWriter.Write(out)
 		return 0
@@ -59,20 +58,17 @@ func (c *Cmd) runManifest() int {
 
 	manifest, err := os.ReadFile(actionFile)
 	if err != nil {
-		c.errorf("%v", err)
-		return probe.ExitConfigError
+		return c.fail(err)
 	}
 	checksums, err := os.Open(args[1])
 	if err != nil {
-		c.errorf("%v", err)
-		return probe.ExitConfigError
+		return c.fail(err)
 	}
 	defer func() { _ = checksums.Close() }()
 
 	out, err := actionref.Release(manifest, args[0], checksums)
 	if err != nil {
-		c.errorf("%v", err)
-		return probe.ExitConfigError
+		return c.fail(err)
 	}
 	_, _ = c.outWriter.Write(out)
 	return 0

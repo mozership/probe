@@ -28,8 +28,7 @@ func (c *Cmd) runDag() int {
 		graph, err = p.DagAscii()
 	}
 	if err != nil {
-		c.errorf("%v", err)
-		return probe.ExitConfigError
+		return c.fail(err)
 	}
 	_, _ = fmt.Fprint(c.outWriter, graph)
 	return 0

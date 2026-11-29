@@ -27,8 +27,7 @@ func (c *Cmd) runSkill() int {
 		}
 		path, err := probe.InstallSkill(dir)
 		if err != nil {
-			c.errorf("%v", err)
-			return probe.ExitConfigError
+			return c.fail(err)
 		}
 		_, _ = fmt.Fprintf(c.outWriter, "Wrote %s\n", path)
 		return 0

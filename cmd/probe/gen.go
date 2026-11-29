@@ -21,8 +21,7 @@ func (c *Cmd) runGen() int {
 
 	output, err := oas.Generate(c.SubCommandArgs[0])
 	if err != nil {
-		c.errorf("%v", err)
-		return probe.ExitConfigError
+		return c.fail(err)
 	}
 
 	_, _ = fmt.Fprint(c.outWriter, output)

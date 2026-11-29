@@ -21,17 +21,14 @@ func (c *Cmd) runLicenses() int {
 	}
 	name, err := thirdparty.Executable(".", pkg)
 	if err != nil {
-		c.errorf("%v", err)
-		return probe.ExitConfigError
+		return c.fail(err)
 	}
 	modules, err := thirdparty.Modules(".", pkg, thirdparty.Platforms)
 	if err != nil {
-		c.errorf("%v", err)
-		return probe.ExitConfigError
+		return c.fail(err)
 	}
 	if err := thirdparty.Write(c.outWriter, name, modules); err != nil {
-		c.errorf("%v", err)
-		return probe.ExitConfigError
+		return c.fail(err)
 	}
 	return 0
 }

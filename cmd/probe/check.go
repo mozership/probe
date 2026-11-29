@@ -24,8 +24,7 @@ func (c *Cmd) runCheck() int {
 	opts.Manifest = actionref.ReadManifest
 	findings, err := probe.Check(strings.Join(c.SubCommandArgs, ","), opts)
 	if err != nil {
-		c.errorf("%v", err)
-		return probe.ExitConfigError
+		return c.fail(err)
 	}
 
 	errs, warnings := 0, 0
