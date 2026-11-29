@@ -1,0 +1,159 @@
+package mask
+
+import (
+	"fmt"
+	"reflect"
+	"testing"
+)
+
+func TestMasker_Map(t *testing.T) {
+	m := New([]string{"S"}, map[string]string{"S": "sekret"})
+	original := map[string]any{
+		"url": "http://x/?k=sekret",
+		"headers": map[string]any{
+			"Authorization": "Bearer abc",
+			"Accept":        "text/plain",
+		},
+		"plain":  map[string]string{"cookie": "sid=1", "x": "sekret"},
+		"list":   []any{"sekret", map[string]any{"set-cookie": "a=b"}},
+		"names":  []string{"sekret"},
+		"number": 3,
+	}
+	snapshot := fmt.Sprintf("%#v", original)
+
+	got := m.Map(original)
+
+	if got["url"] != "http://x/?k=<secret:S>" {
+		t.Errorf("url = %v", got["url"])
+	}
+	headers := got["headers"].(map[string]any)
+	if headers["Authorization"] != redactedValue || headers["Accept"] != "text/plain" {
+		t.Errorf("headers = %v", headers)
+	}
+	plain := got["plain"].(map[string]any)
+	if plain["cookie"] != redactedValue || plain["x"] != "<secret:S>" {
+		t.Errorf("map[string]string = %v", plain)
+	}
+	list := got["list"].([]any)
+	if list[0] != "<secret:S>" || list[1].(map[string]any)["set-cookie"] != redactedValue {
+		t.Errorf("list = %v", list)
+	}
+	if names := got["names"].([]any); names[0] != "<secret:S>" {
+		t.Errorf("names = %v", names)
+	}
+	if got["number"] != 3 {
+		t.Errorf("number = %v", got["number"])
+	}
+
+	if fmt.Sprintf("%#v", original) != snapshot {
+		t.Error("Map must not change the original")
+	}
+
+	var nilMasker *Masker
+	if r := nilMasker.Map(map[string]any{"cookie": "c", "k": "v"}); r["cookie"] != redactedValue || r["k"] != "v" {
+		t.Errorf("a nil masker should still redact credential headers, got %v", r)
+	}
+	if m.Map(nil) != nil {
+		t.Error("nil should stay nil")
+	}
+}
+
+// TestMasker_MapRedactsURLPassword covers the password in a URL under dsn or
+// url, which Map hides by where it stands, whatever its length, and so also
+// when it is too short to be learned as a value.
+func TestMasker_MapRedactsURLPassword(t *testing.T) {
+	with := map[string]any{
+		"dsn":     "postgres://app:pw@db/main",
+		"url":     "redis://u:p%40w@h:6379/0",
+		"conn":    map[string]string{"DSN": "mysql://root:a@tcp(db:3306)/app"},
+		"query":   "select 1",
+		"plain":   "https://example.com/a@b",
+		"noPass":  map[string]any{"url": "redis://app@cache"},
+		"longPwd": map[string]any{"dsn": "postgres://app:long-password@db/main"},
+	}
+	m := New(nil, nil)
+	m.Learn(with)
+
+	got := m.Map(with)
+	want := map[string]any{
+		"dsn":     "postgres://app:<redacted>@db/main",
+		"url":     "redis://u:<redacted>@h:6379/0",
+		"conn":    map[string]any{"DSN": "mysql://root:<redacted>@tcp(db:3306)/app"},
+		"query":   "select 1",
+		"plain":   "https://example.com/a@b",
+		"noPass":  map[string]any{"url": "redis://app@cache"},
+		"longPwd": map[string]any{"dsn": "postgres://app:<redacted>@db/main"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Map() = %#v, want %#v", got, want)
+	}
+	if with["dsn"] != "postgres://app:pw@db/main" {
+		t.Errorf("Map changed the original: %v", with["dsn"])
+	}
+	if got := New(nil, nil).Map(map[string]any{"url": "redis://:p@ss@cache"}); got["url"] != "redis://:<redacted>@cache" {
+		t.Errorf("a password with an @ = %v", got["url"])
+	}
+}
+
+// TestMasker_ShortSecretAsNumber covers a short secret that reaches Map as a
+// number, as 123 does when a JSON body is parsed: it is masked as the whole
+// value it is, while other numbers are left as they are.
+func TestMasker_ShortSecretAsNumber(t *testing.T) {
+	m := New([]string{"PIN"}, map[string]string{"PIN": "123"})
+	got := m.Map(map[string]any{
+		"pin":   float64(123),
+		"int":   123,
+		"other": float64(1234),
+		"list":  []any{float64(123), float64(12)},
+		"flag":  true,
+	})
+	want := map[string]any{
+		"pin":   "<secret:PIN>",
+		"int":   "<secret:PIN>",
+		"other": float64(1234),
+		"list":  []any{"<secret:PIN>", float64(12)},
+		"flag":  true,
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Map() = %#v, want %#v", got, want)
+	}
+	if got := New(nil, nil).Value(float64(123)); got != float64(123) {
+		t.Errorf("a masker with no secrets changed a number: %v", got)
+	}
+}
+
+func TestMasker_Data(t *testing.T) {
+	m := New([]string{"S", "PIN"}, map[string]string{"S": "sekret", "PIN": "123"})
+	original := map[string]any{
+		"pin":      123,
+		"password": "plain",
+		"cookies":  map[string]any{"sid": "1"},
+		"url":      "https://user:pass@example.com/sekret",
+		"sekret":   []any{"sekret", map[string]string{"authorization": "sekret"}},
+		"names":    []string{"x sekret"},
+		"number":   3,
+	}
+	snapshot := fmt.Sprintf("%#v", original)
+
+	got := m.Data(original)
+
+	want := map[string]any{
+		"pin":        "<secret:PIN>",
+		"password":   "plain",
+		"cookies":    map[string]any{"sid": "1"},
+		"url":        "https://user:<redacted>@example.com/<secret:S>",
+		"<secret:S>": []any{"<secret:S>", map[string]any{"authorization": "<secret:S>"}},
+		"names":      []any{"x <secret:S>"},
+		"number":     3,
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Data = %#v, want %#v", got, want)
+	}
+	if fmt.Sprintf("%#v", original) != snapshot {
+		t.Error("Data changed the original")
+	}
+	var none *Masker
+	if got := none.Data("sekret"); got != "sekret" {
+		t.Errorf("nil Data = %v", got)
+	}
+}
