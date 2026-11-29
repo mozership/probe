@@ -147,6 +147,9 @@ func (c *Cmd) parseArgs(args []string) error {
 				c.Report = flagValue
 			case "baseline":
 				c.Baseline = flagValue
+			default:
+				// A flag of flagSpecs that this switch does not set.
+				return fmt.Errorf("unknown flag: %s", arg)
 			}
 		} else {
 			// Non-flag arguments
