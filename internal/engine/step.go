@@ -612,53 +612,37 @@ func (st *stepRun) handleRepeatExecution(jCtx *JobContext, name string, hasError
 		echoRaw, echoErr = st.expr.EvalTemplate(st.Echo, st.ctx)
 	}
 
-	// Update counter atomically with lock held throughout
-	jCtx.repeat.mu.Lock()
-	counter, exists := jCtx.repeat.counters[st.counterKey()]
-	if !exists {
-		counter = outcome.RepeatCounter{
-			ID:          st.repeatID(),
-			Name:        name,
-			Test:        st.Test,
-			RepeatTotal: jCtx.repeat.total,
+	var warnOfNotes bool
+	st.updateCounter(jCtx, name, func(counter *outcome.RepeatCounter) {
+		if hasError || (hasTest && !testResult) {
+			counter.FailureCount++
+		} else {
+			counter.SuccessCount++
 		}
-	}
-
-	// Update counts based on result
-	if hasError || (hasTest && !testResult) {
-		counter.FailureCount++
-	} else {
-		counter.SuccessCount++
-	}
-	counter.LastResult = testResult
-	// A run whose action ended in an error returned no time. What the
-	// context holds then is that of an earlier attempt of a retry, if any.
-	if !hasError && st.ctx.RT.Duration != "" {
-		counter.RTs = append(counter.RTs, st.ctx.RT.Sec)
-	}
-	if st.contractChecked() || st.needsNoCheck(jCtx) {
-		counter.Checked = true
-	}
-	if counter.Contract == nil {
-		counter.Contract = st.contractMatched()
-	}
-	if counter.Failure == nil {
-		counter.KeepNotes(runNotes, jCtx.RepeatCurrent-jCtx.repeat.warmup+1, failure != nil)
-		counter.Failure = failure
-	}
-	warnOfNotes := len(notesErrs) > 0 && !counter.NotesWarned
-	if warnOfNotes {
-		counter.NotesWarned = true
-	}
-
-	if st.Echo != "" {
-		counter.Echoes = append(counter.Echoes, echoText(echoRaw, echoErr))
-	}
-
-	// Store updated counter back to map. The step's result is made from the
-	// counter once every run is done (Executor.appendRepeatStepResults).
-	jCtx.repeat.counters[st.counterKey()] = counter
-	jCtx.repeat.mu.Unlock()
+		counter.LastResult = testResult
+		// A run whose action ended in an error returned no time. What the
+		// context holds then is that of an earlier attempt of a retry, if any.
+		if !hasError && st.ctx.RT.Duration != "" {
+			counter.RTs = append(counter.RTs, st.ctx.RT.Sec)
+		}
+		if st.contractChecked() || st.needsNoCheck(jCtx) {
+			counter.Checked = true
+		}
+		if counter.Contract == nil {
+			counter.Contract = st.contractMatched()
+		}
+		if counter.Failure == nil {
+			counter.KeepNotes(runNotes, jCtx.RepeatCurrent-jCtx.repeat.warmup+1, failure != nil)
+			counter.Failure = failure
+		}
+		warnOfNotes = len(notesErrs) > 0 && !counter.NotesWarned
+		if warnOfNotes {
+			counter.NotesWarned = true
+		}
+		if st.Echo != "" {
+			counter.Echoes = append(counter.Echoes, echoText(echoRaw, echoErr))
+		}
+	})
 
 	if warnOfNotes {
 		warnNotes(jCtx.Printer, st.idx, name, notesErrs)
@@ -1166,30 +1150,36 @@ func (st *stepRun) handleSkipRepeatExecution(jCtx *JobContext, name string, notR
 	if jCtx.warmingUp() {
 		return
 	}
-	// Update counter atomically with lock held throughout
-	jCtx.repeat.mu.Lock()
-	counter, exists := jCtx.repeat.counters[st.counterKey()]
-	if !exists {
+	st.updateCounter(jCtx, name, func(counter *outcome.RepeatCounter) {
+		if notRun {
+			counter.SkippedCount++
+		} else {
+			counter.SuccessCount++
+			counter.LastResult = true
+		}
+	})
+}
+
+// updateCounter applies update to the counter of the step, under the lock of
+// the job's counts, starting the counter on the step's first counted run.
+// The step's result is made from the counter once every run is done
+// (Executor.appendRepeatStepResults).
+func (st *stepRun) updateCounter(jCtx *JobContext, name string, update func(*outcome.RepeatCounter)) {
+	r := jCtx.repeat
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	key := st.counterKey()
+	counter, ok := r.counters[key]
+	if !ok {
 		counter = outcome.RepeatCounter{
 			ID:          st.repeatID(),
 			Name:        name,
 			Test:        st.Test,
-			RepeatTotal: jCtx.repeat.total,
+			RepeatTotal: r.total,
 		}
 	}
-
-	if notRun {
-		counter.SkippedCount++
-	} else {
-		// Count as successful (skipped is not a failure)
-		counter.SuccessCount++
-		counter.LastResult = true
-	}
-
-	// Store updated counter back to map. The step's result is made from the
-	// counter once every run is done (Executor.appendRepeatStepResults).
-	jCtx.repeat.counters[st.counterKey()] = counter
-	jCtx.repeat.mu.Unlock()
+	update(&counter)
+	r.counters[key] = counter
 }
 
 // createSkippedStepResult creates the outcome.Step of a skipped step
