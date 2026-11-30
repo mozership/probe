@@ -370,41 +370,44 @@ func MapToStructByTags(params map[string]any, dest any) error {
 
 			// when the field is []byte
 		} else if field.Type() == reflect.TypeFor[[]byte]() {
-			v, ok := params[mapTag].(string)
-			if !ok && validateTag == labelRequired {
-				return fmt.Errorf("expected string for field '%s' to convert to []byte", mapTag)
-			} else {
-				field.Set(reflect.ValueOf([]byte(v)))
+			v, present := params[mapTag]
+			if !present || v == nil {
+				if validateTag == labelRequired {
+					return fmt.Errorf("required field '%s' is missing", mapTag)
+				}
+				continue
 			}
+			s, ok := v.(string)
+			if !ok {
+				return fmt.Errorf("expected string for field '%s' to convert to []byte", mapTag)
+			}
+			field.Set(reflect.ValueOf([]byte(s)))
 
 			// when the field is []???(slice)
 		} else if field.Kind() == reflect.Slice {
-			v, ok := params[mapTag].([]string)
-			if !ok && validateTag == labelRequired {
-				return fmt.Errorf("required field '%s' is missing or not a []string", mapTag)
-			} else if fieldType.Type.Elem().Kind() == reflect.String {
-				if ok {
+			switch fieldType.Type.Elem().Kind() {
+			case reflect.String:
+				switch v := params[mapTag].(type) {
+				case []string:
 					// []string ===> []string
 					field.Set(reflect.ValueOf(v))
-
+				case []any:
 					// []any ===> []string
-				} else if params[mapTag] != nil && reflect.TypeOf(params[mapTag]).String() == "[]interface {}" {
-					vv, okk := params[mapTag].([]any)
-					if !okk && validateTag == labelRequired {
+					stSlice, err := fromAnySlice[string](v)
+					if err != nil {
+						return err
+					}
+					field.Set(reflect.ValueOf(stSlice))
+				default:
+					if validateTag == labelRequired {
 						return fmt.Errorf("required field '%s' is missing or not a []string", mapTag)
-					} else {
-						stSlice, err := fromAnySlice[string](vv)
-						if err != nil {
-							return err
-						}
-						field.Set(reflect.ValueOf(stSlice))
 					}
 				}
 
-			} else if fieldType.Type.Elem().Kind() == reflect.Struct || fieldType.Type.Elem().Kind() == reflect.Pointer {
+			case reflect.Struct, reflect.Pointer:
 				sliceParams, ok := params[mapTag].([]any)
 				if !ok && validateTag == labelRequired {
-					return fmt.Errorf("required field '%s' is missing or not a map[string]any", mapTag)
+					return fmt.Errorf("required field '%s' is missing or not a list of maps", mapTag)
 				} else if ok {
 					elemType := field.Type().Elem()
 					for _, prms := range sliceParams {
@@ -434,6 +437,11 @@ func MapToStructByTags(params map[string]any, dest any) error {
 							}
 						}
 					}
+				}
+
+			default:
+				if _, ok := params[mapTag]; !ok && validateTag == labelRequired {
+					return fmt.Errorf("required field '%s' is missing", mapTag)
 				}
 			}
 
