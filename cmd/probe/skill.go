@@ -22,9 +22,6 @@ func (c *Cmd) runSkill() int {
 		if len(args) == 2 {
 			dir = args[1]
 		}
-		if c.mocking && dir == "" {
-			return 0
-		}
 		path, err := probe.InstallSkill(dir)
 		if err != nil {
 			return c.fail(err)
