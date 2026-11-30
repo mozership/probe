@@ -19,10 +19,12 @@ func TestFunctionsRefuseParameters(t *testing.T) {
 	}{
 		{"match_json of one", matchJSON, []any{map[string]any{}}, "match_json requires exactly 2 parameters"},
 		{"match_json of a string", matchJSON, []any{map[string]any{}, "a"}, "match_json parameters must be objects"},
+		{"match_json of two strings", matchJSON, []any{"a", "b"}, "match_json parameters must be objects"},
 		{"diff_json of three", diffJSON, []any{map[string]any{}, map[string]any{}, map[string]any{}}, "diff_json requires exactly 2 parameters"},
 		{"diff_json of a string", diffJSON, []any{"a", map[string]any{}}, "diff_json parameters must be objects"},
 		{"random_int of none", randomInt, nil, "random_int requires exactly 1 parameter"},
 		{"random_int of a string", randomInt, []any{"1"}, "random_int parameter must be an integer"},
+		{"random_int of an int64", randomInt, []any{int64(1)}, "random_int parameter must be an integer"},
 		{"random_int of zero", randomInt, []any{0}, "random_int parameter must be positive"},
 		{"random_str of two", randomStr, []any{1, 2}, "random_str requires exactly 1 parameter"},
 		{"random_str of a string", randomStr, []any{"1"}, "random_str parameter must be an integer"},
