@@ -13,13 +13,9 @@ import (
 )
 
 func matchJSON(params ...any) (any, error) {
-	if len(params) != 2 {
-		return false, fmt.Errorf("match_json requires exactly 2 parameters")
-	}
-	src, ok1 := params[0].(map[string]any)
-	target, ok2 := params[1].(map[string]any)
-	if !ok1 || !ok2 {
-		return false, fmt.Errorf("match_json parameters must be objects")
+	src, target, err := objectPair("match_json", params)
+	if err != nil {
+		return false, err
 	}
 	ok, err := jsonutil.Match(src, target)
 	if err != nil {
@@ -29,13 +25,9 @@ func matchJSON(params ...any) (any, error) {
 }
 
 func diffJSON(params ...any) (any, error) {
-	if len(params) != 2 {
-		return nil, fmt.Errorf("diff_json requires exactly 2 parameters")
-	}
-	src, ok1 := params[0].(map[string]any)
-	target, ok2 := params[1].(map[string]any)
-	if !ok1 || !ok2 {
-		return nil, fmt.Errorf("diff_json parameters must be objects")
+	src, target, err := objectPair("diff_json", params)
+	if err != nil {
+		return nil, err
 	}
 	diff, err := jsonutil.Diff(src, target)
 	if err != nil {
@@ -45,17 +37,9 @@ func diffJSON(params ...any) (any, error) {
 }
 
 func randomInt(params ...any) (any, error) {
-	if len(params) != 1 {
-		return nil, fmt.Errorf("random_int requires exactly 1 parameter")
-	}
-	n, ok := params[0].(int)
-	if !ok {
-		// Try to convert float64 to int (common in JSON/expr)
-		if f, ok := params[0].(float64); ok {
-			n = int(f)
-		} else {
-			return nil, fmt.Errorf("random_int parameter must be an integer")
-		}
+	n, err := intParam("random_int", params)
+	if err != nil {
+		return nil, err
 	}
 	if n <= 0 {
 		return nil, fmt.Errorf("random_int parameter must be positive")
@@ -64,17 +48,9 @@ func randomInt(params ...any) (any, error) {
 }
 
 func randomStr(params ...any) (any, error) {
-	if len(params) != 1 {
-		return nil, fmt.Errorf("random_str requires exactly 1 parameter")
-	}
-	length, ok := params[0].(int)
-	if !ok {
-		// Try to convert float64 to int (common in JSON/expr)
-		if f, ok := params[0].(float64); ok {
-			length = int(f)
-		} else {
-			return nil, fmt.Errorf("random_str parameter must be an integer")
-		}
+	length, err := intParam("random_str", params)
+	if err != nil {
+		return nil, err
 	}
 	if length <= 0 {
 		return nil, fmt.Errorf("random_str parameter must be positive")
@@ -100,12 +76,9 @@ func unixtime(params ...any) (any, error) {
 }
 
 func parseFloat(params ...any) (any, error) {
-	if len(params) != 1 {
-		return nil, fmt.Errorf("parse_float requires exactly 1 parameter")
-	}
-	s, ok := params[0].(string)
-	if !ok {
-		return nil, fmt.Errorf("parse_float parameter must be a string")
+	s, err := stringParam("parse_float", params)
+	if err != nil {
+		return nil, err
 	}
 	f, err := strconv.ParseFloat(s, 64)
 	if err != nil {
@@ -115,8 +88,8 @@ func parseFloat(params ...any) (any, error) {
 }
 
 func parseInt(params ...any) (any, error) {
-	if len(params) != 1 {
-		return nil, fmt.Errorf("parse_int requires exactly 1 parameter")
+	if err := exactly("parse_int", 1, params); err != nil {
+		return nil, err
 	}
 
 	switch v := params[0].(type) {
@@ -140,29 +113,17 @@ func parseInt(params ...any) (any, error) {
 }
 
 func encodeBase64(params ...any) (any, error) {
-	if len(params) != 1 {
-		return nil, fmt.Errorf("encode_base64 requires exactly 1 parameter")
-	}
-	s, ok := params[0].(string)
-	if !ok {
-		return nil, fmt.Errorf("encode_base64 parameter must be a string")
-	}
-	if len(s) > maxStringLength {
-		return nil, fmt.Errorf("encode_base64 parameter exceeds maximum length (%d chars)", maxStringLength)
+	s, err := boundedStringParam("encode_base64", params)
+	if err != nil {
+		return nil, err
 	}
 	return base64.StdEncoding.EncodeToString([]byte(s)), nil
 }
 
 func parseJSON(params ...any) (any, error) {
-	if len(params) != 1 {
-		return nil, fmt.Errorf("parse_json requires exactly 1 parameter")
-	}
-	s, ok := params[0].(string)
-	if !ok {
-		return nil, fmt.Errorf("parse_json parameter must be a string")
-	}
-	if len(s) > maxStringLength {
-		return nil, fmt.Errorf("parse_json parameter exceeds maximum length (%d chars)", maxStringLength)
+	s, err := boundedStringParam("parse_json", params)
+	if err != nil {
+		return nil, err
 	}
 	v, err := jsonutil.Parse(s)
 	if err != nil {
@@ -172,15 +133,9 @@ func parseJSON(params ...any) (any, error) {
 }
 
 func decodeBase64(params ...any) (any, error) {
-	if len(params) != 1 {
-		return nil, fmt.Errorf("decode_base64 requires exactly 1 parameter")
-	}
-	s, ok := params[0].(string)
-	if !ok {
-		return nil, fmt.Errorf("decode_base64 parameter must be a string")
-	}
-	if len(s) > maxStringLength {
-		return nil, fmt.Errorf("decode_base64 parameter exceeds maximum length (%d chars)", maxStringLength)
+	s, err := boundedStringParam("decode_base64", params)
+	if err != nil {
+		return nil, err
 	}
 	decoded, err := base64.StdEncoding.DecodeString(s)
 	if err != nil {
@@ -190,8 +145,8 @@ func decodeBase64(params ...any) (any, error) {
 }
 
 func fileContent(params ...any) (any, error) {
-	if len(params) != 1 {
-		return nil, fmt.Errorf("file requires exactly 1 parameter")
+	if err := exactly("file", 1, params); err != nil {
+		return nil, err
 	}
 	path, ok := params[0].(string)
 	if !ok || path == "" {
@@ -201,27 +156,18 @@ func fileContent(params ...any) (any, error) {
 }
 
 func lines(params ...any) (any, error) {
-	if len(params) != 1 {
-		return nil, fmt.Errorf("lines requires exactly 1 parameter")
-	}
-	s, ok := params[0].(string)
-	if !ok {
-		return nil, fmt.Errorf("lines parameter must be a string")
+	s, err := stringParam("lines", params)
+	if err != nil {
+		return nil, err
 	}
 	return textfile.Lines(s), nil
 }
 
 func (e *Expr) templateFunc(env any) func(params ...any) (any, error) {
 	return func(params ...any) (any, error) {
-		if len(params) != 1 {
-			return nil, fmt.Errorf("template requires exactly 1 parameter")
-		}
-		s, ok := params[0].(string)
-		if !ok {
-			return nil, fmt.Errorf("template parameter must be a string")
-		}
-		if len(s) > maxStringLength {
-			return nil, fmt.Errorf("template parameter exceeds maximum length (%d chars)", maxStringLength)
+		s, err := boundedStringParam("template", params)
+		if err != nil {
+			return nil, err
 		}
 		if e.depth >= maxTemplateDepth {
 			return nil, fmt.Errorf("template calls nest deeper than %d", maxTemplateDepth)
@@ -247,4 +193,69 @@ func (e *Expr) templateFunc(env any) func(params ...any) (any, error) {
 		}
 		return out, nil
 	}
+}
+
+// exactly refuses params unless there are n of them, naming fn.
+func exactly(fn string, n int, params []any) error {
+	if len(params) == n {
+		return nil
+	}
+	if n == 1 {
+		return fmt.Errorf("%s requires exactly 1 parameter", fn)
+	}
+	return fmt.Errorf("%s requires exactly %d parameters", fn, n)
+}
+
+// objectPair returns the two objects that fn is given.
+func objectPair(fn string, params []any) (map[string]any, map[string]any, error) {
+	if err := exactly(fn, 2, params); err != nil {
+		return nil, nil, err
+	}
+	a, ok1 := params[0].(map[string]any)
+	b, ok2 := params[1].(map[string]any)
+	if !ok1 || !ok2 {
+		return nil, nil, fmt.Errorf("%s parameters must be objects", fn)
+	}
+	return a, b, nil
+}
+
+// intParam returns the one integer that fn is given. A float, as a number
+// read from JSON is, is truncated.
+func intParam(fn string, params []any) (int, error) {
+	if err := exactly(fn, 1, params); err != nil {
+		return 0, err
+	}
+	switch v := params[0].(type) {
+	case int:
+		return v, nil
+	case float64:
+		return int(v), nil
+	default:
+		return 0, fmt.Errorf("%s parameter must be an integer", fn)
+	}
+}
+
+// stringParam returns the one string that fn is given.
+func stringParam(fn string, params []any) (string, error) {
+	if err := exactly(fn, 1, params); err != nil {
+		return "", err
+	}
+	s, ok := params[0].(string)
+	if !ok {
+		return "", fmt.Errorf("%s parameter must be a string", fn)
+	}
+	return s, nil
+}
+
+// boundedStringParam returns the one string that fn is given, refusing one
+// longer than maxStringLength.
+func boundedStringParam(fn string, params []any) (string, error) {
+	s, err := stringParam(fn, params)
+	if err != nil {
+		return "", err
+	}
+	if len(s) > maxStringLength {
+		return "", fmt.Errorf("%s parameter exceeds maximum length (%d chars)", fn, maxStringLength)
+	}
+	return s, nil
 }
