@@ -561,6 +561,8 @@ func TestMapToStructByTags_RequiredSlices(t *testing.T) {
 		{map[string]any{"structs": []any{}}, "required field 'strings' is missing or not a []string"},
 		{map[string]any{"strings": "a", "structs": []any{}}, "required field 'strings' is missing or not a []string"},
 		{map[string]any{"strings": []any{}}, "required field 'structs' is missing or not a list of maps"},
+		{map[string]any{"strings": []any{1}, "structs": []any{}}, "element 0 has type int, expected string in field 'strings'"},
+		{map[string]any{"strings": []any{}, "structs": []any{"a"}}, "element 0 of field 'structs' has type string, expected a map"},
 	} {
 		if err := MapToStructByTags(tt.params, &dest{}); err == nil || err.Error() != tt.want {
 			t.Errorf("MapToStructByTags(%v) = %v, want %q", tt.params, err, tt.want)
@@ -594,5 +596,17 @@ func TestMapToStructByTags_Bytes(t *testing.T) {
 	want = "required field 'bytes' is missing"
 	if err := MapToStructByTags(map[string]any{}, &required{}); err == nil || err.Error() != want {
 		t.Errorf("MapToStructByTags(missing) = %v, want %q", err, want)
+	}
+}
+
+// A required list of an element type that nothing is taken into is
+// refused, rather than left empty.
+func TestMapToStructByTags_RequiredSliceOfOtherType(t *testing.T) {
+	var dest struct {
+		Ints []int `map:"ints" validate:"required"`
+	}
+	want := "required field 'ints' is a list of int, which cannot be given"
+	if err := MapToStructByTags(map[string]any{"ints": []any{1}}, &dest); err == nil || err.Error() != want {
+		t.Errorf("MapToStructByTags() = %v, want %q", err, want)
 	}
 }

@@ -395,7 +395,7 @@ func MapToStructByTags(params map[string]any, dest any) error {
 					// []any ===> []string
 					stSlice, err := fromAnySlice[string](v)
 					if err != nil {
-						return err
+						return fmt.Errorf("%w in field '%s'", err, mapTag)
 					}
 					field.Set(reflect.ValueOf(stSlice))
 				default:
@@ -410,38 +410,40 @@ func MapToStructByTags(params map[string]any, dest any) error {
 					return fmt.Errorf("required field '%s' is missing or not a list of maps", mapTag)
 				} else if ok {
 					elemType := field.Type().Elem()
-					for _, prms := range sliceParams {
+					for i, prms := range sliceParams {
 						nestedParams, okk := prms.(map[string]any)
-						if okk {
-							var p reflect.Value
-							if elemType.Kind() == reflect.Pointer {
-								// []*Struct: create new struct and get pointer
-								structType := elemType.Elem()
-								p = reflect.New(structType)
-							} else {
-								// []Struct: create new struct
-								p = reflect.New(elemType)
-							}
+						if !okk {
+							return fmt.Errorf("element %d of field '%s' has type %T, expected a map", i, mapTag, prms)
+						}
+						var p reflect.Value
+						if elemType.Kind() == reflect.Pointer {
+							// []*Struct: create new struct and get pointer
+							structType := elemType.Elem()
+							p = reflect.New(structType)
+						} else {
+							// []Struct: create new struct
+							p = reflect.New(elemType)
+						}
 
-							err := MapToStructByTags(nestedParams, p.Interface())
-							if err != nil {
-								return err
-							}
+						err := MapToStructByTags(nestedParams, p.Interface())
+						if err != nil {
+							return err
+						}
 
-							if elemType.Kind() == reflect.Pointer {
-								// []any{map[string]any{}} ===> []*Struct
-								field.Set(reflect.Append(field, p))
-							} else {
-								// []any{map[string]any{}} ===> []Struct
-								field.Set(reflect.Append(field, p.Elem()))
-							}
+						if elemType.Kind() == reflect.Pointer {
+							// []any{map[string]any{}} ===> []*Struct
+							field.Set(reflect.Append(field, p))
+						} else {
+							// []any{map[string]any{}} ===> []Struct
+							field.Set(reflect.Append(field, p.Elem()))
 						}
 					}
 				}
 
 			default:
-				if _, ok := params[mapTag]; !ok && validateTag == labelRequired {
-					return fmt.Errorf("required field '%s' is missing", mapTag)
+				// Nothing is taken into a list of another element type.
+				if validateTag == labelRequired {
+					return fmt.Errorf("required field '%s' is a list of %s, which cannot be given", mapTag, fieldType.Type.Elem())
 				}
 			}
 
