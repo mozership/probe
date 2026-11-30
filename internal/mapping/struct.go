@@ -193,39 +193,8 @@ func numberParam(v any, t reflect.Type, key string) (reflect.Value, error) {
 		}
 		return out, fmt.Errorf("cannot convert %T to %s for field '%s': give a time.Duration", v, t, key)
 	}
-	bits := t.Bits()
-	kind := t.Kind()
-	isInt := kind >= reflect.Int && kind <= reflect.Int64
-	isUint := kind >= reflect.Uint && kind <= reflect.Uint64
-
 	if s, ok := v.(string); ok {
-		var err error
-		switch {
-		case isInt:
-			var i int64
-			if i, err = strconv.ParseInt(s, 10, bits); err == nil {
-				out.SetInt(i)
-			}
-		case isUint:
-			var u uint64
-			if u, err = strconv.ParseUint(s, 10, bits); err == nil {
-				out.SetUint(u)
-			}
-		default:
-			var f float64
-			if !isDecimalFloat(s) {
-				err = strconv.ErrSyntax
-			} else if f, err = strconv.ParseFloat(s, bits); err == nil {
-				out.SetFloat(f)
-			}
-		}
-		if errors.Is(err, strconv.ErrRange) {
-			return out, fmt.Errorf("cannot convert '%s' to %s for field '%s': out of range", s, t, key)
-		}
-		if err != nil {
-			return out, fmt.Errorf("cannot convert '%s' to %s for field '%s'", s, t, key)
-		}
-		return out, nil
+		return numberFromString(s, t, key)
 	}
 
 	n, ok := number(v)
@@ -234,61 +203,126 @@ func numberParam(v any, t reflect.Type, key string) (reflect.Value, error) {
 	}
 	outOfRange := fmt.Errorf("cannot convert %v to %s for field '%s': out of range", v, t, key)
 
-	if !isInt && !isUint {
-		f := n.f
-		switch n.kind {
-		case reflect.Int64:
-			f = float64(n.i)
-		case reflect.Uint64:
-			f = float64(n.u)
-		}
-		if math.IsNaN(f) || math.IsInf(f, 0) {
-			return out, fmt.Errorf("cannot convert %v to %s for field '%s': not a finite number", v, t, key)
-		}
-		if bits == 32 && math.Abs(f) > math.MaxFloat32 {
-			return out, outOfRange
-		}
-		out.SetFloat(f)
-		return out, nil
+	switch {
+	case !isIntKind(t.Kind()) && !isUintKind(t.Kind()):
+		return floatValue(n, v, t, key, outOfRange)
+	case n.kind == reflect.Float64:
+		return wholeValue(n.f, v, t, key, outOfRange)
+	case isIntKind(t.Kind()):
+		return intValue(n, t, outOfRange)
+	default:
+		return uintValue(n, t, outOfRange)
 	}
+}
 
-	if n.kind == reflect.Float64 {
-		if math.IsNaN(n.f) || math.IsInf(n.f, 0) || n.f != math.Trunc(n.f) {
-			return out, fmt.Errorf("cannot convert %v to %s for field '%s': not a whole number", v, t, key)
-		}
-		// The bounds are powers of two, which a float64 holds exactly, and
-		// the upper one is exclusive, as float64 of the largest value
-		// rounds up to it.
-		limit := math.Ldexp(1, bits)
-		if isInt {
-			if n.f < -limit/2 || n.f >= limit/2 {
-				return out, outOfRange
-			}
-			out.SetInt(int64(n.f))
-		} else {
-			if n.f < 0 || n.f >= limit {
-				return out, outOfRange
-			}
-			out.SetUint(uint64(n.f))
-		}
-		return out, nil
-	}
+func isIntKind(k reflect.Kind) bool {
+	return k >= reflect.Int && k <= reflect.Int64
+}
 
-	if isInt {
-		lo, hi := int64(-1)<<(bits-1), int64(1)<<(bits-1)-1
-		switch {
-		case n.kind == reflect.Uint64 && n.u > uint64(hi):
-			return out, outOfRange
-		case n.kind == reflect.Uint64:
-			out.SetInt(int64(n.u))
-		case n.i < lo || n.i > hi:
-			return out, outOfRange
-		default:
-			out.SetInt(n.i)
+func isUintKind(k reflect.Kind) bool {
+	return k >= reflect.Uint && k <= reflect.Uint64
+}
+
+// numberFromString reads s in base 10 for a field of type t.
+func numberFromString(s string, t reflect.Type, key string) (reflect.Value, error) {
+	out := reflect.New(t).Elem()
+	bits := t.Bits()
+	var err error
+	switch {
+	case isIntKind(t.Kind()):
+		var i int64
+		if i, err = strconv.ParseInt(s, 10, bits); err == nil {
+			out.SetInt(i)
 		}
-		return out, nil
+	case isUintKind(t.Kind()):
+		var u uint64
+		if u, err = strconv.ParseUint(s, 10, bits); err == nil {
+			out.SetUint(u)
+		}
+	default:
+		var f float64
+		if !isDecimalFloat(s) {
+			err = strconv.ErrSyntax
+		} else if f, err = strconv.ParseFloat(s, bits); err == nil {
+			out.SetFloat(f)
+		}
 	}
-	hi := uint64(math.MaxUint64) >> (64 - bits)
+	if errors.Is(err, strconv.ErrRange) {
+		return out, fmt.Errorf("cannot convert '%s' to %s for field '%s': out of range", s, t, key)
+	}
+	if err != nil {
+		return out, fmt.Errorf("cannot convert '%s' to %s for field '%s'", s, t, key)
+	}
+	return out, nil
+}
+
+// floatValue reads n, which v holds, for a float field of type t.
+func floatValue(n numeric, v any, t reflect.Type, key string, outOfRange error) (reflect.Value, error) {
+	out := reflect.New(t).Elem()
+	f := n.f
+	switch n.kind {
+	case reflect.Int64:
+		f = float64(n.i)
+	case reflect.Uint64:
+		f = float64(n.u)
+	}
+	if math.IsNaN(f) || math.IsInf(f, 0) {
+		return out, fmt.Errorf("cannot convert %v to %s for field '%s': not a finite number", v, t, key)
+	}
+	if t.Bits() == 32 && math.Abs(f) > math.MaxFloat32 {
+		return out, outOfRange
+	}
+	out.SetFloat(f)
+	return out, nil
+}
+
+// wholeValue reads the float f, which v holds, for an int or uint field of
+// type t.
+func wholeValue(f float64, v any, t reflect.Type, key string, outOfRange error) (reflect.Value, error) {
+	out := reflect.New(t).Elem()
+	if math.IsNaN(f) || math.IsInf(f, 0) || f != math.Trunc(f) {
+		return out, fmt.Errorf("cannot convert %v to %s for field '%s': not a whole number", v, t, key)
+	}
+	// The bounds are powers of two, which a float64 holds exactly, and
+	// the upper one is exclusive, as float64 of the largest value
+	// rounds up to it.
+	limit := math.Ldexp(1, t.Bits())
+	if isIntKind(t.Kind()) {
+		if f < -limit/2 || f >= limit/2 {
+			return out, outOfRange
+		}
+		out.SetInt(int64(f))
+	} else {
+		if f < 0 || f >= limit {
+			return out, outOfRange
+		}
+		out.SetUint(uint64(f))
+	}
+	return out, nil
+}
+
+// intValue reads the integer n for an int field of type t.
+func intValue(n numeric, t reflect.Type, outOfRange error) (reflect.Value, error) {
+	out := reflect.New(t).Elem()
+	bits := t.Bits()
+	lo, hi := int64(-1)<<(bits-1), int64(1)<<(bits-1)-1
+	switch {
+	case n.kind == reflect.Uint64 && n.u > uint64(hi):
+		return out, outOfRange
+	case n.kind == reflect.Uint64:
+		out.SetInt(int64(n.u))
+	case n.i < lo || n.i > hi:
+		return out, outOfRange
+	default:
+		out.SetInt(n.i)
+	}
+	return out, nil
+}
+
+// uintValue reads the integer n for a uint field of type t.
+func uintValue(n numeric, t reflect.Type, outOfRange error) (reflect.Value, error) {
+	out := reflect.New(t).Elem()
+	hi := uint64(math.MaxUint64) >> (64 - t.Bits())
 	switch {
 	case n.kind == reflect.Int64 && (n.i < 0 || uint64(n.i) > hi):
 		return out, outOfRange
