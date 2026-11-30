@@ -720,3 +720,36 @@ func TestMapToStructByTags_Refuses(t *testing.T) {
 		}
 	}
 }
+
+// A null leaves a field as it is, as a missing key does, and a map that a
+// field cannot take is refused, rather than either of them panicking.
+func TestMapToStructByTags_NullAndOtherMaps(t *testing.T) {
+	type key string
+	type text string
+	type dest struct {
+		Vars  map[string]any `map:"vars"`
+		Value any            `map:"value"`
+		Ptr   *string        `map:"ptr"`
+		Named map[key]text   `map:"named"`
+	}
+	s := "kept"
+	got := dest{Vars: map[string]any{"a": 1}, Value: "kept", Ptr: &s}
+	if err := MapToStructByTags(map[string]any{"vars": nil, "value": nil, "ptr": nil}, &got); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got.Vars, map[string]any{"a": 1}) || got.Value != "kept" || got.Ptr != &s {
+		t.Errorf("a null changed the fields: %#v", got)
+	}
+
+	if err := MapToStructByTags(map[string]any{"named": map[string]any{"k": 1}}, &got); err != nil {
+		t.Fatal(err)
+	}
+	if want := (map[key]text{"k": "1"}); !reflect.DeepEqual(got.Named, want) {
+		t.Errorf("Named = %#v, want %#v", got.Named, want)
+	}
+
+	want := "cannot assign map[string]int to field 'vars' of type map[string]interface {}"
+	if err := MapToStructByTags(map[string]any{"vars": map[string]int{"a": 1}}, &dest{}); err == nil || err.Error() != want {
+		t.Errorf("MapToStructByTags(map[string]int) = %v, want %q", err, want)
+	}
+}
