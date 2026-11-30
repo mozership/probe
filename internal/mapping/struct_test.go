@@ -610,3 +610,113 @@ func TestMapToStructByTags_RequiredSliceOfOtherType(t *testing.T) {
 		t.Errorf("MapToStructByTags() = %v, want %q", err, want)
 	}
 }
+
+// Each kind of field takes its value as MapToStructByTags has taken it,
+// pinned before the function is split.
+func TestMapToStructByTags_Fields(t *testing.T) {
+	type labels map[string]string
+	type name string
+	type dest struct {
+		Untagged string
+		hidden   string             `map:"hidden"`
+		Text     string             `map:"text"`
+		Name     name               `map:"name"`
+		Labels   labels             `map:"labels"`
+		Any      map[string]any     `map:"any"`
+		Headers  map[string]string  `map:"headers"`
+		Embed    TestEmbedStruct    `map:"embed"`
+		Pointers []*TestEmbedStruct `map:"pointers"`
+		Wait     time.Duration      `map:"wait"`
+		Ratio    float32            `map:"ratio"`
+		Flag     bool               `map:"flag"`
+	}
+	got := dest{Untagged: "u", hidden: "h", Text: "kept", Headers: map[string]string{"a": "1"}}
+	params := map[string]any{
+		"Untagged": "x",
+		"hidden":   "x",
+		"name":     "probe",
+		"labels":   map[string]any{"k": 1},
+		"any":      map[string]any{"k": 1},
+		"headers":  map[string]any{"b": 2},
+		"embed":    map[string]any{"name": "e"},
+		"pointers": []any{map[string]any{"name": "p"}},
+		"wait":     time.Second,
+		"ratio":    "1.5",
+		"flag":     "true",
+	}
+	if err := MapToStructByTags(params, &got); err != nil {
+		t.Fatal(err)
+	}
+	want := dest{
+		Untagged: "u",
+		hidden:   "h",
+		Text:     "kept",
+		Name:     "probe",
+		Labels:   labels{"k": "1"},
+		Any:      map[string]any{"k": 1},
+		Headers:  map[string]string{"a": "1", "b": "2"},
+		Embed:    TestEmbedStruct{Name: "e"},
+		Pointers: []*TestEmbedStruct{{Name: "p"}},
+		Wait:     time.Second,
+		Ratio:    1.5,
+		Flag:     true,
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %#v, want %#v", got, want)
+	}
+
+	for _, tt := range []struct {
+		name   string
+		params map[string]any
+		want   string
+	}{
+		{"a number into a string", map[string]any{"text": 12}, "12"},
+		{"nil into a string", map[string]any{"text": nil}, "kept"},
+	} {
+		got := dest{Text: "kept"}
+		if err := MapToStructByTags(tt.params, &got); err != nil || got.Text != tt.want {
+			t.Errorf("%s: got %q, %v, want %q", tt.name, got.Text, err, tt.want)
+		}
+	}
+}
+
+// What a field cannot take is refused, naming the field.
+func TestMapToStructByTags_Refuses(t *testing.T) {
+	type dest struct {
+		Any     map[string]any    `map:"any"`
+		Headers map[string]string `map:"headers"`
+		Flag    bool              `map:"flag"`
+		Count   int               `map:"count"`
+	}
+	type inner struct {
+		N int `map:"n"`
+	}
+	type nested struct {
+		Inner  inner   `map:"inner"`
+		Inners []inner `map:"inners"`
+	}
+	type required struct {
+		Embed   TestEmbedStruct   `map:"embed" validate:"required"`
+		Headers map[string]string `map:"headers" validate:"required"`
+	}
+	for _, tt := range []struct {
+		name   string
+		params map[string]any
+		dest   any
+		want   string
+	}{
+		{"a string into a map", map[string]any{"any": "x"}, &dest{}, "cannot assign string to field 'any' of type map[string]interface {}"},
+		{"a list into a string map", map[string]any{"headers": map[string]any{"a": []any{1}}}, &dest{}, "in field 'headers'"},
+		{"a word into a bool", map[string]any{"flag": "maybe"}, &dest{}, "'flag'"},
+		{"a fraction into an int", map[string]any{"count": 1.5}, &dest{}, "cannot convert 1.5 to int for field 'count': not a whole number"},
+		{"a missing struct", map[string]any{"headers": map[string]any{}}, &required{}, "required field 'embed' is missing or not a map[string]any"},
+		{"a missing string map", map[string]any{"embed": map[string]any{}}, &required{}, "expected map[string]any for field 'headers'"},
+		{"an error in a nested struct", map[string]any{"inner": map[string]any{"n": "x"}}, &nested{}, "cannot convert 'x' to int for field 'n'"},
+		{"an error in a list of structs", map[string]any{"inners": []any{map[string]any{"n": "x"}}}, &nested{}, "cannot convert 'x' to int for field 'n'"},
+	} {
+		err := MapToStructByTags(tt.params, tt.dest)
+		if err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: error = %v, want it to contain %q", tt.name, err, tt.want)
+		}
+	}
+}
