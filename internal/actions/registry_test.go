@@ -286,8 +286,10 @@ func TestTypesMatchTheDocs(t *testing.T) {
 // Each name Names gives is served, the embedded action as well, which init
 // adds.
 func TestLookup(t *testing.T) {
-	if !slices.Contains(Names(), "embedded") {
-		t.Errorf("Names() = %v, want embedded among them", Names())
+	for _, name := range []string{"embedded", "hello", "http", "shell", "smtp"} {
+		if !slices.Contains(Names(), name) {
+			t.Errorf("Names() = %v, want %s among them", Names(), name)
+		}
 	}
 	for _, name := range Names() {
 		if serve, ok := Lookup(name); !ok || serve == nil {

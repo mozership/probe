@@ -332,7 +332,5 @@ func (c *Cmd) runBuiltinActions(name string) {
 		return
 	}
 
-	if !c.mocking {
-		serve()
-	}
+	serve()
 }

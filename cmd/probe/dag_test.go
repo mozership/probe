@@ -80,7 +80,6 @@ func TestCmd_dagOfFilesGivenApart(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			c := newBufferCmd()
-			c.mocking = false
 			if code := c.start(tt.args); code != 0 {
 				t.Fatalf("start(%v) = %d, want 0; stderr: %s", tt.args, code, c.errWriter)
 			}
@@ -102,7 +101,6 @@ func TestCmd_dagOfFilesGivenApart(t *testing.T) {
 	t.Run("files that both have jobs", func(t *testing.T) {
 		other := write("other.yml", "jobs:\n- name: Other job\n  steps:\n  - uses: hello\n")
 		c := newBufferCmd()
-		c.mocking = false
 		if code := c.start([]string{"probe", "dag", head, jobs, other}); code != 0 {
 			t.Fatalf("start() = %d, want 0; stderr: %s", code, c.errWriter)
 		}

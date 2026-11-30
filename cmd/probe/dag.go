@@ -15,10 +15,6 @@ func (c *Cmd) runDag() int {
 		return probe.ExitConfigError
 	}
 
-	if c.mocking {
-		return 0
-	}
-
 	p := c.newProbe(strings.Join(c.SubCommandArgs, ","))
 	var graph string
 	var err error

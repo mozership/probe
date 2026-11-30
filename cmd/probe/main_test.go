@@ -229,29 +229,13 @@ func TestCmd_start(t *testing.T) {
 	}
 }
 
-func TestCmd_runBuiltinActions(t *testing.T) {
-	tests := []struct {
-		name     string
-		expected string
-	}{
-		{name: "hello", expected: ""},
-		{name: "http", expected: ""},
-		{name: "smtp", expected: ""},
-		{name: "shell", expected: ""},
-		{name: "embedded", expected: ""},
-		{name: "unknown", expected: "[ERROR] not supported plugin: unknown\n"},
+func TestCmd_startRefusesUnknownBuiltinAction(t *testing.T) {
+	c := newBufferCmd()
+	if code := c.start([]string{"probe", sdk.BuiltinCmd, "unknown"}); code != 0 {
+		t.Errorf("start() = %d, want 0", code)
 	}
-
-	cmd := newBufferCmd()
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			cmd.runBuiltinActions(tt.name)
-			got := fmt.Sprintf("%s", cmd.errWriter)
-			if got != tt.expected {
-				t.Errorf("runBuiltinActions got: %s, expected: %s", got, tt.expected)
-			}
-		})
+	if got, want := fmt.Sprintf("%s", c.errWriter), "[ERROR] not supported plugin: unknown\n"; got != want {
+		t.Errorf("error output = %q, want %q", got, want)
 	}
 }
 
@@ -402,7 +386,6 @@ func TestCmd_job(t *testing.T) {
 		}
 		for _, args := range [][]string{{"probe", "dag", "cycle.yml"}, {"probe", "dag", "--job", "a", "cycle.yml"}} {
 			c := newBufferCmd()
-			c.mocking = false
 			if code := c.start(args); code != probe.ExitConfigError {
 				t.Errorf("start(%q) = %d, want %d", args, code, probe.ExitConfigError)
 			}
@@ -445,7 +428,6 @@ func TestCmd_job(t *testing.T) {
 
 	t.Run("dag", func(t *testing.T) {
 		c := newBufferCmd()
-		c.mocking = false
 		if code := c.start([]string{"probe", "dag", "--job", "setup", "w.yml"}); code != 0 {
 			t.Fatalf("start() = %d, want 0; stderr: %s", code, c.errWriter)
 		}
