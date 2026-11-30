@@ -324,195 +324,208 @@ func numberParam(v any, t reflect.Type, key string) (reflect.Value, error) {
 //	err := MapToStructByTags(params, &user)
 //	// user.Name = "John", user.Age = 30, user.Metadata = {"role": "admin", "dept": "IT"}
 func MapToStructByTags(params map[string]any, dest any) error {
-
 	val := reflect.ValueOf(dest).Elem()
 	typ := val.Type()
 
 	for i := 0; i < val.NumField(); i++ {
-		field := val.Field(i)
-		fieldType := typ.Field(i)
-
-		// get the map tag
-		mapTag := fieldType.Tag.Get(tagMap)
-		if mapTag == "" {
+		key := typ.Field(i).Tag.Get(tagMap)
+		if key == "" {
 			continue
 		}
-
-		// get the validate tag
-		validateTag := fieldType.Tag.Get(tagValidate)
-
-		// when nested struct
-		if field.Kind() == reflect.Struct {
-			nestedParams, ok := params[mapTag].(map[string]any)
-			if !ok && validateTag == labelRequired {
-				return fmt.Errorf("required field '%s' is missing or not a map[string]any", mapTag)
-			} else if ok {
-				// recursively assigning a map
-				err := MapToStructByTags(nestedParams, field.Addr().Interface())
-				if err != nil {
-					return err
-				}
-			}
-
-			// when the field is a map[string]string
-		} else if field.Type() == reflect.TypeFor[map[string]string]() {
-			v, ok := params[mapTag].(map[string]any)
-			if !ok && validateTag == labelRequired {
-				return fmt.Errorf("expected map[string]any for field '%s'", mapTag)
-			} else {
-				existingMap := field.Interface().(map[string]string)
-				mergedMap, err := mergeStringMaps(existingMap, v)
-				if err != nil {
-					return fmt.Errorf("%w in field '%s'", err, mapTag)
-				}
-				field.Set(reflect.ValueOf(mergedMap))
-			}
-
-			// when the field is []byte
-		} else if field.Type() == reflect.TypeFor[[]byte]() {
-			v, present := params[mapTag]
-			if !present || v == nil {
-				if validateTag == labelRequired {
-					return fmt.Errorf("required field '%s' is missing", mapTag)
-				}
-				continue
-			}
-			s, ok := v.(string)
-			if !ok {
-				return fmt.Errorf("expected string for field '%s' to convert to []byte", mapTag)
-			}
-			field.Set(reflect.ValueOf([]byte(s)))
-
-			// when the field is []???(slice)
-		} else if field.Kind() == reflect.Slice {
-			switch fieldType.Type.Elem().Kind() {
-			case reflect.String:
-				switch v := params[mapTag].(type) {
-				case []string:
-					// []string ===> []string
-					field.Set(reflect.ValueOf(v))
-				case []any:
-					// []any ===> []string
-					stSlice, err := fromAnySlice[string](v)
-					if err != nil {
-						return fmt.Errorf("%w in field '%s'", err, mapTag)
-					}
-					field.Set(reflect.ValueOf(stSlice))
-				default:
-					if validateTag == labelRequired {
-						return fmt.Errorf("required field '%s' is missing or not a []string", mapTag)
-					}
-				}
-
-			case reflect.Struct, reflect.Pointer:
-				sliceParams, ok := params[mapTag].([]any)
-				if !ok && validateTag == labelRequired {
-					return fmt.Errorf("required field '%s' is missing or not a list of maps", mapTag)
-				} else if ok {
-					elemType := field.Type().Elem()
-					for i, prms := range sliceParams {
-						nestedParams, okk := prms.(map[string]any)
-						if !okk {
-							return fmt.Errorf("element %d of field '%s' has type %T, expected a map", i, mapTag, prms)
-						}
-						var p reflect.Value
-						if elemType.Kind() == reflect.Pointer {
-							// []*Struct: create new struct and get pointer
-							structType := elemType.Elem()
-							p = reflect.New(structType)
-						} else {
-							// []Struct: create new struct
-							p = reflect.New(elemType)
-						}
-
-						err := MapToStructByTags(nestedParams, p.Interface())
-						if err != nil {
-							return err
-						}
-
-						if elemType.Kind() == reflect.Pointer {
-							// []any{map[string]any{}} ===> []*Struct
-							field.Set(reflect.Append(field, p))
-						} else {
-							// []any{map[string]any{}} ===> []Struct
-							field.Set(reflect.Append(field, p.Elem()))
-						}
-					}
-				}
-
-			default:
-				// Nothing is taken into a list of another element type.
-				if validateTag == labelRequired {
-					return fmt.Errorf("required field '%s' is a list of %s, which cannot be given", mapTag, fieldType.Type.Elem())
-				}
-			}
-
-		} else {
-			// get the value corresponding to the key from the map
-			if v, ok := params[mapTag]; ok {
-				// set a value for a field
-				if field.CanSet() {
-					// A number goes through numberParam even of the field's own type,
-					// so that a NaN or an infinity is refused there.
-					if v != nil && reflect.TypeOf(v) == field.Type() && !isNumberKind(field.Kind()) {
-						field.Set(reflect.ValueOf(v))
-					} else if field.Kind() == reflect.Bool {
-						b, err := boolParam(v, mapTag)
-						if err != nil {
-							return err
-						}
-						field.SetBool(b)
-					} else if isNumberKind(field.Kind()) {
-						n, err := numberParam(v, field.Type(), mapTag)
-						if err != nil {
-							return err
-						}
-						field.Set(n)
-					} else {
-						// Type-safe assignment based on field type
-						fieldType := field.Type()
-						valueType := reflect.TypeOf(v)
-
-						if valueType == fieldType {
-							// Direct assignment if types match
-							field.Set(reflect.ValueOf(v))
-						} else if fieldType.Kind() == reflect.String {
-							// Convert to string if field expects string
-							if v != nil {
-								field.SetString(fmt.Sprintf("%v", v))
-							}
-						} else if fieldType.Kind() == reflect.Map && valueType.Kind() == reflect.Map {
-							// Handle map type conversion
-							if fieldType.Key().Kind() == reflect.String && fieldType.Elem().Kind() == reflect.String {
-								// Convert map[string]interface{} to map[string]string
-								if mapVal, ok := v.(map[string]any); ok {
-									newMap := make(map[string]string)
-									for k, val := range mapVal {
-										newMap[k] = fmt.Sprintf("%v", val)
-									}
-									field.Set(reflect.ValueOf(newMap))
-								} else {
-									field.Set(reflect.ValueOf(v))
-								}
-							} else {
-								field.Set(reflect.ValueOf(v))
-							}
-						} else if valueType.ConvertibleTo(fieldType) {
-							// Use Go's type conversion if possible
-							field.Set(reflect.ValueOf(v).Convert(fieldType))
-						} else {
-							return fmt.Errorf("cannot assign %T to field '%s' of type %s", v, mapTag, fieldType)
-						}
-					}
-				}
-
-				// error when required field is missing
-			} else if validateTag == "required" {
-				return fmt.Errorf("required field '%s' is missing", mapTag)
-			}
+		required := typ.Field(i).Tag.Get(tagValidate) == labelRequired
+		if err := assignField(val.Field(i), params, key, required); err != nil {
+			return err
 		}
 	}
 
+	return nil
+}
+
+// assignField sets field from params[key], by the kind of the field.
+func assignField(field reflect.Value, params map[string]any, key string, required bool) error {
+	switch {
+	case field.Kind() == reflect.Struct:
+		return assignStruct(field, params, key, required)
+	case field.Type() == reflect.TypeFor[map[string]string]():
+		return assignStringMap(field, params, key, required)
+	case field.Type() == reflect.TypeFor[[]byte]():
+		return assignBytes(field, params, key, required)
+	case field.Kind() == reflect.Slice:
+		switch field.Type().Elem().Kind() {
+		case reflect.String:
+			return assignStringSlice(field, params, key, required)
+		case reflect.Struct, reflect.Pointer:
+			return assignStructSlice(field, params, key, required)
+		default:
+			// Nothing is taken into a list of another element type.
+			if required {
+				return fmt.Errorf("required field '%s' is a list of %s, which cannot be given", key, field.Type().Elem())
+			}
+			return nil
+		}
+	default:
+		return assignValue(field, params, key, required)
+	}
+}
+
+func assignStruct(field reflect.Value, params map[string]any, key string, required bool) error {
+	nested, ok := params[key].(map[string]any)
+	if !ok {
+		if required {
+			return fmt.Errorf("required field '%s' is missing or not a map[string]any", key)
+		}
+		return nil
+	}
+	return MapToStructByTags(nested, field.Addr().Interface())
+}
+
+// assignStringMap merges params[key] into the map field has.
+func assignStringMap(field reflect.Value, params map[string]any, key string, required bool) error {
+	v, ok := params[key].(map[string]any)
+	if !ok && required {
+		return fmt.Errorf("expected map[string]any for field '%s'", key)
+	}
+	merged, err := mergeStringMaps(field.Interface().(map[string]string), v)
+	if err != nil {
+		return fmt.Errorf("%w in field '%s'", err, key)
+	}
+	field.Set(reflect.ValueOf(merged))
+	return nil
+}
+
+// assignBytes sets field to the string params[key] has, keeping its value
+// when the key is missing or null.
+func assignBytes(field reflect.Value, params map[string]any, key string, required bool) error {
+	v, present := params[key]
+	if !present || v == nil {
+		if required {
+			return fmt.Errorf("required field '%s' is missing", key)
+		}
+		return nil
+	}
+	s, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("expected string for field '%s' to convert to []byte", key)
+	}
+	field.Set(reflect.ValueOf([]byte(s)))
+	return nil
+}
+
+func assignStringSlice(field reflect.Value, params map[string]any, key string, required bool) error {
+	switch v := params[key].(type) {
+	case []string:
+		field.Set(reflect.ValueOf(v))
+	case []any:
+		strs, err := fromAnySlice[string](v)
+		if err != nil {
+			return fmt.Errorf("%w in field '%s'", err, key)
+		}
+		field.Set(reflect.ValueOf(strs))
+	default:
+		if required {
+			return fmt.Errorf("required field '%s' is missing or not a []string", key)
+		}
+	}
+	return nil
+}
+
+// assignStructSlice appends a struct, or a pointer to one, to field for each
+// map of the list params[key] has.
+func assignStructSlice(field reflect.Value, params map[string]any, key string, required bool) error {
+	items, ok := params[key].([]any)
+	if !ok {
+		if required {
+			return fmt.Errorf("required field '%s' is missing or not a list of maps", key)
+		}
+		return nil
+	}
+	elemType := field.Type().Elem()
+	isPointer := elemType.Kind() == reflect.Pointer
+	structType := elemType
+	if isPointer {
+		structType = elemType.Elem()
+	}
+	for i, item := range items {
+		nested, ok := item.(map[string]any)
+		if !ok {
+			return fmt.Errorf("element %d of field '%s' has type %T, expected a map", i, key, item)
+		}
+		p := reflect.New(structType)
+		if err := MapToStructByTags(nested, p.Interface()); err != nil {
+			return err
+		}
+		if isPointer {
+			field.Set(reflect.Append(field, p))
+		} else {
+			field.Set(reflect.Append(field, p.Elem()))
+		}
+	}
+	return nil
+}
+
+// assignValue sets a field of any other kind, which an unexported field
+// is left out of.
+func assignValue(field reflect.Value, params map[string]any, key string, required bool) error {
+	v, ok := params[key]
+	if !ok {
+		if required {
+			return fmt.Errorf("required field '%s' is missing", key)
+		}
+		return nil
+	}
+	if !field.CanSet() {
+		return nil
+	}
+	switch {
+	// A number goes through numberParam even of the field's own type, so
+	// that a NaN or an infinity is refused there.
+	case v != nil && reflect.TypeOf(v) == field.Type() && !isNumberKind(field.Kind()):
+		field.Set(reflect.ValueOf(v))
+	case field.Kind() == reflect.Bool:
+		b, err := boolParam(v, key)
+		if err != nil {
+			return err
+		}
+		field.SetBool(b)
+	case isNumberKind(field.Kind()):
+		n, err := numberParam(v, field.Type(), key)
+		if err != nil {
+			return err
+		}
+		field.Set(n)
+	default:
+		return convertValue(field, v, key)
+	}
+	return nil
+}
+
+// convertValue sets field to v of another type. A string field takes how
+// v prints, a field of a map of strings takes a map[string]any with each
+// value printed, and any other field takes v as Go converts it.
+func convertValue(field reflect.Value, v any, key string) error {
+	fieldType := field.Type()
+	valueType := reflect.TypeOf(v)
+	switch {
+	case fieldType.Kind() == reflect.String:
+		if v != nil {
+			field.SetString(fmt.Sprintf("%v", v))
+		}
+	case fieldType.Kind() == reflect.Map && valueType.Kind() == reflect.Map:
+		m, ok := v.(map[string]any)
+		if ok && fieldType.Key().Kind() == reflect.String && fieldType.Elem().Kind() == reflect.String {
+			strs := make(map[string]string)
+			for k, val := range m {
+				strs[k] = fmt.Sprintf("%v", val)
+			}
+			field.Set(reflect.ValueOf(strs))
+		} else {
+			field.Set(reflect.ValueOf(v))
+		}
+	case valueType.ConvertibleTo(fieldType):
+		field.Set(reflect.ValueOf(v).Convert(fieldType))
+	default:
+		return fmt.Errorf("cannot assign %T to field '%s' of type %s", v, key, fieldType)
+	}
 	return nil
 }
 
