@@ -92,7 +92,6 @@ type Cmd struct {
 	inReader  io.Reader
 	outWriter io.Writer
 	errWriter io.Writer
-	mocking   bool
 }
 
 func newCmd() *Cmd {
@@ -104,7 +103,6 @@ func newCmd() *Cmd {
 		inReader:  os.Stdin,
 		outWriter: os.Stdout,
 		errWriter: os.Stderr,
-		mocking:   false,
 	}
 }
 
@@ -112,7 +110,6 @@ func newBufferCmd() *Cmd {
 	c := newCmd()
 	c.outWriter = new(bytes.Buffer)
 	c.errWriter = new(bytes.Buffer)
-	c.mocking = true
 	return c
 }
 
@@ -286,10 +283,7 @@ func (c *Cmd) start(args []string) int {
 		return probe.ExitConfigError
 
 	default:
-		if !c.mocking {
-			return c.runProbe()
-		}
-		return 0
+		return c.runProbe()
 	}
 }
 
