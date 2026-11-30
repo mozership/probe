@@ -499,9 +499,9 @@ func assignValue(field reflect.Value, params map[string]any, key string, require
 	return nil
 }
 
-// convertValue sets field to v of another type: a string to how v prints,
-// a map of strings to a map[string]any with its values printed, and any
-// other field to v as Go converts it.
+// convertValue sets field to v of another type. A string field takes how
+// v prints, a field of a map of strings takes a map[string]any with each
+// value printed, and any other field takes v as Go converts it.
 func convertValue(field reflect.Value, v any, key string) error {
 	fieldType := field.Type()
 	valueType := reflect.TypeOf(v)
