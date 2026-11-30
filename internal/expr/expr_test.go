@@ -251,10 +251,10 @@ func TestFunctions(t *testing.T) {
 		{name: "random_int with two parameters", input: "random_int(100, 200)", wantErr: "random_int requires exactly 1 parameter"},
 
 		// random_str
-		{name: "random_str with a positive length", input: "random_str(10)", check: randomStr(10)},
-		{name: "random_str with a float", input: "random_str(5.0)", check: randomStr(5)},
-		{name: "random_str with a large length", input: "random_str(10000)", check: randomStr(10000)},
-		{name: "random_str of 1", input: "random_str(1)", check: randomStr(1)},
+		{name: "random_str with a positive length", input: "random_str(10)", check: alnumOf(10)},
+		{name: "random_str with a float", input: "random_str(5.0)", check: alnumOf(5)},
+		{name: "random_str with a large length", input: "random_str(10000)", check: alnumOf(10000)},
+		{name: "random_str of 1", input: "random_str(1)", check: alnumOf(1)},
 		{name: "random_str with zero", input: "random_str(0)", wantErr: "random_str parameter must be positive"},
 		{name: "random_str with a negative", input: "random_str(-1)", wantErr: "random_str parameter must be positive"},
 		{name: "random_str too long", input: "random_str(1000001)", wantErr: "random_str parameter must be <= 1000000"},
@@ -404,8 +404,8 @@ func intBelow(n int) func(any) error {
 	}
 }
 
-// randomStr checks that a value is a string of n letters and digits.
-func randomStr(n int) func(any) error {
+// alnumOf checks that a value is a string of n letters and digits.
+func alnumOf(n int) func(any) error {
 	return func(got any) error {
 		s, ok := got.(string)
 		if !ok || len(s) != n || !regexp.MustCompile("^[a-zA-Z0-9]+$").MatchString(s) {
