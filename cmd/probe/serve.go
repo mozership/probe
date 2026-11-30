@@ -26,9 +26,6 @@ func (c *Cmd) runServe() int {
 	if err != nil {
 		return c.fail(err)
 	}
-	if c.mocking {
-		return probe.ExitOK
-	}
 	exe, err := os.Executable()
 	if err != nil {
 		c.errorf("the probe to run the workflows with is not found: %v", err)

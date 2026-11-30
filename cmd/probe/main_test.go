@@ -187,6 +187,13 @@ func TestCmd_start(t *testing.T) {
 		},
 	}
 
+	clearRunEnv(t)
+	// The step is skipped, so that no action is started.
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("test.yml", []byte("name: w\njobs:\n- name: j\n  steps:\n  - uses: hello\n    skipif: \"true\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			c := newBufferCmd()
@@ -229,29 +236,13 @@ func TestCmd_start(t *testing.T) {
 	}
 }
 
-func TestCmd_runBuiltinActions(t *testing.T) {
-	tests := []struct {
-		name     string
-		expected string
-	}{
-		{name: "hello", expected: ""},
-		{name: "http", expected: ""},
-		{name: "smtp", expected: ""},
-		{name: "shell", expected: ""},
-		{name: "embedded", expected: ""},
-		{name: "unknown", expected: "[ERROR] not supported plugin: unknown\n"},
+func TestCmd_startRefusesUnknownBuiltinAction(t *testing.T) {
+	c := newBufferCmd()
+	if code := c.start([]string{"probe", sdk.BuiltinCmd, "unknown"}); code != 0 {
+		t.Errorf("start() = %d, want 0", code)
 	}
-
-	cmd := newBufferCmd()
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			cmd.runBuiltinActions(tt.name)
-			got := fmt.Sprintf("%s", cmd.errWriter)
-			if got != tt.expected {
-				t.Errorf("runBuiltinActions got: %s, expected: %s", got, tt.expected)
-			}
-		})
+	if got, want := fmt.Sprintf("%s", c.errWriter), "[ERROR] not supported plugin: unknown\n"; got != want {
+		t.Errorf("error output = %q, want %q", got, want)
 	}
 }
 
@@ -402,7 +393,6 @@ func TestCmd_job(t *testing.T) {
 		}
 		for _, args := range [][]string{{"probe", "dag", "cycle.yml"}, {"probe", "dag", "--job", "a", "cycle.yml"}} {
 			c := newBufferCmd()
-			c.mocking = false
 			if code := c.start(args); code != probe.ExitConfigError {
 				t.Errorf("start(%q) = %d, want %d", args, code, probe.ExitConfigError)
 			}
@@ -445,7 +435,6 @@ func TestCmd_job(t *testing.T) {
 
 	t.Run("dag", func(t *testing.T) {
 		c := newBufferCmd()
-		c.mocking = false
 		if code := c.start([]string{"probe", "dag", "--job", "setup", "w.yml"}); code != 0 {
 			t.Fatalf("start() = %d, want 0; stderr: %s", code, c.errWriter)
 		}
@@ -480,12 +469,20 @@ func TestCmd_startRefusesVarsFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := newBufferCmd()
-	c.mocking = false
 	c.inReader = strings.NewReader(`["not", "an", "object"]`)
 	if got := c.start([]string{"probe", "--vars-file", "-", workflow}); got != probe.ExitConfigError {
 		t.Errorf("start = %d, want %d", got, probe.ExitConfigError)
 	}
 	if msg := c.errWriter.(*bytes.Buffer).String(); !strings.Contains(msg, "--vars-file: the standard input: a JSON object of vars by name is needed, not a list") {
 		t.Errorf("error = %q", msg)
+	}
+}
+
+// clearRunEnv empties the environment variables that configure reads, so
+// that those of the shell do not change a run that a test starts.
+func clearRunEnv(t *testing.T) {
+	t.Helper()
+	for _, env := range []string{"PROBE_OUTPUT", "PROBE_REPORT", "PROBE_BASELINE", "PROBE_READ_ONLY", "PROBE_ALLOW_HOSTS", "PROBE_ALLOW_ACTIONS"} {
+		t.Setenv(env, "")
 	}
 }
