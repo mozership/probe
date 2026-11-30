@@ -187,6 +187,7 @@ func TestCmd_start(t *testing.T) {
 		},
 	}
 
+	clearRunEnv(t)
 	// The step is skipped, so that no action is started.
 	t.Chdir(t.TempDir())
 	if err := os.WriteFile("test.yml", []byte("name: w\njobs:\n- name: j\n  steps:\n  - uses: hello\n    skipif: \"true\"\n"), 0o600); err != nil {
@@ -474,5 +475,14 @@ func TestCmd_startRefusesVarsFile(t *testing.T) {
 	}
 	if msg := c.errWriter.(*bytes.Buffer).String(); !strings.Contains(msg, "--vars-file: the standard input: a JSON object of vars by name is needed, not a list") {
 		t.Errorf("error = %q", msg)
+	}
+}
+
+// clearRunEnv empties the environment variables that configure reads, so
+// that those of the shell do not change a run that a test starts.
+func clearRunEnv(t *testing.T) {
+	t.Helper()
+	for _, env := range []string{"PROBE_OUTPUT", "PROBE_REPORT", "PROBE_BASELINE", "PROBE_READ_ONLY", "PROBE_ALLOW_HOSTS", "PROBE_ALLOW_ACTIONS"} {
+		t.Setenv(env, "")
 	}
 }

@@ -361,6 +361,7 @@ func TestCmd_mistypedSubCommand(t *testing.T) {
 		{"close to no subcommand", []string{"probe", "workflow"}, ""},
 	}
 
+	clearRunEnv(t)
 	t.Chdir(dir)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -370,8 +371,9 @@ func TestCmd_mistypedSubCommand(t *testing.T) {
 			}
 			errOut := fmt.Sprintf("%s", c.errWriter)
 			if tt.errOutput == "" {
-				if !strings.Contains(errOut, "failed to locate YAML files") {
-					t.Errorf("error output = %q, want the workflow file not loaded", errOut)
+				file := tt.args[len(tt.args)-1]
+				if !strings.Contains(errOut, "failed to locate YAML files (caused by: "+file+": ") {
+					t.Errorf("error output = %q, want %s not loaded as a workflow file", errOut, file)
 				}
 				return
 			}
