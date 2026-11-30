@@ -74,11 +74,11 @@ func TestCmd_verboseLevels(t *testing.T) {
 	}
 	for _, tt := range tests {
 		c := newBufferCmd()
-		if code := c.start(tt.args); code != 0 {
-			t.Fatalf("start(%v) = %d, want 0: %s", tt.args, code, c.errWriter)
+		if err := c.parseArgs(tt.args[1:]); err != nil {
+			t.Fatalf("parseArgs(%v) = %v", tt.args[1:], err)
 		}
 		if c.Verbose != tt.verbose || c.Trace != tt.trace {
-			t.Errorf("start(%v): Verbose, Trace = %v, %v, want %v, %v", tt.args, c.Verbose, c.Trace, tt.verbose, tt.trace)
+			t.Errorf("parseArgs(%v): Verbose, Trace = %v, %v, want %v, %v", tt.args[1:], c.Verbose, c.Trace, tt.verbose, tt.trace)
 		}
 	}
 	// -vv is -v given twice, not a long flag of its own.
@@ -342,32 +342,40 @@ func TestCmd_mistypedSubCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// errOutput is empty for a name taken for a workflow file, which then
+	// fails to load, none of them being one.
 	tests := []struct {
-		name       string
-		args       []string
-		expectCode int
-		errOutput  string
+		name      string
+		args      []string
+		errOutput string
 	}{
-		{"close to a subcommand", []string{"probe", "chek", "w.yml"}, probe.ExitConfigError, "[ERROR] unknown command \"chek\"; did you mean \"check\"?\ntry --help to know more\n"},
-		{"in another case", []string{"probe", "Guide"}, probe.ExitConfigError, "[ERROR] unknown command \"Guide\"; did you mean \"guide\"?\ntry --help to know more\n"},
-		{"after a flag", []string{"probe", "--verbose", "fmtt", "w.yml"}, probe.ExitConfigError, "[ERROR] unknown command \"fmtt\"; did you mean \"fmt\"?\ntry --help to know more\n"},
-		{"a file of that name", []string{"probe", "gide"}, 0, ""},
-		{"a path", []string{"probe", "./chek"}, 0, ""},
-		{"a YAML file", []string{"probe", "check.yml"}, 0, ""},
-		{"after --", []string{"probe", "--", "chek"}, 0, ""},
-		{"a --job named as a subcommand", []string{"probe", "--job", "check", "w.yml"}, 0, ""},
-		{"after a flag with a value", []string{"probe", "--report", "json", "chek"}, probe.ExitConfigError, "[ERROR] unknown command \"chek\"; did you mean \"check\"?\ntry --help to know more\n"},
-		{"close to no subcommand", []string{"probe", "workflow"}, 0, ""},
+		{"close to a subcommand", []string{"probe", "chek", "w.yml"}, "[ERROR] unknown command \"chek\"; did you mean \"check\"?\ntry --help to know more\n"},
+		{"in another case", []string{"probe", "Guide"}, "[ERROR] unknown command \"Guide\"; did you mean \"guide\"?\ntry --help to know more\n"},
+		{"after a flag", []string{"probe", "--verbose", "fmtt", "w.yml"}, "[ERROR] unknown command \"fmtt\"; did you mean \"fmt\"?\ntry --help to know more\n"},
+		{"a file of that name", []string{"probe", "gide"}, ""},
+		{"a path", []string{"probe", "./chek"}, ""},
+		{"a YAML file", []string{"probe", "check.yml"}, ""},
+		{"after --", []string{"probe", "--", "chek"}, ""},
+		{"a --job named as a subcommand", []string{"probe", "--job", "check", "w.yml"}, ""},
+		{"after a flag with a value", []string{"probe", "--report", "json", "chek"}, "[ERROR] unknown command \"chek\"; did you mean \"check\"?\ntry --help to know more\n"},
+		{"close to no subcommand", []string{"probe", "workflow"}, ""},
 	}
 
 	t.Chdir(dir)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			c := newBufferCmd()
-			if code := c.start(tt.args); code != tt.expectCode {
-				t.Errorf("start(%v) = %d, want %d", tt.args, code, tt.expectCode)
+			if code := c.start(tt.args); code != probe.ExitConfigError {
+				t.Errorf("start(%v) = %d, want %d", tt.args, code, probe.ExitConfigError)
 			}
-			if errOut := fmt.Sprintf("%s", c.errWriter); errOut != tt.errOutput {
+			errOut := fmt.Sprintf("%s", c.errWriter)
+			if tt.errOutput == "" {
+				if !strings.Contains(errOut, "failed to locate YAML files") {
+					t.Errorf("error output = %q, want the workflow file not loaded", errOut)
+				}
+				return
+			}
+			if errOut != tt.errOutput {
 				t.Errorf("error output = %q, want %q", errOut, tt.errOutput)
 			}
 		})
