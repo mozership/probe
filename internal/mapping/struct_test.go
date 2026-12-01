@@ -778,6 +778,23 @@ func TestMapToStructByTags_RequiredNull(t *testing.T) {
 	}
 }
 
+// An empty string for a required string field is refused: a key given,
+// but empty, is a mistake rather than a value.
+func TestMapToStructByTags_RequiredEmptyString(t *testing.T) {
+	type name string
+	var dest struct {
+		Text name   `map:"text" validate:"required"`
+		Opt  string `map:"opt"`
+	}
+	want := "required field 'text' is empty"
+	if err := MapToStructByTags(map[string]any{"text": ""}, &dest); err == nil || err.Error() != want {
+		t.Errorf("MapToStructByTags(empty) = %v, want %q", err, want)
+	}
+	if err := MapToStructByTags(map[string]any{"text": "t", "opt": ""}, &dest); err != nil || dest.Text != "t" {
+		t.Errorf("MapToStructByTags(optional empty) = %v, %q", err, dest.Text)
+	}
+}
+
 // A list is taken into an array only of its length.
 func TestMapToStructByTags_Arrays(t *testing.T) {
 	type dest struct {

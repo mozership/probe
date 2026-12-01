@@ -507,6 +507,11 @@ func assignValue(field reflect.Value, params map[string]any, key string, require
 		}
 		return nil
 	}
+	if required && field.Kind() == reflect.String {
+		if s, ok := v.(string); ok && s == "" {
+			return fmt.Errorf("required field '%s' is empty", key)
+		}
+	}
 	if !field.CanSet() {
 		return nil
 	}
