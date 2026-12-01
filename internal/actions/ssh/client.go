@@ -55,6 +55,10 @@ type Res struct {
 // before it is given up on.
 var stopGrace = 5 * time.Second
 
+// outputWait is how long the output of a command is still read once the
+// command has ended or been given up on.
+var outputWait = time.Second
+
 type Result struct {
 	Req    Req           `map:"req"`
 	Res    Res           `map:"res"`
@@ -314,24 +318,15 @@ func (r *Req) Do() (re *Result, er error) {
 
 	result := &Result{Req: *r}
 
-	// callback before
 	if r.cb != nil && r.cb.before != nil {
 		r.cb.before(params.host, params.port, params.user, params.cmd)
 	}
 
 	start := time.Now()
 
-	// Create SSH configuration
-	config, err := createSSHConfig(params)
+	client, err := dial(params)
 	if err != nil {
-		return result, fmt.Errorf("failed to create SSH config: %w", err)
-	}
-
-	// Connect to SSH server
-	address := net.JoinHostPort(params.host, strconv.Itoa(params.port))
-	client, err := ssh.Dial("tcp", address, config)
-	if err != nil {
-		return result, fmt.Errorf("failed to connect to SSH server: %w", err)
+		return result, err
 	}
 	defer func() {
 		err := client.Close()
@@ -340,100 +335,81 @@ func (r *Req) Do() (re *Result, er error) {
 		}
 	}()
 
-	// Create SSH session
 	session, err := client.NewSession()
 	if err != nil {
 		return result, fmt.Errorf("failed to create SSH session: %w", err)
 	}
-	// Note: We will explicitly close the session after command completion
-	// instead of using defer to ensure proper cleanup timing
 
-	// Set environment variables. A server accepts only the names its
-	// AcceptEnv allows; a refused one is reported and the command still runs.
+	// A server accepts only the names its AcceptEnv allows; a refused one is
+	// reported and the command still runs.
 	var refused func(string, error)
 	if r.cb != nil {
 		refused = r.cb.envRefused
 	}
 	setEnv(session, params.env, refused)
 
-	// Prepare command with working directory if specified
-	cmd := params.cmd
-	if params.workdir != "" {
-		cmd = fmt.Sprintf("cd %s && %s", params.workdir, params.cmd)
+	if err := run(session, remoteCommand(params), params.timeout, start, result); err != nil {
+		return result, err
 	}
 
-	// Setup pipes for stdout and stderr to capture output separately
+	if r.cb != nil && r.cb.after != nil {
+		r.cb.after(result)
+	}
+
+	return result, nil
+}
+
+// dial connects to the server params names.
+func dial(params *sshParams) (*ssh.Client, error) {
+	config, err := createSSHConfig(params)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create SSH config: %w", err)
+	}
+
+	address := net.JoinHostPort(params.host, strconv.Itoa(params.port))
+	client, err := ssh.Dial("tcp", address, config)
+	if err != nil {
+		return nil, fmt.Errorf("failed to connect to SSH server: %w", err)
+	}
+	return client, nil
+}
+
+// remoteCommand is the command run on the server, in params.workdir when
+// one is given.
+func remoteCommand(params *sshParams) string {
+	if params.workdir != "" {
+		return fmt.Sprintf("cd %s && %s", params.workdir, params.cmd)
+	}
+	return params.cmd
+}
+
+// run runs cmd on session until it ends or timeout passes, and records in
+// result what it wrote and how it exited, with the time since start. The
+// session is closed once the command is done with.
+func run(session *ssh.Session, cmd string, timeout time.Duration, start time.Time, result *Result) error {
 	stdoutPipe, err := session.StdoutPipe()
 	if err != nil {
-		return result, fmt.Errorf("failed to create stdout pipe: %w", err)
+		return fmt.Errorf("failed to create stdout pipe: %w", err)
 	}
 
 	stderrPipe, err := session.StderrPipe()
 	if err != nil {
-		return result, fmt.Errorf("failed to create stderr pipe: %w", err)
+		return fmt.Errorf("failed to create stderr pipe: %w", err)
 	}
 
-	// Start the command
 	if err := session.Start(cmd); err != nil {
-		return result, fmt.Errorf("failed to start command: %w", err)
+		return fmt.Errorf("failed to start command: %w", err)
 	}
 
-	// Create context with timeout for command execution
-	ctx, cancel := context.WithTimeout(context.Background(), params.timeout)
-	defer cancel()
-
-	// Read stdout and stderr concurrently
-	stdoutChan := make(chan []byte, 1)
-	stderrChan := make(chan []byte, 1)
+	stdoutChan := readAll(stdoutPipe)
+	stderrChan := readAll(stderrPipe)
 	waitChan := make(chan error, 1)
-
-	go func() {
-		defer close(stdoutChan)
-		output, _ := io.ReadAll(stdoutPipe)
-		stdoutChan <- output
-	}()
-
-	go func() {
-		defer close(stderrChan)
-		output, _ := io.ReadAll(stderrPipe)
-		stderrChan <- output
-	}()
-
-	// Wait for command completion in a goroutine
 	go func() {
 		defer close(waitChan)
 		waitChan <- session.Wait()
 	}()
 
-	// Wait for either command completion or timeout
-	var cmdErr error
-	timedOut, stopped := false, true
-	select {
-	case cmdErr = <-waitChan:
-		// Command completed normally
-	case <-ctx.Done():
-		// select picks at random when both are ready, so a command that
-		// finished as the deadline passed is taken as finished.
-		select {
-		case cmdErr = <-waitChan:
-			break
-		default:
-			timedOut = true
-			// Try to signal the session to stop
-			if signalErr := session.Signal(ssh.SIGTERM); signalErr != nil {
-				// If SIGTERM fails, try SIGKILL
-				_ = session.Signal(ssh.SIGKILL)
-			}
-			// Wait a bit for graceful termination, then proceed
-			select {
-			case cmdErr = <-waitChan:
-				// Command terminated after signal
-			case <-time.After(stopGrace):
-				// The command did not stop: give up on it.
-				stopped = false
-			}
-		}
-	}
+	timedOut, stopped, cmdErr := wait(session, waitChan, timeout)
 
 	result.RT = time.Since(start)
 
@@ -443,24 +419,9 @@ func (r *Req) Do() (re *Result, er error) {
 		_ = session.Close()
 	}
 
-	// Collect output (may still be available even if command failed/timed out)
-	var stdoutBytes, stderrBytes []byte
-	select {
-	case stdoutBytes = <-stdoutChan:
-	case <-time.After(1 * time.Second):
-		stdoutBytes = []byte{}
-	}
+	stdout := collect(stdoutChan)
+	stderr := collect(stderrChan)
 
-	select {
-	case stderrBytes = <-stderrChan:
-	case <-time.After(1 * time.Second):
-		stderrBytes = []byte{}
-	}
-
-	stdout := string(stdoutBytes)
-	stderr := string(stderrBytes)
-
-	// Get exit code
 	exitCode := 0
 	var exitError *ssh.ExitError
 	switch {
@@ -469,14 +430,7 @@ func (r *Req) Do() (re *Result, er error) {
 	case errors.As(cmdErr, &exitError):
 		exitCode = exitError.ExitStatus()
 	case cmdErr != nil:
-		// Connection or other error
-		return result, fmt.Errorf("SSH command execution failed: %w", cmdErr)
-	}
-
-	// Determine status based on exit code (0 = success, 1 = failure)
-	status := 1 // default to failure
-	if exitCode == 0 {
-		status = 0 // success
+		return fmt.Errorf("SSH command execution failed: %w", cmdErr)
 	}
 
 	result.Res = Res{
@@ -485,38 +439,72 @@ func (r *Req) Do() (re *Result, er error) {
 		Stderr:   stderr,
 		TimedOut: timedOut,
 	}
-	result.Status = status
+	result.Status = 1
+	if exitCode == 0 {
+		result.Status = 0
+	}
 
 	_ = session.Close()
 
-	// callback after
-	if r.cb != nil && r.cb.after != nil {
-		r.cb.after(result)
+	return nil
+}
+
+// wait waits for the command to end, and signals it to stop once timeout
+// passes. stopped is false when it did not stop within stopGrace of that.
+func wait(session *ssh.Session, waitChan <-chan error, timeout time.Duration) (timedOut, stopped bool, cmdErr error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	select {
+	case cmdErr = <-waitChan:
+		return false, true, cmdErr
+	case <-ctx.Done():
 	}
 
-	return result, nil
+	// select picks at random when both are ready, so a command that
+	// finished as the deadline passed is taken as finished.
+	select {
+	case cmdErr = <-waitChan:
+		return false, true, cmdErr
+	default:
+	}
+
+	if err := session.Signal(ssh.SIGTERM); err != nil {
+		_ = session.Signal(ssh.SIGKILL)
+	}
+	select {
+	case cmdErr = <-waitChan:
+		return true, true, cmdErr
+	case <-time.After(stopGrace):
+		return true, false, nil
+	}
+}
+
+// readAll reads r to the end in the background, and sends what it read.
+func readAll(r io.Reader) <-chan []byte {
+	ch := make(chan []byte, 1)
+	go func() {
+		defer close(ch)
+		output, _ := io.ReadAll(r)
+		ch <- output
+	}()
+	return ch
+}
+
+// collect returns what was read into ch, or nothing when it is not there
+// within outputWait.
+func collect(ch <-chan []byte) string {
+	select {
+	case output := <-ch:
+		return string(output)
+	case <-time.After(outputWait):
+		return ""
+	}
 }
 
 func Execute(data map[string]any, opts ...Option) (map[string]any, error) {
 	// EnvToStringValue copies data, so the caller's map is left as it was.
 	m := mapping.EnvToStringValue(data)
-
-	// Manually handle type conversions BEFORE MapToStructByTags to prevent reflection panics
-	if portInput, exists := m["port"]; exists {
-		if portStr, ok := portInput.(string); ok {
-			if portInt, err := strconv.Atoi(portStr); err == nil {
-				m["port"] = portInt
-			}
-		}
-	}
-
-	if strictInput, exists := m["strict_host_check"]; exists {
-		if strictStr, ok := strictInput.(string); ok {
-			if strictBool, err := strconv.ParseBool(strictStr); err == nil {
-				m["strict_host_check"] = strictBool
-			}
-		}
-	}
 
 	r := NewReq()
 
