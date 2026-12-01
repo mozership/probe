@@ -501,23 +501,6 @@ func Execute(data map[string]any, opts ...Option) (map[string]any, error) {
 	// EnvToStringValue copies data, so the caller's map is left as it was.
 	m := mapping.EnvToStringValue(data)
 
-	// Manually handle type conversions BEFORE MapToStructByTags to prevent reflection panics
-	if portInput, exists := m["port"]; exists {
-		if portStr, ok := portInput.(string); ok {
-			if portInt, err := strconv.Atoi(portStr); err == nil {
-				m["port"] = portInt
-			}
-		}
-	}
-
-	if strictInput, exists := m["strict_host_check"]; exists {
-		if strictStr, ok := strictInput.(string); ok {
-			if strictBool, err := strconv.ParseBool(strictStr); err == nil {
-				m["strict_host_check"] = strictBool
-			}
-		}
-	}
-
 	r := NewReq()
 
 	cb := &Callback{}
