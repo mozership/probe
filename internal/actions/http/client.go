@@ -213,8 +213,9 @@ func (r *Req) Do() (*Result, error) {
 		}
 	}
 
+	cl := r.newClient(timeout, jar)
 	start := time.Now()
-	res, err := r.newClient(timeout, jar).Do(req)
+	res, err := cl.Do(req)
 	result.RT = time.Since(start)
 	if err != nil {
 		return result, err
