@@ -186,25 +186,11 @@ func (r *Req) Do() (*Result, error) {
 		return nil, err
 	}
 
-	var reqBody io.Reader = strings.NewReader(r.Body)
-	if r.payload != nil {
-		reqBody = bytes.NewReader(r.payload)
-	}
-	req, err := hp.NewRequest(r.Method, r.URL, reqBody)
+	req, err := r.newRequest()
 	if err != nil {
 		return nil, err
 	}
-	if err := r.checkGuard(req); err != nil {
-		return nil, err
-	}
 
-	for k, v := range r.Header {
-		// Clean header value by removing newlines and other invalid characters
-		cleanValue := strings.ReplaceAll(strings.ReplaceAll(v, "\n", ""), "\r", "")
-		req.Header.Set(mapping.TitleCase(k, "-"), cleanValue)
-	}
-
-	// callback
 	if r.cb != nil && r.cb.before != nil {
 		r.cb.before(req)
 	}
@@ -227,6 +213,63 @@ func (r *Req) Do() (*Result, error) {
 		}
 	}
 
+	start := time.Now()
+	res, err := r.newClient(timeout, jar).Do(req)
+	result.RT = time.Since(start)
+	if err != nil {
+		return result, err
+	}
+	defer func() { _ = res.Body.Close() }()
+
+	if r.cb != nil && r.cb.after != nil {
+		r.cb.after(res)
+	}
+
+	resBody, err := readResponse(res, jar, result)
+	if err != nil {
+		return result, err
+	}
+
+	if r.contract != nil {
+		result.violations, result.matched = r.contract.check(sent, r.sentBody(), res, resBody)
+	}
+
+	return result, nil
+}
+
+// sentBody is the body the request is sent with.
+func (r *Req) sentBody() []byte {
+	if r.payload != nil {
+		return r.payload
+	}
+	return []byte(r.Body)
+}
+
+// newRequest builds the request r stands for, and refuses it when the guard
+// of the run does not allow it.
+func (r *Req) newRequest() (*hp.Request, error) {
+	var reqBody io.Reader = strings.NewReader(r.Body)
+	if r.payload != nil {
+		reqBody = bytes.NewReader(r.payload)
+	}
+	req, err := hp.NewRequest(r.Method, r.URL, reqBody)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.checkGuard(req); err != nil {
+		return nil, err
+	}
+
+	for k, v := range r.Header {
+		// A line break in a value would end the header early.
+		cleanValue := strings.ReplaceAll(strings.ReplaceAll(v, "\n", ""), "\r", "")
+		req.Header.Set(mapping.TitleCase(k, "-"), cleanValue)
+	}
+	return req, nil
+}
+
+// newClient returns the client that sends r's request with jar.
+func (r *Req) newClient(timeout time.Duration, jar *cookieJar) *hp.Client {
 	cl := &hp.Client{Timeout: timeout, Jar: jar}
 	if r.UnixSocket != "" {
 		cl.Transport = unixTransport(r.UnixSocket)
@@ -241,57 +284,36 @@ func (r *Req) Do() (*Result, error) {
 			return r.checkGuard(next)
 		}
 	}
-	start := time.Now()
-	res, err := cl.Do(req)
-	result.RT = time.Since(start)
-	if err != nil {
-		return result, err
-	}
-	defer func() { _ = res.Body.Close() }()
+	return cl
+}
 
-	// callback
-	if r.cb != nil && r.cb.after != nil {
-		r.cb.after(res)
-	}
-
+// readResponse records res in result, and returns its body. A textual body
+// is kept as text, and any other is written to a file.
+func readResponse(res *hp.Response, jar *cookieJar, result *Result) ([]byte, error) {
 	result.Res = Res{
 		Status:  res.Status,
 		Code:    res.StatusCode,
 		Cookies: jar.Received(),
 	}
-
-	// Determine status based on HTTP status code (200-299 = success, others = failure)
-	status := 1 // default to failure
+	result.Status = 1
 	if res.StatusCode >= 200 && res.StatusCode < 300 {
-		status = 0 // success
+		result.Status = 0
 	}
-	result.Status = status
 
 	resBody, err := io.ReadAll(res.Body)
 	if err != nil {
-		return result, err
+		return nil, err
 	}
 
-	// A textual body is kept as text, and any other is written to a file.
-	contentType := res.Header.Get("Content-Type")
-	bodyString, filePath, err := body.TextOrFile(resBody, contentType)
+	bodyString, filePath, err := body.TextOrFile(resBody, res.Header.Get("Content-Type"))
 	if err != nil {
-		return result, err
+		return nil, err
 	}
 	result.Res.Body = bodyString
 	result.Res.FilePath = filePath
-
 	result.Res.Header = joinHeader(res.Header)
 
-	if r.contract != nil {
-		sentBody := []byte(r.Body)
-		if r.payload != nil {
-			sentBody = r.payload
-		}
-		result.violations, result.matched = r.contract.check(sent, sentBody, res, resBody)
-	}
-
-	return result, nil
+	return resBody, nil
 }
 
 // maxRedirects is how many redirects a request follows, as many as
