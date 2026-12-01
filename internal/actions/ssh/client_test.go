@@ -741,3 +741,21 @@ func TestExecute(t *testing.T) {
 		t.Error("Execute() changed the caller's data")
 	}
 }
+
+func TestExecuteRefusesUnreadableStrings(t *testing.T) {
+	for key, value := range map[string]string{"port": "abc", "strict_host_check": "maybe"} {
+		t.Run(key, func(t *testing.T) {
+			data := map[string]any{
+				"host":     "127.0.0.1",
+				"user":     testUser,
+				"password": testPassword,
+				"cmd":      "uptime",
+				key:        value,
+			}
+			_, err := Execute(data)
+			if err == nil || !strings.Contains(err.Error(), "'"+key+"'") {
+				t.Errorf("Execute() error = %v, want it to name %s", err, key)
+			}
+		})
+	}
+}
