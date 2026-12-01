@@ -87,11 +87,6 @@ func parseParams(req *Req) (*shellParams, error) {
 		env:     req.Env,
 	}
 
-	// Validate required parameters
-	if params.cmd == "" {
-		return nil, fmt.Errorf("cmd parameter is required")
-	}
-
 	// Set default shell
 	if params.shell == "" {
 		params.shell = "/bin/sh"
@@ -180,7 +175,6 @@ func validateWorkdir(workdir string) error {
 }
 
 func (r *Req) Do() (*Result, error) {
-	// Always create result with current request data, even if validation fails
 	result := &Result{Req: *r}
 
 	if r.Cmd == "" {
@@ -192,125 +186,130 @@ func (r *Req) Do() (*Result, error) {
 		return result, err
 	}
 
-	// callback before
 	if r.cb != nil && r.cb.before != nil {
 		r.cb.before(params.cmd, params.shell, params.workdir)
 	}
 
-	// Create command with appropriate context
-	ctx := context.Background()
-	if !r.Background {
-		// For synchronous execution, use timeout context
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, params.timeout)
+	if r.Background {
+		err = runBackground(command(context.Background(), params, true), params, result)
+	} else {
+		ctx, cancel := context.WithTimeout(context.Background(), params.timeout)
 		defer cancel()
+		err = runForeground(command(ctx, params, false), result)
 	}
+	if err != nil {
+		return result, err
+	}
+
+	if r.cb != nil && r.cb.after != nil {
+		r.cb.after(result)
+	}
+
+	return result, nil
+}
+
+// command builds the command that runs params.cmd in params.shell. A
+// background command gets a session of its own, so that stopping its
+// process group stops what it started.
+func command(ctx context.Context, params *shellParams, background bool) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, params.shell, "-c", params.cmd)
 
-	// Set working directory
 	if params.workdir != "" {
 		absWorkdir, _ := filepath.Abs(params.workdir)
 		cmd.Dir = absWorkdir
 	}
 
-	// Set environment variables
 	cmd.Env = os.Environ()
 	for key, value := range params.env {
 		cmd.Env = append(cmd.Env, fmt.Sprintf("%s=%s", key, value))
 	}
 
-	// For background execution, configure SysProcAttr to create new session
-	if r.Background {
-		if runtime.GOOS != "windows" {
-			cmd.SysProcAttr = &syscall.SysProcAttr{
-				Setsid: true, // Create new session (also creates new process group)
-			}
-		}
+	if background && runtime.GOOS != "windows" {
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	}
 
+	return cmd
+}
+
+// runBackground starts cmd with its output in a log file, and waits for it
+// to be ready when params says what it writes once it is.
+func runBackground(cmd *exec.Cmd, params *shellParams, result *Result) error {
 	start := time.Now()
 
-	// For background execution, setup log file and start process
-	if r.Background {
-		// Every run gets a file of its own: naming it after the command made
-		// two runs of the same command write into one file. The workflow
-		// removes it once the run is over.
-		logFile, err := os.CreateTemp("", "probe-shell-action.*.log")
-		if err != nil {
-			return result, fmt.Errorf("failed to create log file: %w", err)
-		}
-		logPath := logFile.Name()
-
-		// Redirect both stdout and stderr to the same log file
-		cmd.Stdout = logFile
-		cmd.Stderr = logFile
-
-		// Start the command and record it in one go, so that StopStarted,
-		// which takes the same lock, never runs in between.
-		started.Lock()
-		if err := cmd.Start(); err != nil {
-			started.Unlock()
-			_ = logFile.Close()
-			_ = os.Remove(logPath)
-			return result, fmt.Errorf("failed to start command: %w", err)
-		}
-		proc := &startedProc{pid: cmd.Process.Pid, log: logPath}
-		started.procs = append(started.procs, proc)
-		started.Unlock()
-
-		// Close the log file when the process exits, and tell a wait for
-		// readiness that it did.
-		exited := make(chan struct{})
-		exitCode := 0
-		go func() {
-			_ = cmd.Wait()
-			if cmd.ProcessState != nil {
-				exitCode = cmd.ProcessState.ExitCode()
-			}
-			_ = logFile.Close()
-			started.Lock()
-			proc.exited = true
-			started.Unlock()
-			close(exited)
-		}()
-
-		result.Res = Res{
-			Code:   -1, // Indicate background process (not finished)
-			Stdout: "",
-			Stderr: "",
-			PID:    cmd.Process.Pid,
-			Log:    logPath,
-		}
-		result.Status = -1 // Indicate background execution
-
-		if params.readyLog != "" {
-			switch waitReady(logPath, params.readyLog, cmd.Process.Pid, exited, params.timeout) {
-			case readyExited:
-				// exitCode is written before exited is closed.
-				result.Res.Code = exitCode
-				result.Res.Stdout = readLog(logPath)
-				result.Status = 1
-			case readyTimedOut:
-				stopGroups([]int{cmd.Process.Pid})
-				result.Res.TimedOut = true
-				result.Res.Stdout = readLog(logPath)
-				result.Status = 1
-			}
-		}
-		result.RT = time.Since(start)
-
-		// callback after
-		if r.cb != nil && r.cb.after != nil {
-			r.cb.after(result)
-		}
-
-		return result, nil
+	// Every run gets a file of its own: naming it after the command made
+	// two runs of the same command write into one file. The workflow
+	// removes it once the run is over.
+	logFile, err := os.CreateTemp("", "probe-shell-action.*.log")
+	if err != nil {
+		return fmt.Errorf("failed to create log file: %w", err)
 	}
+	logPath := logFile.Name()
 
-	// Capture stdout and stderr for synchronous execution. Buffers rather
-	// than pipes let Wait stop reading after outputGrace: a process the
-	// command started can keep the output open, and reading it to the end
-	// would outlast the timeout.
+	cmd.Stdout = logFile
+	cmd.Stderr = logFile
+
+	// Start the command and record it in one go, so that StopStarted,
+	// which takes the same lock, never runs in between.
+	started.Lock()
+	if err := cmd.Start(); err != nil {
+		started.Unlock()
+		_ = logFile.Close()
+		_ = os.Remove(logPath)
+		return fmt.Errorf("failed to start command: %w", err)
+	}
+	proc := &startedProc{pid: cmd.Process.Pid, log: logPath}
+	started.procs = append(started.procs, proc)
+	started.Unlock()
+
+	// Close the log file when the process exits, and tell a wait for
+	// readiness that it did.
+	exited := make(chan struct{})
+	exitCode := 0
+	go func() {
+		_ = cmd.Wait()
+		if cmd.ProcessState != nil {
+			exitCode = cmd.ProcessState.ExitCode()
+		}
+		_ = logFile.Close()
+		started.Lock()
+		proc.exited = true
+		started.Unlock()
+		close(exited)
+	}()
+
+	// Code and Status of -1 say the command is still running.
+	result.Res = Res{
+		Code: -1,
+		PID:  cmd.Process.Pid,
+		Log:  logPath,
+	}
+	result.Status = -1
+
+	if params.readyLog != "" {
+		switch waitReady(logPath, params.readyLog, cmd.Process.Pid, exited, params.timeout) {
+		case readyExited:
+			// exitCode is written before exited is closed.
+			result.Res.Code = exitCode
+			result.Res.Stdout = readLog(logPath)
+			result.Status = 1
+		case readyTimedOut:
+			stopGroups([]int{cmd.Process.Pid})
+			result.Res.TimedOut = true
+			result.Res.Stdout = readLog(logPath)
+			result.Status = 1
+		}
+	}
+	result.RT = time.Since(start)
+
+	return nil
+}
+
+// runForeground runs cmd to the end, or until its context's deadline
+// passes, and records what it wrote and how it exited.
+func runForeground(cmd *exec.Cmd, result *Result) error {
+	// Buffers rather than pipes let Wait stop reading after outputGrace: a
+	// process the command started can keep the output open, and reading it
+	// to the end would outlast the timeout.
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -327,8 +326,9 @@ func (r *Req) Do() (*Result, error) {
 		return err
 	}
 
+	start := time.Now()
 	if err := cmd.Start(); err != nil {
-		return result, fmt.Errorf("failed to start command: %w", err)
+		return fmt.Errorf("failed to start command: %w", err)
 	}
 	cmdErr := cmd.Wait()
 	result.RT = time.Since(start)
@@ -348,13 +348,7 @@ func (r *Req) Do() (*Result, error) {
 		// stands.
 		exitCode = cmd.ProcessState.ExitCode()
 	case cmdErr != nil:
-		return result, fmt.Errorf("command execution failed: %w", cmdErr)
-	}
-
-	// Determine status based on exit code (0 = success, 1 = failure)
-	status := 1 // default to failure
-	if exitCode == 0 {
-		status = 0 // success
+		return fmt.Errorf("command execution failed: %w", cmdErr)
 	}
 
 	result.Res = Res{
@@ -364,14 +358,12 @@ func (r *Req) Do() (*Result, error) {
 		PID:      cmd.Process.Pid,
 		TimedOut: timedOut,
 	}
-	result.Status = status
-
-	// callback after
-	if r.cb != nil && r.cb.after != nil {
-		r.cb.after(result)
+	result.Status = 1
+	if exitCode == 0 {
+		result.Status = 0
 	}
 
-	return result, nil
+	return nil
 }
 
 func Execute(data map[string]any, opts ...Option) (map[string]any, error) {
