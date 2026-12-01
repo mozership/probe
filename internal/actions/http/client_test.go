@@ -145,6 +145,20 @@ func TestResolveMethodAndURL(t *testing.T) {
 			wantErr: false,
 		},
 		{
+			name: "Two methods",
+			input: map[string]any{
+				"get":  "/a",
+				"post": "/b",
+				"url":  "https://api.example.com",
+			},
+			expected: map[string]any{
+				"get":  "/a",
+				"post": "/b",
+				"url":  "https://api.example.com",
+			},
+			wantErr: true,
+		},
+		{
 			name: "Missing URL with relative path",
 			input: map[string]any{
 				"get": "/users",
@@ -1204,5 +1218,14 @@ func TestRequestHeaderValues(t *testing.T) {
 	})
 	if want := "cannot convert a list to a string for 'x-list' in field 'headers'"; err == nil || err.Error() != want {
 		t.Errorf("error = %v, want %q", err, want)
+	}
+}
+
+func TestRequestRefusesHeadersThatAreNotAMap(t *testing.T) {
+	for _, headers := range []any{"X-A: 1", []any{"X-A: 1"}, 1} {
+		_, err := Request(map[string]any{"url": "http://127.0.0.1:1", "method": "GET", "headers": headers})
+		if err == nil || !strings.Contains(err.Error(), "headers must be a map") {
+			t.Errorf("Request(headers: %#v) error = %v, want it to refuse headers", headers, err)
+		}
 	}
 }

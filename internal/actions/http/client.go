@@ -367,6 +367,16 @@ var httpMethods = []string{
 // ResolveMethodAndURL resolves HTTP method fields and updates the data map
 // Converts method fields like "get", "post" to "method" and "url" fields
 func ResolveMethodAndURL(data map[string]any) error {
+	var given []string
+	for _, method := range httpMethods {
+		if _, ok := data[strings.ToLower(method)]; ok {
+			given = append(given, strings.ToLower(method))
+		}
+	}
+	if len(given) > 1 {
+		return fmt.Errorf("only one of get, post and the other methods can be given, not %s", strings.Join(given, " and "))
+	}
+
 	for _, method := range httpMethods {
 		lowerMethod := strings.ToLower(method)
 		routeValue, ok := data[lowerMethod]
@@ -544,6 +554,8 @@ func request(call sdk.Call, opts ...Option) (map[string]any, map[string]any, err
 			if err != nil {
 				return nil, nil, fmt.Errorf("%w in field 'headers'", err)
 			}
+		} else if headersInterface != nil {
+			return nil, nil, fmt.Errorf("headers must be a map of names to values, not %T", headersInterface)
 		}
 	}
 
