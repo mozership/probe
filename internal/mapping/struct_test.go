@@ -2,6 +2,7 @@ package mapping
 
 import (
 	"errors"
+	"maps"
 	"math"
 	"reflect"
 	"strings"
@@ -751,5 +752,69 @@ func TestMapToStructByTags_NullAndOtherMaps(t *testing.T) {
 	want := "cannot assign map[string]int to field 'vars' of type map[string]interface {}"
 	if err := MapToStructByTags(map[string]any{"vars": map[string]int{"a": 1}}, &dest{}); err == nil || err.Error() != want {
 		t.Errorf("MapToStructByTags(map[string]int) = %v, want %q", err, want)
+	}
+}
+
+// A null for a required field is refused as a missing key is, whatever the
+// field's type.
+func TestMapToStructByTags_RequiredNull(t *testing.T) {
+	type dest struct {
+		Text  string         `map:"text" validate:"required"`
+		Vars  map[string]any `map:"vars" validate:"required"`
+		Value any            `map:"value" validate:"required"`
+		Ptr   *string        `map:"ptr" validate:"required"`
+		Flag  bool           `map:"flag" validate:"required"`
+		Count int            `map:"count" validate:"required"`
+	}
+	p := "p"
+	full := map[string]any{"text": "t", "vars": map[string]any{}, "value": 1, "ptr": &p, "flag": true, "count": 1}
+	for _, key := range []string{"text", "vars", "value", "ptr", "flag", "count"} {
+		params := maps.Clone(full)
+		params[key] = nil
+		want := "required field '" + key + "' is missing"
+		if err := MapToStructByTags(params, &dest{}); err == nil || err.Error() != want {
+			t.Errorf("%s: null = %v, want %q", key, err, want)
+		}
+	}
+}
+
+// An empty string for a required string field is refused: a key given,
+// but empty, is a mistake rather than a value.
+func TestMapToStructByTags_RequiredEmptyString(t *testing.T) {
+	type name string
+	var dest struct {
+		Text name   `map:"text" validate:"required"`
+		Opt  string `map:"opt"`
+	}
+	want := "required field 'text' is empty"
+	if err := MapToStructByTags(map[string]any{"text": ""}, &dest); err == nil || err.Error() != want {
+		t.Errorf("MapToStructByTags(empty) = %v, want %q", err, want)
+	}
+	if err := MapToStructByTags(map[string]any{"text": "t", "opt": ""}, &dest); err != nil || dest.Text != "t" {
+		t.Errorf("MapToStructByTags(optional empty) = %v, %q", err, dest.Text)
+	}
+}
+
+// A list is taken into an array only of its length.
+func TestMapToStructByTags_Arrays(t *testing.T) {
+	type dest struct {
+		Pair [2]any  `map:"pair"`
+		Ptr  *[2]any `map:"ptr"`
+	}
+	var got dest
+	if err := MapToStructByTags(map[string]any{"pair": []any{1, "a"}}, &got); err != nil || got.Pair != [2]any{1, "a"} {
+		t.Errorf("pair = %v, %v, want [1 a]", got.Pair, err)
+	}
+	for _, tt := range []struct {
+		params map[string]any
+		want   string
+	}{
+		{map[string]any{"pair": []any{1}}, "cannot assign a list of 1 to field 'pair' of type [2]interface {}"},
+		{map[string]any{"pair": []any{1, 2, 3}}, "cannot assign a list of 3 to field 'pair' of type [2]interface {}"},
+		{map[string]any{"ptr": []any{}}, "cannot assign a list of 0 to field 'ptr' of type *[2]interface {}"},
+	} {
+		if err := MapToStructByTags(tt.params, &dest{}); err == nil || err.Error() != tt.want {
+			t.Errorf("MapToStructByTags(%v) = %v, want %q", tt.params, err, tt.want)
+		}
 	}
 }
