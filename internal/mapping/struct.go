@@ -533,28 +533,28 @@ func assignValue(field reflect.Value, params map[string]any, key string, require
 	return nil
 }
 
-// convertValue sets field to v of another type. A string field takes how
-// v prints, a field of a map of strings takes a map[string]any with each
-// value printed, and any other field takes v as Go converts it.
+// convertValue sets field to v of another type. A null leaves the field
+// as it is, as a missing key does. A string field takes how v prints, a
+// field of a map of strings takes a map[string]any with each value
+// printed, and any other field takes v as Go assigns or converts it.
 func convertValue(field reflect.Value, v any, key string) error {
+	if v == nil {
+		return nil
+	}
 	fieldType := field.Type()
 	valueType := reflect.TypeOf(v)
+	m, isAnyMap := v.(map[string]any)
 	switch {
 	case fieldType.Kind() == reflect.String:
-		if v != nil {
-			field.SetString(fmt.Sprintf("%v", v))
+		field.SetString(fmt.Sprintf("%v", v))
+	case isAnyMap && fieldType.Kind() == reflect.Map && fieldType.Key().Kind() == reflect.String && fieldType.Elem().Kind() == reflect.String:
+		strs := reflect.MakeMapWithSize(fieldType, len(m))
+		for k, val := range m {
+			strs.SetMapIndex(reflect.ValueOf(k).Convert(fieldType.Key()), reflect.ValueOf(fmt.Sprintf("%v", val)).Convert(fieldType.Elem()))
 		}
-	case fieldType.Kind() == reflect.Map && valueType.Kind() == reflect.Map:
-		m, ok := v.(map[string]any)
-		if ok && fieldType.Key().Kind() == reflect.String && fieldType.Elem().Kind() == reflect.String {
-			strs := make(map[string]string)
-			for k, val := range m {
-				strs[k] = fmt.Sprintf("%v", val)
-			}
-			field.Set(reflect.ValueOf(strs))
-		} else {
-			field.Set(reflect.ValueOf(v))
-		}
+		field.Set(strs)
+	case valueType.AssignableTo(fieldType):
+		field.Set(reflect.ValueOf(v))
 	case valueType.ConvertibleTo(fieldType):
 		field.Set(reflect.ValueOf(v).Convert(fieldType))
 	default:
