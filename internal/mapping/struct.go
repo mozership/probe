@@ -501,7 +501,7 @@ func assignStructSlice(field reflect.Value, params map[string]any, key string, r
 // is left out of.
 func assignValue(field reflect.Value, params map[string]any, key string, required bool) error {
 	v, ok := params[key]
-	if !ok {
+	if !ok || v == nil && required {
 		if required {
 			return fmt.Errorf("required field '%s' is missing", key)
 		}
@@ -533,6 +533,18 @@ func assignValue(field reflect.Value, params map[string]any, key string, require
 	return nil
 }
 
+// arrayLen returns the length of an array type, or of the array a pointer
+// type points to.
+func arrayLen(t reflect.Type) (int, bool) {
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if t.Kind() != reflect.Array {
+		return 0, false
+	}
+	return t.Len(), true
+}
+
 // convertValue sets field to v of another type. A null leaves the field
 // as it is, as a missing key does. A string field takes how v prints, a
 // field of a map of strings takes a map[string]any with each value
@@ -556,7 +568,13 @@ func convertValue(field reflect.Value, v any, key string) error {
 	case valueType.AssignableTo(fieldType):
 		field.Set(reflect.ValueOf(v))
 	case valueType.ConvertibleTo(fieldType):
-		field.Set(reflect.ValueOf(v).Convert(fieldType))
+		rv := reflect.ValueOf(v)
+		// A list converts to an array only of its length, which Convert
+		// panics short of and cuts down to beyond.
+		if n, ok := arrayLen(fieldType); ok && rv.Kind() == reflect.Slice && rv.Len() != n {
+			return fmt.Errorf("cannot assign a list of %d to field '%s' of type %s", rv.Len(), key, fieldType)
+		}
+		field.Set(rv.Convert(fieldType))
 	default:
 		return fmt.Errorf("cannot assign %T to field '%s' of type %s", v, key, fieldType)
 	}
