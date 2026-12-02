@@ -374,7 +374,12 @@ func ResolveMethodAndURL(data map[string]any) error {
 		}
 	}
 	if len(given) > 1 {
-		return fmt.Errorf("only one of get, post and the other methods can be given, not %s", strings.Join(given, " and "))
+		return fmt.Errorf("%s are given, counting the defaults, and only one method shorthand can be", strings.Join(given, " and "))
+	}
+	if len(given) == 1 {
+		if m, ok := data["method"].(string); ok && !strings.EqualFold(m, given[0]) {
+			return fmt.Errorf("%s and method: %s are given, counting the defaults, and the shorthand sets the method", given[0], m)
+		}
 	}
 
 	for _, method := range httpMethods {
