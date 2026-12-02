@@ -584,6 +584,40 @@ func TestEvalTemplateCycleThroughAThirdVar(t *testing.T) {
 	}
 }
 
+// TestEvalCycleOutsideATemplate checks that a var evaluated before its turn,
+// as a template another var expands waits for it, does not read a var it
+// names outside a template before that var is evaluated.
+func TestEvalCycleOutsideATemplate(t *testing.T) {
+	dir := t.TempDir()
+	vars := map[string]any{
+		"a": "{{ vars.d }}|{{ template('x') }}",
+		"d": "{{ template(file('" + writeTemplate(t, dir, "d.tmpl", "{{ vars.a }}") + "')) }}",
+	}
+	_, err := Eval(vars, nil, nil)
+	if err == nil || err.Error() != "vars: circular reference: d -> a -> d" {
+		t.Errorf("error = %v, want the cycle through a", err)
+	}
+}
+
+// TestEvalOutOfOrderReadsAVarEvaluatedFirst checks that a var evaluated
+// before its turn reads a var it names outside a template once that var is
+// evaluated, rather than as nil.
+func TestEvalOutOfOrderReadsAVarEvaluatedFirst(t *testing.T) {
+	dir := t.TempDir()
+	vars := map[string]any{
+		"a": "{{ template(file('" + writeTemplate(t, dir, "a.tmpl", "{{ vars.m }}") + "')) }}",
+		"m": "{{ vars.z }}|{{ template('x') }}",
+		"z": "{{ template('Z') }}",
+	}
+	got, err := Eval(vars, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got["a"] != "Z|x" || got["m"] != "Z|x" {
+		t.Errorf("Eval() = %v, want a and m to read z", got)
+	}
+}
+
 func TestEvalValue(t *testing.T) {
 	ev := &expr.Expr{}
 	env := map[string]any{"n": 2}
