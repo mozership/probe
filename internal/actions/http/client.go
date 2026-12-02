@@ -520,6 +520,26 @@ func RequestStep(call sdk.Call, opts ...Option) (map[string]any, map[string]any,
 	return ret, newState, nil
 }
 
+// stepResult is ret as the step returns it. The violations, and what the
+// response was matched to, are told to the runner, which takes them as the
+// step's test, and are in res, for the step's own test to read. A multipart
+// request shows what was written in place of the body sent.
+func stepResult(ret *Result, contract *sdk.Contract, multipartSpec any) (map[string]any, error) {
+	mapRet, err := mapping.StructToMapByTags(ret)
+	if err != nil {
+		return nil, err
+	}
+
+	contractcheck.Report(contract, mapRet, ret.violations, ret.matched)
+
+	if multipartSpec != nil {
+		if req, ok := mapRet["req"].(map[string]any); ok {
+			req["multipart"] = multipartSpec
+		}
+	}
+	return mapRet, nil
+}
+
 func request(call sdk.Call, opts ...Option) (map[string]any, map[string]any, error) {
 	state := call.State
 	// Create a copy to avoid modifying the original data
@@ -643,21 +663,9 @@ func request(call sdk.Call, opts ...Option) (map[string]any, map[string]any, err
 		return nil, nil, err
 	}
 
-	mapRet, err := mapping.StructToMapByTags(ret)
+	mapRet, err := stepResult(ret, call.Contract, multipartSpec)
 	if err != nil {
 		return nil, nil, err
-	}
-
-	// The violations, and what the response was matched to, are told to
-	// the runner, which takes them as the step's test, and are in res, for
-	// the step's own test to read.
-	contractcheck.Report(call.Contract, mapRet, ret.violations, ret.matched)
-
-	// A multipart request shows what was written in place of the body sent.
-	if multipartSpec != nil {
-		if req, ok := mapRet["req"].(map[string]any); ok {
-			req["multipart"] = multipartSpec
-		}
 	}
 
 	var newState map[string]any
@@ -665,7 +673,6 @@ func request(call sdk.Call, opts ...Option) (map[string]any, map[string]any, err
 		newState = cookiesToState(r.jar.Stored(stored))
 	}
 
-	// Return the result directly without flattening
 	return mapRet, newState, nil
 }
 
