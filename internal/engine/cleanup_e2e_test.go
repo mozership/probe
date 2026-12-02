@@ -26,9 +26,7 @@ func newCleanupEnv(t *testing.T, manifest string) *cleanupEnv {
 	dir := t.TempDir()
 	e := &cleanupEnv{dir: dir, probe: filepath.Join(dir, "probe"), state: filepath.Join(dir, "state")}
 	for _, b := range [][]string{{e.probe, "github.com/mozership/probe/cmd/probe"}, {filepath.Join(dir, "left", "left"), "github.com/mozership/probe/testdata/cleanup-action"}} {
-		if out, err := exec.Command("go", "build", "-o", b[0], b[1]).CombinedOutput(); err != nil {
-			t.Fatalf("go build %s: %v\n%s", b[1], err, out)
-		}
+		goBuild(t, b[0], b[1])
 	}
 	if err := os.Mkdir(e.state, 0o755); err != nil {
 		t.Fatal(err)

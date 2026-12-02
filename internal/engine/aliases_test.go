@@ -344,9 +344,7 @@ func TestEndToEndActionNames(t *testing.T) {
 	actionDir := filepath.Join(dir, "greet")
 	bin := filepath.Join(actionDir, "greet")
 	for _, b := range [][]string{{probeBin, "github.com/mozership/probe/cmd/probe"}, {bin, "github.com/mozership/probe/testdata/external-action"}} {
-		if out, err := exec.Command("go", "build", "-o", b[0], b[1]).CombinedOutput(); err != nil {
-			t.Fatalf("go build %s: %v\n%s", b[1], err, out)
-		}
+		goBuild(t, b[0], b[1])
 	}
 	writeWorkflow(t, actionDir, "action.yml", "runs:\n  using: binary\n  path: greet\n")
 	named := writeWorkflow(t, dir, "workflow.yml", `name: named

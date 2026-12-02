@@ -24,9 +24,7 @@ func TestEndToEndLocalExternalAction(t *testing.T) {
 	actionDir := filepath.Join(dir, "greet")
 	bin := filepath.Join(actionDir, "greet")
 	for _, b := range [][]string{{probeBin, "github.com/mozership/probe/cmd/probe"}, {bin, "github.com/mozership/probe/testdata/external-action"}} {
-		if out, err := exec.Command("go", "build", "-o", b[0], b[1]).CombinedOutput(); err != nil {
-			t.Fatalf("go build %s: %v\n%s", b[1], err, out)
-		}
+		goBuild(t, b[0], b[1])
 	}
 	data, err := os.ReadFile(bin)
 	if err != nil {
@@ -113,9 +111,7 @@ func TestEndToEndVerboseLevelsOfAnExternalAction(t *testing.T) {
 	probeBin := filepath.Join(dir, "probe")
 	bin := filepath.Join(dir, "greet", "greet")
 	for _, b := range [][]string{{probeBin, "github.com/mozership/probe/cmd/probe"}, {bin, "github.com/mozership/probe/testdata/external-action"}} {
-		if out, err := exec.Command("go", "build", "-o", b[0], b[1]).CombinedOutput(); err != nil {
-			t.Fatalf("go build %s: %v\n%s", b[1], err, out)
-		}
+		goBuild(t, b[0], b[1])
 	}
 	if err := os.WriteFile(filepath.Join(dir, "greet", "action.yml"), []byte("runs:\n  using: binary\n  path: greet\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -179,9 +175,7 @@ func TestEndToEndLocalExternalActionInEmbeddedJob(t *testing.T) {
 	jobsDir := filepath.Join(dir, "jobs")
 	bin := filepath.Join(jobsDir, "greet", "greet")
 	for _, b := range [][]string{{probeBin, "github.com/mozership/probe/cmd/probe"}, {bin, "github.com/mozership/probe/testdata/external-action"}} {
-		if out, err := exec.Command("go", "build", "-o", b[0], b[1]).CombinedOutput(); err != nil {
-			t.Fatalf("go build %s: %v\n%s", b[1], err, out)
-		}
+		goBuild(t, b[0], b[1])
 	}
 	files := map[string]string{
 		filepath.Join(jobsDir, "greet", "action.yml"): "runs:\n  using: binary\n  path: greet\n",
@@ -222,9 +216,7 @@ jobs:
 // started, so one replaced in between is not run.
 func TestEndToEndExternalActionChecksumAtStart(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "greet")
-	if out, err := exec.Command("go", "build", "-o", bin, "github.com/mozership/probe/testdata/external-action").CombinedOutput(); err != nil {
-		t.Fatalf("go build: %v\n%s", err, out)
-	}
+	goBuild(t, bin, "github.com/mozership/probe/testdata/external-action")
 	data, err := os.ReadFile(bin)
 	if err != nil {
 		t.Fatal(err)
@@ -264,9 +256,7 @@ func TestEndToEndFailingActionTellsWhyOnce(t *testing.T) {
 	probeBin := filepath.Join(dir, "probe")
 	bin := filepath.Join(dir, "failing", "failing")
 	for _, b := range [][]string{{probeBin, "github.com/mozership/probe/cmd/probe"}, {bin, "github.com/mozership/probe/testdata/failing-action"}} {
-		if out, err := exec.Command("go", "build", "-o", b[0], b[1]).CombinedOutput(); err != nil {
-			t.Fatalf("go build %s: %v\n%s", b[1], err, out)
-		}
+		goBuild(t, b[0], b[1])
 	}
 	if err := os.WriteFile(filepath.Join(dir, "failing", "action.yml"), []byte("runs:\n  using: binary\n  path: failing\n"), 0o644); err != nil {
 		t.Fatal(err)

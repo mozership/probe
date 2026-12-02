@@ -208,7 +208,7 @@ func TestWorkflow_Start_RefusedKeepsTheLastRun(t *testing.T) {
 func TestWorkflow_Start_SelectionLeavesTheJobs(t *testing.T) {
 	w := newOrderTestWorkflow(true)
 	before := w.Jobs
-	startCapturingWith(t, w, Config{Output: OutputModeStream, Jobs: []string{"b"}})
+	startCapturingWith(t, w, Config{Output: OutputModeStream, Jobs: []string{"b"}, ActionRunner: newMockRunner()})
 
 	if len(w.Jobs) != 3 || &w.Jobs[0] != &before[0] {
 		t.Fatalf("the workflow's jobs were replaced: %+v", w.Jobs)
@@ -225,7 +225,7 @@ func TestWorkflow_Start_SelectionLeavesTheJobs(t *testing.T) {
 func TestWorkflow_Start_EnvLeavesConfigEnv(t *testing.T) {
 	w := newOrderTestWorkflow(true)
 	w.env = map[string]string{"OWN": "workflow"}
-	startCapturingWith(t, w, Config{Output: OutputModeStream, Env: map[string]string{"GIVEN": "run"}})
+	startCapturingWith(t, w, Config{Output: OutputModeStream, Env: map[string]string{"GIVEN": "run"}, ActionRunner: newMockRunner()})
 
 	if got, want := w.Env(), map[string]string{"OWN": "workflow"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("Env() after Start = %v, want the workflow's own %v", got, want)

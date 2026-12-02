@@ -41,6 +41,8 @@ type Server struct {
 	runs    context.Context
 	endRuns context.CancelFunc
 	wg      sync.WaitGroup
+	// now is the time a schedule is matched against, time.Now but in tests.
+	now func() time.Time
 }
 
 // Warn logs warnings, such as those Load returns, as lines of the log of s.
@@ -62,6 +64,7 @@ func New(c *Config, exe string, log *slog.Logger) *Server {
 		workers:  make(chan struct{}, c.Workers),
 		busy:     make(map[string]*atomic.Bool, len(c.Workflows)),
 		stopping: make(chan struct{}),
+		now:      time.Now,
 		runs:     runs,
 		endRuns:  endRuns,
 	}
@@ -125,12 +128,13 @@ func (s *Server) Abort() {
 // is done.
 func (s *Server) onSchedule(ctx context.Context, name string, w *Workflow) {
 	for {
-		next, ok := w.schedule.Next(time.Now())
+		now := s.now()
+		next, ok := w.schedule.Next(now)
 		if !ok {
 			s.log.Error("the schedule never comes", "workflow", name, "schedule", w.Schedule)
 			return
 		}
-		timer := time.NewTimer(time.Until(next))
+		timer := time.NewTimer(next.Sub(now))
 		select {
 		case <-ctx.Done():
 			timer.Stop()

@@ -20,9 +20,7 @@ func TestEndToEndNotes(t *testing.T) {
 	probeBin := filepath.Join(dir, "probe")
 	actionDir := filepath.Join(dir, "agent")
 	for _, b := range [][]string{{probeBin, "github.com/mozership/probe/cmd/probe"}, {filepath.Join(actionDir, "agent"), "github.com/mozership/probe/testdata/external-action"}} {
-		if out, err := exec.Command("go", "build", "-o", b[0], b[1]).CombinedOutput(); err != nil {
-			t.Fatalf("go build %s: %v\n%s", b[1], err, out)
-		}
+		goBuild(t, b[0], b[1])
 	}
 	if err := os.WriteFile(filepath.Join(actionDir, "action.yml"), []byte("runs:\n  using: binary\n  path: agent\n"), 0o644); err != nil {
 		t.Fatal(err)

@@ -129,9 +129,7 @@ func TestEndToEndBackgroundStoppedOnInterrupt(t *testing.T) {
 	}
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "probe")
-	if out, err := exec.Command("go", "build", "-o", bin, "github.com/mozership/probe/cmd/probe").CombinedOutput(); err != nil {
-		t.Fatalf("build: %v\n%s", err, out)
-	}
+	goBuild(t, bin, "github.com/mozership/probe/cmd/probe")
 
 	pidFile := filepath.Join(dir, "pid")
 	logFile := filepath.Join(dir, "log")
