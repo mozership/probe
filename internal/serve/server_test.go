@@ -240,7 +240,8 @@ func TestServer_Schedule(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if waited := time.Since(start); waited < 250*time.Millisecond {
+	// started_at is taken before the process starts, which -race makes slow.
+	if waited := at(t, log.runs(t)[0], "started_at").Sub(start); waited < 250*time.Millisecond {
 		t.Errorf("the run started %s after serve, before the start of the minute", waited)
 	}
 }
