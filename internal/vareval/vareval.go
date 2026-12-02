@@ -107,14 +107,19 @@ func (e *evaluator) evaluate(k string, path []string) {
 		return
 	}
 
-	ev := &expr.Expr{BeforeTemplate: e.beforeTemplate(k)}
+	waits := e.waits(k)
+	ev := &expr.Expr{BeforeTemplate: func(text string) error { return waits(text) }}
 	for {
 		// Each var reads a copy of the vars evaluated so far. A template
 		// such as {{vars}} keeps the map it returns, and the map being
 		// filled in would then hold itself.
 		e.data["vars"] = maps.Clone(e.vars)
 
-		out, err := EvalValue(ev, k, v, e.data)
+		var out any
+		err := waits(v)
+		if err == nil {
+			out, err = EvalValue(ev, k, v, e.data)
+		}
 		var pending *pendingError
 		if errors.As(err, &pending) {
 			if !e.waitFor(pending.name, k, path) {
@@ -142,11 +147,12 @@ func (e *evaluator) readsFailed(v any) bool {
 	return dynamic || expr.CallsTemplate(v) || slices.ContainsFunc(keys, func(d string) bool { return e.failed[d] })
 }
 
-// beforeTemplate stops a template that the var k expands when it reads a
-// var that has not been evaluated yet.
-func (e *evaluator) beforeTemplate(k string) func(text string) error {
-	return func(text string) error {
-		keys, dynamic := expr.Refs(text, "vars")
+// waits returns what stops reading the var k, or a template it expands,
+// while it reads a var that has not been evaluated yet. The var itself is out
+// of order only when a template that a var it reads expands waits for it.
+func (e *evaluator) waits(k string) func(v any) error {
+	return func(v any) error {
+		keys, dynamic := expr.Refs(v, "vars")
 		for _, d := range keys {
 			if _, ok := e.written[d]; ok && !e.done[d] {
 				return &pendingError{name: d}
