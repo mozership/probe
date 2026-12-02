@@ -15,6 +15,9 @@ defaults:
     username: "{{vars.user}}"
     password: "{{vars.pass}}"
     tls: false
+# GreenMail, the server of the e2e test, at times drops the connection of a
+# STORE sent while another session stores to the same mailbox, as the two
+# runs of serve's for_each do. Each attempt connects anew.
 jobs:
 - id: seen
   name: Mark the mail read
@@ -29,6 +32,9 @@ jobs:
         dataitem: +FLAGS
         value: \Seen
     test: res.code == 0
+    retry:
+      max_attempts: 3
+      interval: 200ms
 - id: flagged
   name: Mark the mail read and flagged
   steps:
@@ -42,3 +48,6 @@ jobs:
         dataitem: +FLAGS
         value: \Seen \Flagged
     test: res.code == 0
+    retry:
+      max_attempts: 3
+      interval: 200ms
