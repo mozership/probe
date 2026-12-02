@@ -227,10 +227,16 @@ func TestServer_Schedule(t *testing.T) {
 	s, log := newTestServer(t, exe, map[string]*Workflow{
 		"w": {Files: []string{"/w.yml"}, Schedule: "* * * * *", schedule: schedule},
 	}, time.Second)
-	// The clock reads 300ms before the start of a minute when serve starts.
-	start := time.Now()
-	minute := start.Truncate(time.Minute).Add(time.Minute)
-	s.now = func() time.Time { return minute.Add(-300 * time.Millisecond).Add(time.Since(start)) }
+	// The clock reads 300ms before the start of a minute when serve first
+	// reads it, however long serve takes to get there.
+	minute := time.Date(2026, 1, 1, 0, 1, 0, 0, time.UTC)
+	var once sync.Once
+	var first time.Time
+	firstRead := func() time.Time {
+		once.Do(func() { first = time.Now() })
+		return first
+	}
+	s.now = func() time.Time { return minute.Add(-300 * time.Millisecond).Add(time.Since(firstRead())) }
 	ctx := t.Context()
 	go s.Serve(ctx)
 	deadline := time.Now().Add(10 * time.Second)
@@ -241,8 +247,8 @@ func TestServer_Schedule(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	// started_at is taken before the process starts, which -race makes slow.
-	if waited := at(t, log.runs(t)[0], "started_at").Sub(start); waited < 250*time.Millisecond {
-		t.Errorf("the run started %s after serve, before the start of the minute", waited)
+	if waited := at(t, log.runs(t)[0], "started_at").Sub(firstRead()); waited < 250*time.Millisecond {
+		t.Errorf("the run started %s after serve read the clock, before the start of the minute", waited)
 	}
 }
 
