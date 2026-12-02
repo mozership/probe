@@ -76,7 +76,7 @@ The step's own `timeout` is a separate, outer limit on each attempt of the actio
 
 ### Method Shorthands
 
-`get`, `head`, `post`, `put`, `patch`, `delete`, `connect`, `options` and `trace` set the method and the path in one key. The value is either a full URL or a path resolved against `url`, which makes it convenient with a job's `defaults`. Only one shorthand can be given, counting those in `defaults`.
+`get`, `head`, `post`, `put`, `patch`, `delete`, `connect`, `options` and `trace` set the method and the path in one key. The value is either a full URL or a path resolved against `url`, which makes it convenient with a job's `defaults`. Only one shorthand can be given, counting those in `defaults`, and a `method` given with it must name the same method.
 
 ```yaml
 name: API
