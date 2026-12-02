@@ -78,8 +78,11 @@ func Eval(written map[string]any, given map[string]string, env map[string]string
 			return
 		}
 
-		ev := &expr.Expr{BeforeTemplate: func(text string) error {
-			keys, dynamic := expr.Refs(text, "vars")
+		// waits stops reading v, the var or a template it expands, while v
+		// reads a var not evaluated yet. The var itself is out of order only
+		// when a template that a var it reads expands waits for it.
+		waits := func(v any) error {
+			keys, dynamic := expr.Refs(v, "vars")
 			for _, d := range keys {
 				if _, ok := written[d]; ok && !done[d] {
 					return &pendingError{name: d}
@@ -95,14 +98,19 @@ func Eval(written map[string]any, given map[string]string, env map[string]string
 				}
 			}
 			return nil
-		}}
+		}
+		ev := &expr.Expr{BeforeTemplate: func(text string) error { return waits(text) }}
 		for {
 			// Each var reads a copy of the vars evaluated so far. A
 			// template such as {{vars}} keeps the map it returns, and the
 			// map being filled in would then hold itself.
 			data["vars"] = maps.Clone(vars)
 
-			out, err := EvalValue(ev, k, v, data)
+			var out any
+			err := waits(v)
+			if err == nil {
+				out, err = EvalValue(ev, k, v, data)
+			}
 			var pending *pendingError
 			if errors.As(err, &pending) {
 				d := pending.name
