@@ -3,7 +3,6 @@ package http
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,10 +10,7 @@ import (
 	"maps"
 	"net"
 	hp "net/http"
-	"net/url"
-	"path"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -106,76 +102,6 @@ func parseTimeout(s string) (time.Duration, error) {
 	return mapping.ParseTimeout(s)
 }
 
-// joinHeader returns h with the values of each header joined, as the result
-// shows them, such as Accept: text/html, application/xml;q=0.9.
-func joinHeader(h hp.Header) map[string]string {
-	out := make(map[string]string, len(h))
-	for k, v := range h {
-		out[k] = strings.Join(v, ", ")
-	}
-	return out
-}
-
-// hasHeader reports whether h holds the header name, in any case.
-func hasHeader(h map[string]string, name string) bool {
-	for k := range h {
-		if strings.EqualFold(k, name) {
-			return true
-		}
-	}
-	return false
-}
-
-// setHeader sets the header name of h to value, in place of any it holds in
-// another case, and returns h, made when it is nil.
-func setHeader(h map[string]string, name, value string) map[string]string {
-	if h == nil {
-		h = make(map[string]string)
-	}
-	for k := range h {
-		if strings.EqualFold(k, name) {
-			delete(h, k)
-		}
-	}
-	h[name] = value
-	return h
-}
-
-// mergeHeaders merges custom headers with default headers, handling case-insensitive duplicates
-// Custom headers override defaults when header names match (case-insensitive)
-func mergeHeaders(defaultHeaders, customHeaders map[string]string) map[string]string {
-	if customHeaders == nil {
-		return defaultHeaders
-	}
-
-	result := make(map[string]string)
-
-	// First, copy all default headers
-	maps.Copy(result, defaultHeaders)
-
-	// Then, add/override with custom headers, removing case-insensitive duplicates
-	for customKey, customValue := range customHeaders {
-		// Check if this custom header should override a default header
-		var keyToRemove string
-		for existingKey := range result {
-			if strings.EqualFold(existingKey, customKey) {
-				keyToRemove = existingKey
-				break
-			}
-		}
-
-		// Remove the existing header if found
-		if keyToRemove != "" {
-			delete(result, keyToRemove)
-		}
-
-		// Add the custom header
-		result[customKey] = customValue
-	}
-
-	return result
-}
-
 func (r *Req) Do() (*Result, error) {
 	if r.URL == "" {
 		return nil, errors.New("Req.URL is required")
@@ -186,25 +112,11 @@ func (r *Req) Do() (*Result, error) {
 		return nil, err
 	}
 
-	var reqBody io.Reader = strings.NewReader(r.Body)
-	if r.payload != nil {
-		reqBody = bytes.NewReader(r.payload)
-	}
-	req, err := hp.NewRequest(r.Method, r.URL, reqBody)
+	req, err := r.newRequest()
 	if err != nil {
 		return nil, err
 	}
-	if err := r.checkGuard(req); err != nil {
-		return nil, err
-	}
 
-	for k, v := range r.Header {
-		// Clean header value by removing newlines and other invalid characters
-		cleanValue := strings.ReplaceAll(strings.ReplaceAll(v, "\n", ""), "\r", "")
-		req.Header.Set(mapping.TitleCase(k, "-"), cleanValue)
-	}
-
-	// callback
 	if r.cb != nil && r.cb.before != nil {
 		r.cb.before(req)
 	}
@@ -227,6 +139,64 @@ func (r *Req) Do() (*Result, error) {
 		}
 	}
 
+	cl := r.newClient(timeout, jar)
+	start := time.Now()
+	res, err := cl.Do(req)
+	result.RT = time.Since(start)
+	if err != nil {
+		return result, err
+	}
+	defer func() { _ = res.Body.Close() }()
+
+	if r.cb != nil && r.cb.after != nil {
+		r.cb.after(res)
+	}
+
+	resBody, err := readResponse(res, jar, result)
+	if err != nil {
+		return result, err
+	}
+
+	if r.contract != nil {
+		result.violations, result.matched = r.contract.check(sent, r.sentBody(), res, resBody)
+	}
+
+	return result, nil
+}
+
+// sentBody is the body the request is sent with.
+func (r *Req) sentBody() []byte {
+	if r.payload != nil {
+		return r.payload
+	}
+	return []byte(r.Body)
+}
+
+// newRequest builds the request r stands for, and refuses it when the guard
+// of the run does not allow it.
+func (r *Req) newRequest() (*hp.Request, error) {
+	var reqBody io.Reader = strings.NewReader(r.Body)
+	if r.payload != nil {
+		reqBody = bytes.NewReader(r.payload)
+	}
+	req, err := hp.NewRequest(r.Method, r.URL, reqBody)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.checkGuard(req); err != nil {
+		return nil, err
+	}
+
+	for k, v := range r.Header {
+		// A line break in a value would end the header early.
+		cleanValue := strings.ReplaceAll(strings.ReplaceAll(v, "\n", ""), "\r", "")
+		req.Header.Set(mapping.TitleCase(k, "-"), cleanValue)
+	}
+	return req, nil
+}
+
+// newClient returns the client that sends r's request with jar.
+func (r *Req) newClient(timeout time.Duration, jar *cookieJar) *hp.Client {
 	cl := &hp.Client{Timeout: timeout, Jar: jar}
 	if r.UnixSocket != "" {
 		cl.Transport = unixTransport(r.UnixSocket)
@@ -241,57 +211,36 @@ func (r *Req) Do() (*Result, error) {
 			return r.checkGuard(next)
 		}
 	}
-	start := time.Now()
-	res, err := cl.Do(req)
-	result.RT = time.Since(start)
-	if err != nil {
-		return result, err
-	}
-	defer func() { _ = res.Body.Close() }()
+	return cl
+}
 
-	// callback
-	if r.cb != nil && r.cb.after != nil {
-		r.cb.after(res)
-	}
-
+// readResponse records res in result, and returns its body. A textual body
+// is kept as text, and any other is written to a file.
+func readResponse(res *hp.Response, jar *cookieJar, result *Result) ([]byte, error) {
 	result.Res = Res{
 		Status:  res.Status,
 		Code:    res.StatusCode,
 		Cookies: jar.Received(),
 	}
-
-	// Determine status based on HTTP status code (200-299 = success, others = failure)
-	status := 1 // default to failure
+	result.Status = 1
 	if res.StatusCode >= 200 && res.StatusCode < 300 {
-		status = 0 // success
+		result.Status = 0
 	}
-	result.Status = status
 
 	resBody, err := io.ReadAll(res.Body)
 	if err != nil {
-		return result, err
+		return nil, err
 	}
 
-	// A textual body is kept as text, and any other is written to a file.
-	contentType := res.Header.Get("Content-Type")
-	bodyString, filePath, err := body.TextOrFile(resBody, contentType)
+	bodyString, filePath, err := body.TextOrFile(resBody, res.Header.Get("Content-Type"))
 	if err != nil {
-		return result, err
+		return nil, err
 	}
 	result.Res.Body = bodyString
 	result.Res.FilePath = filePath
-
 	result.Res.Header = joinHeader(res.Header)
 
-	if r.contract != nil {
-		sentBody := []byte(r.Body)
-		if r.payload != nil {
-			sentBody = r.payload
-		}
-		result.violations, result.matched = r.contract.check(sent, sentBody, res, resBody)
-	}
-
-	return result, nil
+	return resBody, nil
 }
 
 // maxRedirects is how many redirects a request follows, as many as
@@ -329,109 +278,11 @@ func unixTransport(path string) *hp.Transport {
 	return t
 }
 
-// hasShorthand reports whether m gives the method and the path in one key,
-// as get: /version does.
-func hasShorthand(m map[string]any) bool {
-	for _, method := range httpMethods {
-		if _, ok := m[strings.ToLower(method)]; ok {
-			return true
-		}
-	}
-	return false
-}
-
-// unixSocketURL is the URL a request over a Unix socket is sent to when the
-// step gives a path alone, as get: /version: the host is only what the
-// Host header carries, so localhost stands for it.
-const unixSocketURL = "http://localhost"
-
 type Option func(*Callback)
 
 type Callback struct {
 	before func(req *hp.Request)
 	after  func(res *hp.Response)
-}
-
-var httpMethods = []string{
-	hp.MethodGet,
-	hp.MethodHead,
-	hp.MethodPost,
-	hp.MethodPut,
-	hp.MethodPatch,
-	hp.MethodDelete,
-	hp.MethodConnect,
-	hp.MethodOptions,
-	hp.MethodTrace,
-}
-
-// ResolveMethodAndURL resolves HTTP method fields and updates the data map
-// Converts method fields like "get", "post" to "method" and "url" fields
-func ResolveMethodAndURL(data map[string]any) error {
-	var given []string
-	for _, method := range httpMethods {
-		if _, ok := data[strings.ToLower(method)]; ok {
-			given = append(given, strings.ToLower(method))
-		}
-	}
-	if len(given) > 1 {
-		return fmt.Errorf("%s are given, counting the defaults, and only one method shorthand can be", strings.Join(given, " and "))
-	}
-	if len(given) == 1 {
-		if m, ok := data["method"].(string); ok && !strings.EqualFold(m, given[0]) {
-			return fmt.Errorf("%s and method: %s are given, counting the defaults, and the shorthand sets the method", given[0], m)
-		}
-	}
-
-	for _, method := range httpMethods {
-		lowerMethod := strings.ToLower(method)
-		routeValue, ok := data[lowerMethod]
-		if !ok {
-			continue
-		}
-
-		route, ok := routeValue.(string)
-		if !ok {
-			return fmt.Errorf("method field %s must be a string", lowerMethod)
-		}
-
-		data["method"] = method
-		delete(data, lowerMethod)
-
-		// If route is a complete URL (starts with http:// or https://), use it directly
-		if strings.HasPrefix(route, "http://") || strings.HasPrefix(route, "https://") {
-			data["url"] = route
-		} else {
-			// If route is a relative path, combine with base URL
-			baseURLValue, ok := data["url"]
-			if !ok {
-				return errors.New("url is missing for relative path")
-			}
-
-			baseURL, ok := baseURLValue.(string)
-			if !ok {
-				return fmt.Errorf("base URL must be a string")
-			}
-
-			// renew url as full-url
-			u, err := url.Parse(baseURL)
-			if err != nil {
-				return err
-			}
-			routeURL, err := url.Parse(route)
-			if err != nil {
-				return fmt.Errorf("invalid route: %w", err)
-			}
-			u.Path = path.Join(u.Path, routeURL.Path)
-			if routeURL.RawQuery != "" {
-				u.RawQuery = routeURL.RawQuery
-			}
-			data["url"] = u.String()
-		}
-
-		break
-	}
-
-	return nil
 }
 
 // hasJSONContentType checks if headers declare a JSON Content-Type, such as
@@ -502,6 +353,26 @@ func RequestStep(call sdk.Call, opts ...Option) (map[string]any, map[string]any,
 	return ret, newState, nil
 }
 
+// stepResult is ret as the step returns it. The violations, and what the
+// response was matched to, are told to the runner, which takes them as the
+// step's test, and are in res, for the step's own test to read. A multipart
+// request shows what was written in place of the body sent.
+func stepResult(ret *Result, contract *sdk.Contract, multipartSpec any) (map[string]any, error) {
+	mapRet, err := mapping.StructToMapByTags(ret)
+	if err != nil {
+		return nil, err
+	}
+
+	contractcheck.Report(contract, mapRet, ret.violations, ret.matched)
+
+	if multipartSpec != nil {
+		if req, ok := mapRet["req"].(map[string]any); ok {
+			req["multipart"] = multipartSpec
+		}
+	}
+	return mapRet, nil
+}
+
 func request(call sdk.Call, opts ...Option) (map[string]any, map[string]any, error) {
 	state := call.State
 	// Create a copy to avoid modifying the original data
@@ -547,51 +418,11 @@ func request(call sdk.Call, opts ...Option) (map[string]any, map[string]any, err
 	// Handle body conversion for JSON content-type
 	MarshalBodyIfJSON(call.With, m)
 
-	// Extract custom headers and merge with defaults before MapToStructByTags
-	var customHeaders map[string]string
-	if headersInterface, exists := m["headers"]; exists {
-		if headers, ok := headersInterface.(map[string]string); ok {
-			// A copy, since basic_auth, form and multipart change it.
-			customHeaders = maps.Clone(headers)
-		} else if headersInterfaceMap, ok := headersInterface.(map[string]any); ok {
-			// A number such as Content-Length: 1024 is sent as its text.
-			customHeaders, err = mapping.StringMap(headersInterfaceMap)
-			if err != nil {
-				return nil, nil, fmt.Errorf("%w in field 'headers'", err)
-			}
-		} else if headersInterface != nil {
-			return nil, nil, fmt.Errorf("headers must be a map of names to values, not %T", headersInterface)
-		}
+	customHeaders, err := stepHeaders(m, contentType, traceHeader, call.Step)
+	if err != nil {
+		return nil, nil, err
 	}
 
-	// basic_auth is turned into the Authorization header it stands for.
-	if auth, exists := m["basic_auth"]; exists {
-		delete(m, "basic_auth")
-		value, err := basicAuthHeader(auth)
-		if err != nil {
-			return nil, nil, err
-		}
-		if hasHeader(customHeaders, "authorization") {
-			return nil, nil, errors.New("basic_auth and an authorization header cannot be given together")
-		}
-		customHeaders = setHeader(customHeaders, "authorization", value)
-	}
-
-	// The body built from form or multipart is sent with its own Content-Type,
-	// which replaces one set for the job's other requests, such as JSON in
-	// defaults; a multipart one also carries the boundary only it knows.
-	if contentType != "" {
-		customHeaders = setHeader(customHeaders, "content-type", contentType)
-	}
-
-	if traceHeader != "" {
-		if hasHeader(customHeaders, traceHeader) {
-			return nil, nil, fmt.Errorf("trace_header and a %s header cannot be given together", traceHeader)
-		}
-		customHeaders = setHeader(customHeaders, traceHeader, traceValue(call.Step))
-	}
-
-	// Create new request with merged headers
 	r := NewReq()
 	r.Header = mergeHeaders(r.Header, customHeaders)
 
@@ -625,21 +456,9 @@ func request(call sdk.Call, opts ...Option) (map[string]any, map[string]any, err
 		return nil, nil, err
 	}
 
-	mapRet, err := mapping.StructToMapByTags(ret)
+	mapRet, err := stepResult(ret, call.Contract, multipartSpec)
 	if err != nil {
 		return nil, nil, err
-	}
-
-	// The violations, and what the response was matched to, are told to
-	// the runner, which takes them as the step's test, and are in res, for
-	// the step's own test to read.
-	contractcheck.Report(call.Contract, mapRet, ret.violations, ret.matched)
-
-	// A multipart request shows what was written in place of the body sent.
-	if multipartSpec != nil {
-		if req, ok := mapRet["req"].(map[string]any); ok {
-			req["multipart"] = multipartSpec
-		}
 	}
 
 	var newState map[string]any
@@ -647,57 +466,7 @@ func request(call sdk.Call, opts ...Option) (map[string]any, map[string]any, err
 		newState = cookiesToState(r.jar.Stored(stored))
 	}
 
-	// Return the result directly without flattening
 	return mapRet, newState, nil
-}
-
-// basicAuthHeader builds the value of an Authorization header for HTTP Basic
-// authentication from basic_auth, a map of username and password, as RFC 7617
-// defines it. A password may be a number, as a YAML value written without
-// quotes is, and may be empty; a username may not hold a colon, which would
-// end it early.
-func basicAuthHeader(v any) (string, error) {
-	auth, ok := v.(map[string]any)
-	if !ok {
-		return "", errors.New("basic_auth must be a map of username and password")
-	}
-	for k := range auth {
-		if k != "username" && k != "password" {
-			return "", fmt.Errorf("basic_auth takes username and password, not %s", k)
-		}
-	}
-	username, err := basicAuthField(auth, "username")
-	if err != nil {
-		return "", err
-	}
-	if username == "" {
-		return "", errors.New("basic_auth.username is required")
-	}
-	if strings.Contains(username, ":") {
-		return "", errors.New("basic_auth.username must not contain a colon")
-	}
-	password, err := basicAuthField(auth, "password")
-	if err != nil {
-		return "", err
-	}
-	return "Basic " + base64.StdEncoding.EncodeToString([]byte(username+":"+password)), nil
-}
-
-// basicAuthField returns the field key of basic_auth as a string: a string
-// as it is, a number or a boolean as written, and a missing one as empty.
-func basicAuthField(auth map[string]any, key string) (string, error) {
-	switch v := auth[key].(type) {
-	case nil:
-		return "", nil
-	case string:
-		return v, nil
-	case float64:
-		return strconv.FormatFloat(v, 'f', -1, 64), nil
-	case int, int64, uint64, bool:
-		return fmt.Sprint(v), nil
-	default:
-		return "", fmt.Errorf("basic_auth.%s must be a string", key)
-	}
 }
 
 func WithBefore(f func(req *hp.Request)) Option {
