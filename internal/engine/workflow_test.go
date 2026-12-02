@@ -870,9 +870,10 @@ func TestWorkflow_Start_TwiceDoesNotShareOutputs(t *testing.T) {
 // workflow has.
 func TestWorkflow_Start_TwiceSelectsFromEveryJob(t *testing.T) {
 	w := newOrderTestWorkflow(true)
+	runner := newMockRunner()
 
-	startCapturingWith(t, w, Config{Output: OutputModeStream, Jobs: []string{"a"}})
-	second := startCapturingWith(t, w, Config{Output: OutputModeStream})
+	startCapturingWith(t, w, Config{Output: OutputModeStream, Jobs: []string{"a"}, ActionRunner: runner})
+	second := startCapturingWith(t, w, Config{Output: OutputModeStream, ActionRunner: runner})
 
 	for _, name := range []string{"Alpha", "Bravo", "Charlie"} {
 		if !strings.Contains(second, name) {
@@ -883,7 +884,7 @@ func TestWorkflow_Start_TwiceSelectsFromEveryJob(t *testing.T) {
 		t.Errorf("the workflow has %d jobs after the runs, want 3", len(w.Jobs))
 	}
 
-	third := startCapturingWith(t, w, Config{Output: OutputModeStream, Jobs: []string{"b"}})
+	third := startCapturingWith(t, w, Config{Output: OutputModeStream, Jobs: []string{"b"}, ActionRunner: runner})
 	if strings.Contains(third, "Alpha") || !strings.Contains(third, "Bravo") {
 		t.Errorf("a run narrowed to b should report Bravo alone:\n%s", third)
 	}
