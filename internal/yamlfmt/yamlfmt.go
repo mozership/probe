@@ -115,41 +115,13 @@ func Format(src []byte) ([]byte, error) {
 // scan splits text into lines and tells what each is, from the tokens of
 // the text.
 func scan(text string) []*line {
-	texts := strings.Split(text, "\n")
-	if n := len(texts); texts[n-1] == "" {
-		texts = texts[:n-1]
-	}
-	lines := make([]*line, len(texts))
-	for i, t := range texts {
-		lines[i] = &line{
-			text:    t,
-			indent:  len(t) - len(strings.TrimLeft(t, " ")),
-			first:   -1,
-			comment: -1,
-			alignTo: -1,
-		}
-	}
-	// at returns the line a token is on, by its number from 1.
-	at := func(n int) *line {
-		if n < 1 || n > len(lines) {
-			return nil
-		}
-		return lines[n-1]
-	}
-	mark := func(from, to int, kind lineKind) {
-		for n := from; n <= to; n++ {
-			if l := at(n); l != nil {
-				l.kind = kind
-			}
-		}
-	}
-
+	lines := newLines(text)
 	tokens := lexer.Tokenize(text)
 	flow, flowStart := 0, 0
 	body := map[int]bool{} // the tokens that are the body of a block scalar
 	for i, tk := range tokens {
 		n := tk.Position.Line
-		l := at(n)
+		l := lineAt(lines, n)
 		if l == nil {
 			continue
 		}
@@ -165,53 +137,108 @@ func scan(text string) []*line {
 			if flow > 0 {
 				flow--
 				if flow == 0 {
-					mark(flowStart+1, n, kindCont)
+					mark(lines, flowStart+1, n, kindCont)
 				}
 			}
 		case token.LiteralType, token.FoldedType:
-			// The body is the token after the header, past the comment
-			// the header may end in, and it reaches the line before the
-			// token that follows it.
-			j := i + 1
-			for j < len(tokens) && tokens[j].Type == token.CommentType && tokens[j].Position.Line == n {
-				j++
+			if j, ok := blockScalar(lines, tokens, i, text); ok {
+				body[j] = true
 			}
-			if j >= len(tokens) || tokens[j].Type != token.StringType {
-				break
-			}
-			body[j] = true
-			end := len(lines)
-			if j+1 < len(tokens) {
-				end = tokens[j+1].Position.Line - 1
-			}
-			// The blank lines a body ends in are part of it only when
-			// the header keeps them.
-			if !strings.Contains(tk.Value, "+") {
-				for end > n && strings.TrimSpace(lines[end-1].text) == "" {
-					end--
-				}
-			}
-			l.header = true
-			l.bodyStart, l.bodyEnd = n+1, end
-			l.explicit = strings.ContainsAny(tk.Value, "123456789")
-			l.headerCol, l.headerLen = tk.Position.Column-1, len(tk.Value)
-			// A body the text ends in without a newline does not end in
-			// one, and says so once the text does.
-			if end == len(lines) && !strings.HasSuffix(text, "\n") && strings.TrimSpace(lines[end-1].text) != "" {
-				l.strip()
-			}
-			mark(n+1, end, kindBody)
 		default:
 			if body[i] || tk.Type == token.CommentType {
 				break
 			}
 			// A scalar written over several lines.
 			if more := strings.Count(strings.TrimSpace(tk.Origin), "\n"); more > 0 {
-				mark(n+1, n+more, kindCont)
+				mark(lines, n+1, n+more, kindCont)
 			}
 		}
 	}
 
+	classify(lines)
+	return lines
+}
+
+// newLines splits text into lines, each a content line until scan tells
+// otherwise.
+func newLines(text string) []*line {
+	texts := strings.Split(text, "\n")
+	if n := len(texts); texts[n-1] == "" {
+		texts = texts[:n-1]
+	}
+	lines := make([]*line, len(texts))
+	for i, t := range texts {
+		lines[i] = &line{
+			text:    t,
+			indent:  len(t) - len(strings.TrimLeft(t, " ")),
+			first:   -1,
+			comment: -1,
+			alignTo: -1,
+		}
+	}
+	return lines
+}
+
+// lineAt returns the line a token is on, by its number from 1.
+func lineAt(lines []*line, n int) *line {
+	if n < 1 || n > len(lines) {
+		return nil
+	}
+	return lines[n-1]
+}
+
+// mark gives the lines from from to to, by their numbers from 1, kind.
+func mark(lines []*line, from, to int, kind lineKind) {
+	for n := from; n <= to; n++ {
+		if l := lineAt(lines, n); l != nil {
+			l.kind = kind
+		}
+	}
+}
+
+// blockScalar records on its line the block scalar whose header is
+// tokens[i], and marks the lines of its body. It returns the token that is
+// the body, and false when the header has none.
+func blockScalar(lines []*line, tokens token.Tokens, i int, text string) (int, bool) {
+	tk := tokens[i]
+	n := tk.Position.Line
+	// The body is the token after the header, past the comment the header
+	// may end in, and it reaches the line before the token that follows it.
+	j := i + 1
+	for j < len(tokens) && tokens[j].Type == token.CommentType && tokens[j].Position.Line == n {
+		j++
+	}
+	if j >= len(tokens) || tokens[j].Type != token.StringType {
+		return 0, false
+	}
+	end := len(lines)
+	if j+1 < len(tokens) {
+		end = tokens[j+1].Position.Line - 1
+	}
+	// The blank lines a body ends in are part of it only when the header
+	// keeps them.
+	if !strings.Contains(tk.Value, "+") {
+		for end > n && strings.TrimSpace(lines[end-1].text) == "" {
+			end--
+		}
+	}
+	l := lineAt(lines, n)
+	l.header = true
+	l.bodyStart, l.bodyEnd = n+1, end
+	l.explicit = strings.ContainsAny(tk.Value, "123456789")
+	l.headerCol, l.headerLen = tk.Position.Column-1, len(tk.Value)
+	// A body the text ends in without a newline does not end in one, and
+	// says so once the text does.
+	if end == len(lines) && !strings.HasSuffix(text, "\n") && strings.TrimSpace(lines[end-1].text) != "" {
+		l.strip()
+	}
+	mark(lines, n+1, end, kindBody)
+	return j, true
+}
+
+// classify tells the kind of each line scan left a content line: blank, a
+// comment, one nothing starts on, or content, which is then read.
+func classify(lines []*line) {
 	for _, l := range lines {
 		if l.kind != kindContent {
 			continue
@@ -228,7 +255,6 @@ func scan(text string) []*line {
 			l.read()
 		}
 	}
-	return lines
 }
 
 // read tells the parts of a content line from its tokens.
@@ -311,15 +337,37 @@ type level struct {
 	seq      bool
 }
 
-// indent gives each line the indentation it is to have.
-func indent(lines []*line) {
-	var stack []level
-	top := func() *level { return &stack[len(stack)-1] }
+// indenter gives content and comment lines their indentation, keeping the
+// levels the lines read so far are in.
+type indenter struct {
+	lines []*line
+	// next is the content line that follows each line.
+	next  []int
+	stack []level
 	// delta is how far the lines that go on with the content line last read
 	// are moved.
-	delta := 0
+	delta int
+}
 
-	// next is the content line that follows each line.
+// indent gives each line the indentation it is to have.
+func indent(lines []*line) {
+	in := &indenter{lines: lines, next: nextContent(lines)}
+	for i, l := range lines {
+		switch l.kind {
+		case kindComment:
+			in.comment(i, l)
+		case kindCont:
+			l.newIndent = max(l.indent+in.delta, 0)
+		case kindContent:
+			in.content(l)
+		}
+	}
+	alignComments(lines, in.next)
+}
+
+// nextContent returns, for each line, the content line that follows it, or
+// -1.
+func nextContent(lines []*line) []int {
 	next := make([]int, len(lines))
 	for i, n := len(lines)-1, -1; i >= 0; i-- {
 		next[i] = n
@@ -327,95 +375,107 @@ func indent(lines []*line) {
 			n = i
 		}
 	}
+	return next
+}
 
-	for i, l := range lines {
-		switch l.kind {
-		case kindComment:
-			if n := next[i]; n >= 0 && l.indent <= lines[n].indent {
-				// It is a comment on what follows it.
-				l.alignTo = n
-				break
-			}
-			// It ends the block before it, at the level it is written at.
-			for _, lv := range stack {
-				if lv.old <= l.indent {
-					l.newIndent = lv.new
-				}
-			}
-		case kindCont:
-			l.newIndent = max(l.indent+delta, 0)
-		case kindContent:
-			if l.marker {
-				stack = nil
-				delta = -l.indent
-				break
-			}
-			seq := len(l.dashes) > 0
-			o := l.indent
-			for len(stack) > 0 && top().old > o {
-				stack = stack[:len(stack)-1]
-			}
-			// A key at the indentation of a sequence ends the sequence,
-			// which was the value of the key before it.
-			if !seq && len(stack) > 0 && top().old == o && top().seq {
-				stack = stack[:len(stack)-1]
-			}
-			// parentDelta is how far what holds the last part of the line
-			// is moved, which a block scalar counts its indentation from
-			// when the header gives it.
-			n, parentDelta := 0, 0
-			if len(stack) > 0 {
-				parentDelta = top().new - top().old
-			}
-			switch {
-			case len(stack) == 0:
-				stack = append(stack, level{old: o, new: n, seq: seq})
-			case top().old == o && top().seq == seq:
-				n = top().new
-				if len(stack) > 1 {
-					parentDelta = stack[len(stack)-2].new - stack[len(stack)-2].old
-				}
-			case seq && !top().seq:
-				// A sequence is not indented under its key.
-				n = top().new
-				stack = append(stack, level{old: o, new: n, seq: true})
-			default:
-				n = top().new + indentWidth
-				stack = append(stack, level{old: o, new: n, seq: seq})
-			}
-			l.newIndent = n
-			delta = n - o
-			// parent is the column of what holds the last part of the
-			// line, and n that of the part.
-			parent := n - indentWidth
+func (in *indenter) top() *level { return &in.stack[len(in.stack)-1] }
 
-			// What follows a - on its line is a level of its own.
-			cols := l.dashes
-			if seq {
-				cols = cols[1:]
-				if l.first >= 0 {
-					cols = append(append([]int{}, cols...), l.first)
-				}
-			} else {
-				cols = nil
-			}
-			for j, col := range cols {
-				parentDelta = delta
-				parent = n
-				n += indentWidth
-				stack = append(stack, level{old: col, new: n, seq: j < len(l.dashes)-1})
-				delta = n - col
-			}
-
-			if l.header {
-				if l.bodyParent {
-					n, delta = parent, parentDelta
-				}
-				indentBody(lines[l.bodyStart-1:l.bodyEnd], max(n, 0)+indentWidth, delta, l.explicit)
-			}
+// comment indents the comment line l, the line i, as a comment on what
+// follows it, or at the level of the block it ends.
+func (in *indenter) comment(i int, l *line) {
+	if n := in.next[i]; n >= 0 && l.indent <= in.lines[n].indent {
+		l.alignTo = n
+		return
+	}
+	for _, lv := range in.stack {
+		if lv.old <= l.indent {
+			l.newIndent = lv.new
 		}
 	}
+}
 
+// content indents the content line l, and the body of the block scalar it
+// ends in.
+func (in *indenter) content(l *line) {
+	if l.marker {
+		in.stack = nil
+		in.delta = -l.indent
+		return
+	}
+	n, parentDelta := in.enter(l)
+	l.newIndent = n
+	in.delta = n - l.indent
+	// parent is the column of what holds the last part of the line, and n
+	// that of the part.
+	parent := n - indentWidth
+
+	// What follows a - on its line is a level of its own.
+	var cols []int
+	if len(l.dashes) > 0 {
+		cols = l.dashes[1:]
+		if l.first >= 0 {
+			cols = append(append([]int{}, cols...), l.first)
+		}
+	}
+	for j, col := range cols {
+		parentDelta = in.delta
+		parent = n
+		n += indentWidth
+		in.stack = append(in.stack, level{old: col, new: n, seq: j < len(l.dashes)-1})
+		in.delta = n - col
+	}
+
+	if l.header {
+		delta := in.delta
+		if l.bodyParent {
+			n, delta = parent, parentDelta
+		}
+		indentBody(in.lines[l.bodyStart-1:l.bodyEnd], max(n, 0)+indentWidth, delta, l.explicit)
+		in.delta = delta
+	}
+}
+
+// enter leaves the levels the content line l is not in, enters the level it
+// starts, and returns the indentation of l and how far what holds its last
+// part is moved, which a block scalar counts its indentation from when the
+// header gives it.
+func (in *indenter) enter(l *line) (n, parentDelta int) {
+	seq := len(l.dashes) > 0
+	o := l.indent
+	for len(in.stack) > 0 && in.top().old > o {
+		in.stack = in.stack[:len(in.stack)-1]
+	}
+	// A key at the indentation of a sequence ends the sequence, which was
+	// the value of the key before it.
+	if !seq && len(in.stack) > 0 && in.top().old == o && in.top().seq {
+		in.stack = in.stack[:len(in.stack)-1]
+	}
+	if len(in.stack) > 0 {
+		parentDelta = in.top().new - in.top().old
+	}
+	switch {
+	case len(in.stack) == 0:
+		in.stack = append(in.stack, level{old: o, new: n, seq: seq})
+	case in.top().old == o && in.top().seq == seq:
+		n = in.top().new
+		if len(in.stack) > 1 {
+			parentDelta = in.stack[len(in.stack)-2].new - in.stack[len(in.stack)-2].old
+		}
+	case seq && !in.top().seq:
+		// A sequence is not indented under its key.
+		n = in.top().new
+		in.stack = append(in.stack, level{old: o, new: n, seq: true})
+	default:
+		n = in.top().new + indentWidth
+		in.stack = append(in.stack, level{old: o, new: n, seq: seq})
+	}
+	return n, parentDelta
+}
+
+// alignComments gives each comment line the indentation of the content line
+// it is on. One that ends a block where what follows starts reads as a
+// comment on what follows, and is taken as one.
+func alignComments(lines []*line, next []int) {
 	for i, l := range lines {
 		if l.kind != kindComment {
 			continue
@@ -424,8 +484,6 @@ func indent(lines []*line) {
 			l.newIndent = lines[l.alignTo].newIndent
 			continue
 		}
-		// One that ends a block where what follows starts reads as a
-		// comment on what follows, and is taken as one.
 		if n := next[i]; n >= 0 && l.newIndent == lines[n].newIndent {
 			l.alignTo = n
 		}

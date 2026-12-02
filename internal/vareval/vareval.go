@@ -42,115 +42,155 @@ func Eval(written map[string]any, given map[string]string, env map[string]string
 		return nil, err
 	}
 
-	vars := make(map[string]any)
-	data := make(map[string]any, len(env)+1)
+	e := &evaluator{
+		written: written,
+		order:   order,
+		vars:    make(map[string]any),
+		data:    make(map[string]any, len(env)+1),
+		failed:  make(map[string]bool),
+		done:    make(map[string]bool),
+	}
 	for k, v := range env {
-		data[k] = v
+		e.data[k] = v
 	}
 
-	var errs []error
-	failed := make(map[string]bool)
-	done := make(map[string]bool)
-	var cycle error
+	for _, k := range order {
+		e.evaluate(k, nil)
+		if e.cycle != nil {
+			return nil, e.cycle
+		}
+	}
+	if len(e.errs) > 0 {
+		return nil, errors.Join(e.errs...)
+	}
 
-	// evaluate evaluates the var k, which path, the vars being evaluated,
-	// waits for. A template a var expands is read only when it runs, so a
-	// var it reads that has not been evaluated yet, which evalOrder could not
-	// see, is evaluated first and k evaluated again after it. k has kept no
-	// value then, so a value such as random_str(8) is still computed once.
-	var evaluate func(k string, path []string)
-	evaluate = func(k string, path []string) {
-		if done[k] || failed[k] || cycle != nil {
+	return e.vars, nil
+}
+
+// evaluator evaluates the vars a workflow writes, in order, keeping what each
+// var came to.
+type evaluator struct {
+	written map[string]any
+	order   []string
+	// vars holds the vars evaluated so far, and data what a template reads:
+	// the environment variables, and a copy of vars.
+	vars map[string]any
+	data map[string]any
+	errs []error
+	// failed holds the vars that could not be evaluated, and done those
+	// that were.
+	failed map[string]bool
+	done   map[string]bool
+	cycle  error
+}
+
+// evaluate evaluates the var k, which path, the vars being evaluated, waits
+// for. A template a var expands is read only when it runs, so a var it reads
+// that has not been evaluated yet, which evalOrder could not see, is
+// evaluated first and k evaluated again after it. k has kept no value then,
+// so a value such as random_str(8) is still computed once.
+func (e *evaluator) evaluate(k string, path []string) {
+	if e.done[k] || e.failed[k] || e.cycle != nil {
+		return
+	}
+	v := e.written[k]
+	if given, ok := v.(givenVar); ok {
+		e.vars[k] = string(given)
+		e.done[k] = true
+		return
+	}
+
+	// A var that reads one that failed is not evaluated: its error would
+	// only repeat that one.
+	if e.readsFailed(v) {
+		e.failed[k] = true
+		return
+	}
+
+	waits := e.waits(k)
+	ev := &expr.Expr{BeforeTemplate: func(text string) error { return waits(text) }}
+	for {
+		// Each var reads a copy of the vars evaluated so far. A template
+		// such as {{vars}} keeps the map it returns, and the map being
+		// filled in would then hold itself.
+		e.data["vars"] = maps.Clone(e.vars)
+
+		var out any
+		err := waits(v)
+		if err == nil {
+			out, err = EvalValue(ev, k, v, e.data)
+		}
+		var pending *pendingError
+		if errors.As(err, &pending) {
+			if !e.waitFor(pending.name, k, path) {
+				return
+			}
+			continue
+		}
+		if err != nil {
+			e.errs = append(e.errs, err)
+			e.failed[k] = true
 			return
 		}
-		v := written[k]
-		if given, ok := v.(givenVar); ok {
-			vars[k] = string(given)
-			done[k] = true
-			return
-		}
+		e.vars[k] = out
+		e.done[k] = true
+		return
+	}
+}
 
-		// A var that reads one that failed is not evaluated: its error
-		// would only repeat that one.
+// readsFailed reports whether v may read a var that could not be evaluated.
+func (e *evaluator) readsFailed(v any) bool {
+	if len(e.failed) == 0 {
+		return false
+	}
+	keys, dynamic := expr.Refs(v, "vars")
+	return dynamic || expr.CallsTemplate(v) || slices.ContainsFunc(keys, func(d string) bool { return e.failed[d] })
+}
+
+// waits returns what stops reading the var k, or a template it expands,
+// while it reads a var that has not been evaluated yet. The var itself is out
+// of order only when a template that a var it reads expands waits for it.
+func (e *evaluator) waits(k string) func(v any) error {
+	return func(v any) error {
 		keys, dynamic := expr.Refs(v, "vars")
-		if len(failed) > 0 && (dynamic || expr.CallsTemplate(v) || slices.ContainsFunc(keys, func(d string) bool { return failed[d] })) {
-			failed[k] = true
-			return
+		for _, d := range keys {
+			if _, ok := e.written[d]; ok && !e.done[d] {
+				return &pendingError{name: d}
+			}
 		}
-
-		// waits stops reading v, the var or a template it expands, while v
-		// reads a var not evaluated yet. The var itself is out of order only
-		// when a template that a var it reads expands waits for it.
-		waits := func(v any) error {
-			keys, dynamic := expr.Refs(v, "vars")
-			for _, d := range keys {
-				if _, ok := written[d]; ok && !done[d] {
+		// A template that reads vars by a key known only when it runs waits
+		// for every other var, as evalOrder orders such a var.
+		if dynamic {
+			for _, d := range e.order {
+				if d != k && !e.done[d] {
 					return &pendingError{name: d}
 				}
 			}
-			// A template that reads vars by a key known only when it runs
-			// waits for every other var, as evalOrder orders such a var.
-			if dynamic {
-				for _, d := range order {
-					if d != k && !done[d] {
-						return &pendingError{name: d}
-					}
-				}
-			}
-			return nil
 		}
-		ev := &expr.Expr{BeforeTemplate: func(text string) error { return waits(text) }}
-		for {
-			// Each var reads a copy of the vars evaluated so far. A
-			// template such as {{vars}} keeps the map it returns, and the
-			// map being filled in would then hold itself.
-			data["vars"] = maps.Clone(vars)
+		return nil
+	}
+}
 
-			var out any
-			err := waits(v)
-			if err == nil {
-				out, err = EvalValue(ev, k, v, data)
-			}
-			var pending *pendingError
-			if errors.As(err, &pending) {
-				d := pending.name
-				waiting := append(slices.Clone(path), k)
-				if i := slices.Index(waiting, d); i >= 0 {
-					chain := append(waiting[i:], d)
-					cycle = fmt.Errorf("vars: circular reference: %s", strings.Join(chain, " -> "))
-					return
-				}
-				evaluate(d, waiting)
-				if cycle != nil {
-					return
-				}
-				if failed[d] {
-					failed[k] = true
-					return
-				}
-				continue
-			}
-			if err != nil {
-				errs = append(errs, err)
-				failed[k] = true
-				return
-			}
-			vars[k] = out
-			done[k] = true
-			return
-		}
+// waitFor evaluates the var d, which the var k reads and path waits for,
+// and reports whether k is to be evaluated again. It is not when d waits
+// for k, a circular reference, or when d could not be evaluated, which
+// fails k too.
+func (e *evaluator) waitFor(d, k string, path []string) bool {
+	waiting := append(slices.Clone(path), k)
+	if i := slices.Index(waiting, d); i >= 0 {
+		chain := append(waiting[i:], d)
+		e.cycle = fmt.Errorf("vars: circular reference: %s", strings.Join(chain, " -> "))
+		return false
 	}
-	for _, k := range order {
-		evaluate(k, nil)
-		if cycle != nil {
-			return nil, cycle
-		}
+	e.evaluate(d, waiting)
+	if e.cycle != nil {
+		return false
 	}
-	if len(errs) > 0 {
-		return nil, errors.Join(errs...)
+	if e.failed[d] {
+		e.failed[k] = true
+		return false
 	}
-
-	return vars, nil
+	return true
 }
 
 // givenVar is the value of a var the person running the workflow gave. It
