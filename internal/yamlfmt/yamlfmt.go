@@ -115,41 +115,13 @@ func Format(src []byte) ([]byte, error) {
 // scan splits text into lines and tells what each is, from the tokens of
 // the text.
 func scan(text string) []*line {
-	texts := strings.Split(text, "\n")
-	if n := len(texts); texts[n-1] == "" {
-		texts = texts[:n-1]
-	}
-	lines := make([]*line, len(texts))
-	for i, t := range texts {
-		lines[i] = &line{
-			text:    t,
-			indent:  len(t) - len(strings.TrimLeft(t, " ")),
-			first:   -1,
-			comment: -1,
-			alignTo: -1,
-		}
-	}
-	// at returns the line a token is on, by its number from 1.
-	at := func(n int) *line {
-		if n < 1 || n > len(lines) {
-			return nil
-		}
-		return lines[n-1]
-	}
-	mark := func(from, to int, kind lineKind) {
-		for n := from; n <= to; n++ {
-			if l := at(n); l != nil {
-				l.kind = kind
-			}
-		}
-	}
-
+	lines := newLines(text)
 	tokens := lexer.Tokenize(text)
 	flow, flowStart := 0, 0
 	body := map[int]bool{} // the tokens that are the body of a block scalar
 	for i, tk := range tokens {
 		n := tk.Position.Line
-		l := at(n)
+		l := lineAt(lines, n)
 		if l == nil {
 			continue
 		}
@@ -165,53 +137,108 @@ func scan(text string) []*line {
 			if flow > 0 {
 				flow--
 				if flow == 0 {
-					mark(flowStart+1, n, kindCont)
+					mark(lines, flowStart+1, n, kindCont)
 				}
 			}
 		case token.LiteralType, token.FoldedType:
-			// The body is the token after the header, past the comment
-			// the header may end in, and it reaches the line before the
-			// token that follows it.
-			j := i + 1
-			for j < len(tokens) && tokens[j].Type == token.CommentType && tokens[j].Position.Line == n {
-				j++
+			if j, ok := blockScalar(lines, tokens, i, text); ok {
+				body[j] = true
 			}
-			if j >= len(tokens) || tokens[j].Type != token.StringType {
-				break
-			}
-			body[j] = true
-			end := len(lines)
-			if j+1 < len(tokens) {
-				end = tokens[j+1].Position.Line - 1
-			}
-			// The blank lines a body ends in are part of it only when
-			// the header keeps them.
-			if !strings.Contains(tk.Value, "+") {
-				for end > n && strings.TrimSpace(lines[end-1].text) == "" {
-					end--
-				}
-			}
-			l.header = true
-			l.bodyStart, l.bodyEnd = n+1, end
-			l.explicit = strings.ContainsAny(tk.Value, "123456789")
-			l.headerCol, l.headerLen = tk.Position.Column-1, len(tk.Value)
-			// A body the text ends in without a newline does not end in
-			// one, and says so once the text does.
-			if end == len(lines) && !strings.HasSuffix(text, "\n") && strings.TrimSpace(lines[end-1].text) != "" {
-				l.strip()
-			}
-			mark(n+1, end, kindBody)
 		default:
 			if body[i] || tk.Type == token.CommentType {
 				break
 			}
 			// A scalar written over several lines.
 			if more := strings.Count(strings.TrimSpace(tk.Origin), "\n"); more > 0 {
-				mark(n+1, n+more, kindCont)
+				mark(lines, n+1, n+more, kindCont)
 			}
 		}
 	}
 
+	classify(lines)
+	return lines
+}
+
+// newLines splits text into lines, each a content line until scan tells
+// otherwise.
+func newLines(text string) []*line {
+	texts := strings.Split(text, "\n")
+	if n := len(texts); texts[n-1] == "" {
+		texts = texts[:n-1]
+	}
+	lines := make([]*line, len(texts))
+	for i, t := range texts {
+		lines[i] = &line{
+			text:    t,
+			indent:  len(t) - len(strings.TrimLeft(t, " ")),
+			first:   -1,
+			comment: -1,
+			alignTo: -1,
+		}
+	}
+	return lines
+}
+
+// lineAt returns the line a token is on, by its number from 1.
+func lineAt(lines []*line, n int) *line {
+	if n < 1 || n > len(lines) {
+		return nil
+	}
+	return lines[n-1]
+}
+
+// mark gives the lines from from to to, by their numbers from 1, kind.
+func mark(lines []*line, from, to int, kind lineKind) {
+	for n := from; n <= to; n++ {
+		if l := lineAt(lines, n); l != nil {
+			l.kind = kind
+		}
+	}
+}
+
+// blockScalar records on its line the block scalar whose header is
+// tokens[i], and marks the lines of its body. It returns the token that is
+// the body, and false when the header has none.
+func blockScalar(lines []*line, tokens token.Tokens, i int, text string) (int, bool) {
+	tk := tokens[i]
+	n := tk.Position.Line
+	// The body is the token after the header, past the comment the header
+	// may end in, and it reaches the line before the token that follows it.
+	j := i + 1
+	for j < len(tokens) && tokens[j].Type == token.CommentType && tokens[j].Position.Line == n {
+		j++
+	}
+	if j >= len(tokens) || tokens[j].Type != token.StringType {
+		return 0, false
+	}
+	end := len(lines)
+	if j+1 < len(tokens) {
+		end = tokens[j+1].Position.Line - 1
+	}
+	// The blank lines a body ends in are part of it only when the header
+	// keeps them.
+	if !strings.Contains(tk.Value, "+") {
+		for end > n && strings.TrimSpace(lines[end-1].text) == "" {
+			end--
+		}
+	}
+	l := lineAt(lines, n)
+	l.header = true
+	l.bodyStart, l.bodyEnd = n+1, end
+	l.explicit = strings.ContainsAny(tk.Value, "123456789")
+	l.headerCol, l.headerLen = tk.Position.Column-1, len(tk.Value)
+	// A body the text ends in without a newline does not end in one, and
+	// says so once the text does.
+	if end == len(lines) && !strings.HasSuffix(text, "\n") && strings.TrimSpace(lines[end-1].text) != "" {
+		l.strip()
+	}
+	mark(lines, n+1, end, kindBody)
+	return j, true
+}
+
+// classify tells the kind of each line scan left a content line: blank, a
+// comment, one nothing starts on, or content, which is then read.
+func classify(lines []*line) {
 	for _, l := range lines {
 		if l.kind != kindContent {
 			continue
@@ -228,7 +255,6 @@ func scan(text string) []*line {
 			l.read()
 		}
 	}
-	return lines
 }
 
 // read tells the parts of a content line from its tokens.
