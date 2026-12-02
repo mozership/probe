@@ -159,6 +159,32 @@ func TestResolveMethodAndURL(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name: "A shorthand with another method",
+			input: map[string]any{
+				"get":    "/a",
+				"method": "POST",
+				"url":    "https://api.example.com",
+			},
+			expected: map[string]any{
+				"get":    "/a",
+				"method": "POST",
+				"url":    "https://api.example.com",
+			},
+			wantErr: true,
+		},
+		{
+			name: "A shorthand with the same method",
+			input: map[string]any{
+				"get":    "/a",
+				"method": "get",
+				"url":    "https://api.example.com",
+			},
+			expected: map[string]any{
+				"method": "GET",
+				"url":    "https://api.example.com/a",
+			},
+		},
+		{
 			name: "Missing URL with relative path",
 			input: map[string]any{
 				"get": "/users",
