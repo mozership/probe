@@ -13,9 +13,7 @@ func newCallerEnv(t *testing.T) *cleanupEnv {
 	t.Helper()
 	e := newCleanupEnv(t, cleaningManifest)
 	for _, b := range [][]string{{filepath.Join(e.dir, "caller", "caller"), "github.com/mozership/probe/testdata/caller-action"}, {filepath.Join(e.dir, "greet", "greet"), "github.com/mozership/probe/testdata/external-action"}} {
-		if out, err := exec.Command("go", "build", "-o", b[0], b[1]).CombinedOutput(); err != nil {
-			t.Fatalf("go build %s: %v\n%s", b[1], err, out)
-		}
+		goBuild(t, b[0], b[1])
 	}
 	e.write(t, "caller/action.yml", "runs:\n  using: binary\n  path: caller\n")
 	e.write(t, "greet/action.yml", "runs:\n  using: binary\n  path: greet\n")
