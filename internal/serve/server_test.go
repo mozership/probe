@@ -219,9 +219,6 @@ func TestServer_Abort(t *testing.T) {
 
 // A workflow with a schedule is run at the times it matches.
 func TestServer_Schedule(t *testing.T) {
-	if testing.Short() {
-		t.Skip("waits for the next minute")
-	}
 	exe := fakeProbeExe(t, 0, 0)
 	schedule, err := cron.Parse("* * * * *")
 	if err != nil {
@@ -230,17 +227,21 @@ func TestServer_Schedule(t *testing.T) {
 	s, log := newTestServer(t, exe, map[string]*Workflow{
 		"w": {Files: []string{"/w.yml"}, Schedule: "* * * * *", schedule: schedule},
 	}, time.Second)
+	// The clock reads 300ms before the start of a minute when serve starts.
+	start := time.Now()
+	minute := start.Truncate(time.Minute).Add(time.Minute)
+	s.now = func() time.Time { return minute.Add(-300 * time.Millisecond).Add(time.Since(start)) }
 	ctx := t.Context()
 	go s.Serve(ctx)
-	deadline := time.Now().Add(70 * time.Second)
+	deadline := time.Now().Add(10 * time.Second)
 	for len(log.runs(t)) == 0 {
 		if time.Now().After(deadline) {
 			t.Fatal("no run at the start of the minute")
 		}
-		time.Sleep(100 * time.Millisecond)
+		time.Sleep(10 * time.Millisecond)
 	}
-	if started := log.runs(t)[0]["started_at"].(string); started[17:19] != "00" {
-		t.Errorf("started at %s, want the start of a minute", started)
+	if waited := time.Since(start); waited < 250*time.Millisecond {
+		t.Errorf("the run started %s after serve, before the start of the minute", waited)
 	}
 }
 
