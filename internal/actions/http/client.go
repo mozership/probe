@@ -10,8 +10,6 @@ import (
 	"maps"
 	"net"
 	hp "net/http"
-	"net/url"
-	"path"
 	"slices"
 	"strings"
 	"time"
@@ -280,109 +278,11 @@ func unixTransport(path string) *hp.Transport {
 	return t
 }
 
-// hasShorthand reports whether m gives the method and the path in one key,
-// as get: /version does.
-func hasShorthand(m map[string]any) bool {
-	for _, method := range httpMethods {
-		if _, ok := m[strings.ToLower(method)]; ok {
-			return true
-		}
-	}
-	return false
-}
-
-// unixSocketURL is the URL a request over a Unix socket is sent to when the
-// step gives a path alone, as get: /version: the host is only what the
-// Host header carries, so localhost stands for it.
-const unixSocketURL = "http://localhost"
-
 type Option func(*Callback)
 
 type Callback struct {
 	before func(req *hp.Request)
 	after  func(res *hp.Response)
-}
-
-var httpMethods = []string{
-	hp.MethodGet,
-	hp.MethodHead,
-	hp.MethodPost,
-	hp.MethodPut,
-	hp.MethodPatch,
-	hp.MethodDelete,
-	hp.MethodConnect,
-	hp.MethodOptions,
-	hp.MethodTrace,
-}
-
-// ResolveMethodAndURL resolves HTTP method fields and updates the data map
-// Converts method fields like "get", "post" to "method" and "url" fields
-func ResolveMethodAndURL(data map[string]any) error {
-	var given []string
-	for _, method := range httpMethods {
-		if _, ok := data[strings.ToLower(method)]; ok {
-			given = append(given, strings.ToLower(method))
-		}
-	}
-	if len(given) > 1 {
-		return fmt.Errorf("%s are given, counting the defaults, and only one method shorthand can be", strings.Join(given, " and "))
-	}
-	if len(given) == 1 {
-		if m, ok := data["method"].(string); ok && !strings.EqualFold(m, given[0]) {
-			return fmt.Errorf("%s and method: %s are given, counting the defaults, and the shorthand sets the method", given[0], m)
-		}
-	}
-
-	for _, method := range httpMethods {
-		lowerMethod := strings.ToLower(method)
-		routeValue, ok := data[lowerMethod]
-		if !ok {
-			continue
-		}
-
-		route, ok := routeValue.(string)
-		if !ok {
-			return fmt.Errorf("method field %s must be a string", lowerMethod)
-		}
-
-		data["method"] = method
-		delete(data, lowerMethod)
-
-		// If route is a complete URL (starts with http:// or https://), use it directly
-		if strings.HasPrefix(route, "http://") || strings.HasPrefix(route, "https://") {
-			data["url"] = route
-		} else {
-			// If route is a relative path, combine with base URL
-			baseURLValue, ok := data["url"]
-			if !ok {
-				return errors.New("url is missing for relative path")
-			}
-
-			baseURL, ok := baseURLValue.(string)
-			if !ok {
-				return fmt.Errorf("base URL must be a string")
-			}
-
-			// renew url as full-url
-			u, err := url.Parse(baseURL)
-			if err != nil {
-				return err
-			}
-			routeURL, err := url.Parse(route)
-			if err != nil {
-				return fmt.Errorf("invalid route: %w", err)
-			}
-			u.Path = path.Join(u.Path, routeURL.Path)
-			if routeURL.RawQuery != "" {
-				u.RawQuery = routeURL.RawQuery
-			}
-			data["url"] = u.String()
-		}
-
-		break
-	}
-
-	return nil
 }
 
 // hasJSONContentType checks if headers declare a JSON Content-Type, such as
