@@ -25,9 +25,6 @@ type Printer struct {
 	// concurrently and report errors as they happen, so without it two
 	// messages could interleave, and a buffer writer would race.
 	writeMu sync.Mutex
-	// asking keeps the questions of actions to one at a time: it holds a
-	// token while one is asked.
-	asking chan struct{}
 	// spinMu guards stops, how many times the run stopped the spinner, for
 	// a question not to start it again once the run stopped it meanwhile.
 	spinMu sync.Mutex
@@ -67,7 +64,6 @@ func NewPrinter(verbose bool) *Printer {
 		spinner:   s,
 		outWriter: os.Stdout,
 		errWriter: os.Stderr,
-		asking:    make(chan struct{}, 1),
 	}
 }
 

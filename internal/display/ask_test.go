@@ -15,6 +15,8 @@ type fakeTerminal struct {
 	line    string
 	release chan struct{}
 	secret  bool
+	// asking is the token of the terminal, shared by the fakes of one.
+	asking chan struct{}
 }
 
 func (t *fakeTerminal) ReadLine() (string, error) {
@@ -31,6 +33,13 @@ func (t *fakeTerminal) ReadSecret() (string, error) {
 
 func (t *fakeTerminal) Restore()         {}
 func (t *fakeTerminal) ForRun() Terminal { return t }
+
+func (t *fakeTerminal) Asking() chan struct{} {
+	if t.asking == nil {
+		t.asking = make(chan struct{}, 1)
+	}
+	return t.asking
+}
 
 func TestPrinterAsk(t *testing.T) {
 	tests := []struct {
@@ -70,10 +79,11 @@ func TestPrinterAskGivesUpWithCtx(t *testing.T) {
 	var errOut bytes.Buffer
 	p := NewPrinterTo(false, new(bytes.Buffer), &errOut)
 	release := make(chan struct{})
+	asking := make(chan struct{}, 1)
 	ctx, cancel := context.WithCancel(context.Background())
 	asked := make(chan error, 1)
 	go func() {
-		_, err := p.Ask(ctx, &fakeTerminal{line: "late", release: release}, "Code: ", true)
+		_, err := p.Ask(ctx, &fakeTerminal{line: "late", release: release, asking: asking}, "Code: ", true)
 		asked <- err
 	}()
 	for !strings.Contains(syncString(p, &errOut), "Code: ") {
@@ -88,7 +98,7 @@ func TestPrinterAskGivesUpWithCtx(t *testing.T) {
 	// two do not read the terminal at once.
 	next := make(chan string, 1)
 	go func() {
-		answer, _ := p.Ask(context.Background(), &fakeTerminal{line: "next"}, "Code: ", true)
+		answer, _ := p.Ask(context.Background(), &fakeTerminal{line: "next", asking: asking}, "Code: ", true)
 		next <- answer
 	}()
 	select {
@@ -106,9 +116,10 @@ func TestPrinterAskGivesUpWhileWaiting(t *testing.T) {
 	var errOut bytes.Buffer
 	p := NewPrinterTo(false, new(bytes.Buffer), &errOut)
 	release := make(chan struct{})
+	asking := make(chan struct{}, 1)
 	first := make(chan string, 1)
 	go func() {
-		answer, _ := p.Ask(context.Background(), &fakeTerminal{line: "first", release: release}, "First: ", true)
+		answer, _ := p.Ask(context.Background(), &fakeTerminal{line: "first", release: release, asking: asking}, "First: ", true)
 		first <- answer
 	}()
 	for !strings.Contains(syncString(p, &errOut), "First: ") {
@@ -118,7 +129,7 @@ func TestPrinterAskGivesUpWhileWaiting(t *testing.T) {
 	// A question given up while another is read is neither asked nor read.
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
-	late := &fakeTerminal{line: "late"}
+	late := &fakeTerminal{line: "late", asking: asking}
 	if _, err := p.Ask(ctx, late, "Late: ", false); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("err = %v, want %v", err, context.DeadlineExceeded)
 	}
@@ -224,5 +235,20 @@ func TestFileTerminalRestoreIsOfARun(t *testing.T) {
 	// A pipe is no terminal, so the read fails, but not as one refused.
 	if _, err := shared.ForRun().ReadSecret(); errors.Is(err, errRestored) {
 		t.Errorf("ReadSecret() of the next run = %v, want it read", err)
+	}
+}
+
+// The runs given the same terminal share its token, whatever printer each
+// asks with.
+func TestFileTerminalAskingIsShared(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Close(); _ = w.Close() })
+
+	shared := NewTerminal(r)
+	if shared.ForRun().Asking() != shared.ForRun().Asking() {
+		t.Error("two runs of one terminal ask one at a time apart")
 	}
 }

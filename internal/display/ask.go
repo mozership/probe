@@ -25,6 +25,9 @@ type Terminal interface {
 	// ForRun returns the terminal for one run, whose Restore refuses the
 	// secrets of that run alone.
 	ForRun() Terminal
+	// Asking holds a token while a question is asked at the terminal, for
+	// one at a time in every run given it.
+	Asking() chan struct{}
 }
 
 // errRestored is what a secret asked for once the run is over is read as.
@@ -33,7 +36,7 @@ var errRestored = errors.New("the terminal was set back as the run is over")
 // NewTerminal returns the Terminal of f, which is a terminal, as it is now.
 func NewTerminal(f *os.File) Terminal {
 	state, _ := term.GetState(int(f.Fd()))
-	return &fileTerminal{tty: &tty{f: f, state: state}}
+	return &fileTerminal{tty: &tty{f: f, state: state, asking: make(chan struct{}, 1)}}
 }
 
 // tty is the terminal the runs given the same Terminal share.
@@ -41,7 +44,8 @@ type tty struct {
 	f     *os.File
 	state *term.State
 	// mu keeps echo from being turned off once a run restored the terminal.
-	mu sync.Mutex
+	mu     sync.Mutex
+	asking chan struct{}
 }
 
 type fileTerminal struct {
@@ -52,6 +56,10 @@ type fileTerminal struct {
 
 func (t *fileTerminal) ForRun() Terminal {
 	return &fileTerminal{tty: t.tty}
+}
+
+func (t *fileTerminal) Asking() chan struct{} {
+	return t.tty.asking
 }
 
 // ReadLine reads a byte at a time, so that nothing after the line is taken
@@ -108,16 +116,18 @@ func (t *fileTerminal) Restore() {
 // Ask asks question at t, with the spinner stopped while it waits for the
 // answer, and one question at a time however many jobs ask. It gives up
 // once ctx is done, also while it waits for another question; the read goes
-// on until a line is typed, and the next question waits for it.
+// on until a line is typed, and the next question waits for it, whichever
+// run asks it at t.
 func (p *Printer) Ask(ctx context.Context, t Terminal, question string, echo bool) (string, error) {
+	asking := t.Asking()
 	select {
-	case p.asking <- struct{}{}:
+	case asking <- struct{}{}:
 	case <-ctx.Done():
 		return "", ctx.Err()
 	}
 	// Both are ready when ctx was done while another question was read.
 	if err := ctx.Err(); err != nil {
-		<-p.asking
+		<-asking
 		return "", err
 	}
 	resume := p.pauseSpinner()
@@ -138,7 +148,7 @@ func (p *Printer) Ask(ctx context.Context, t Terminal, question string, echo boo
 			_ = p.write(p.errWriter, "\n")
 		}
 		resume()
-		<-p.asking
+		<-asking
 		ch <- a
 	}()
 
