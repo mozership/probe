@@ -25,6 +25,10 @@ type Printer struct {
 	// concurrently and report errors as they happen, so without it two
 	// messages could interleave, and a buffer writer would race.
 	writeMu sync.Mutex
+	// spinMu guards stops, how many times the run stopped the spinner, for
+	// a question not to start it again once the run stopped it meanwhile.
+	spinMu sync.Mutex
+	stops  int
 	// masker hides the workflow's secrets in everything written through the
 	// printer. Nil hides nothing.
 	masker *mask.Masker
@@ -111,6 +115,9 @@ func (p *Printer) StartSpinner() {
 
 func (p *Printer) StopSpinner() {
 	if !p.verbose && p.spinner != nil {
+		p.spinMu.Lock()
+		defer p.spinMu.Unlock()
+		p.stops++
 		p.spinner.Stop()
 	}
 }

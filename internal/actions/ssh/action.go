@@ -18,9 +18,18 @@ type Action struct {
 // with are hidden by the workflow runner, which learns them before the
 // action starts and masks the records this action logs.
 func (a *Action) Run(with map[string]any) (map[string]any, error) {
+	ret, _, err := a.RunStep(sdk.Call{With: with})
+	return ret, err
+}
+
+// RunStep runs the command as Run does, and asks the person running the
+// workflow through call.Prompter what the server asks to log in that the
+// parameters do not answer, such as a one-time code.
+func (a *Action) RunStep(call sdk.Call) (map[string]any, map[string]any, error) {
+	with := call.With
 	// Validate that required parameters are provided
 	if len(with) == 0 {
-		return map[string]any{}, errors.New("ssh action requires parameters in 'with' section. Please specify connection details like host, user, cmd")
+		return map[string]any{}, nil, errors.New("ssh action requires parameters in 'with' section. Please specify connection details like host, user, cmd")
 	}
 
 	sdk.LogParams(a.log, "received ssh request parameters", with)
@@ -32,11 +41,11 @@ func (a *Action) Run(with map[string]any) (map[string]any, error) {
 	envRefused := WithEnvRefused(func(name string, err error) {
 		a.log.Warn("ssh server refused an environment variable; the command runs without it (allow it with AcceptEnv in sshd_config)", "name", name, "error", err)
 	})
-	ret, err := Execute(with, before, envRefused)
+	ret, err := Execute(with, before, envRefused, WithPrompter(call.Prompter))
 
 	sdk.LogOutcome(a.log, "ssh command", ret, err)
 
-	return ret, err
+	return ret, nil, err
 }
 
 func serve() {

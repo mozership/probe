@@ -167,6 +167,7 @@ func (c *Caller) Call(ctx context.Context, uses string, with map[string]any) (*C
 		Actions:   c.call.Actions,
 		Processes: &Processes{},
 		Contract:  &Contract{},
+		Prompter:  c.call.Prompter,
 	}
 	// The runner of the calling action cleans up once the run is over:
 	// the action called is owed its cleanup from before it runs, as it may

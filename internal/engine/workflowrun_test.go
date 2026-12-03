@@ -232,6 +232,35 @@ func TestWorkflow_Start_EnvLeavesConfigEnv(t *testing.T) {
 	}
 }
 
+// restoreTerminal counts how many runs it was given to, and how many times
+// it was restored.
+type restoreTerminal struct {
+	lineTerminal
+	runs, restored *int
+}
+
+func (t restoreTerminal) Restore() { *t.restored++ }
+
+func (t restoreTerminal) ForRun() Terminal {
+	*t.runs++
+	return t
+}
+
+// A run sets the terminal back once it is over, for a secret still read
+// then, as one whose step timed out, not to leave echo off.
+func TestWorkflow_Start_RestoresTheTerminal(t *testing.T) {
+	var runs, restored int
+	w := newOrderTestWorkflow(true)
+	cfg := Config{Output: OutputModeStream, ActionRunner: newMockRunner(), Terminal: restoreTerminal{runs: &runs, restored: &restored}}
+	startCapturingWith(t, w, cfg)
+	startCapturingWith(t, w, cfg)
+
+	// Each run restores the terminal of its own, for the next to ask still.
+	if runs != 2 || restored != 2 {
+		t.Errorf("the terminal was given to %d runs and restored %d times, want 2 and 2", runs, restored)
+	}
+}
+
 // Test_evalVars checks that a run evaluates the vars of its workflow with
 // the run's environment and the vars given, keeping the vars the workflow
 // writes as they are. How vars are evaluated is tested in internal/vareval.

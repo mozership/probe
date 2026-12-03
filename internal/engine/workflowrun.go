@@ -168,6 +168,12 @@ func (r *workflowRun) execute() error {
 	// The actions that clean up are called after that, so that what a step
 	// left behind is removed once no process uses it, on a signal as well.
 	ctx.background.AfterStop(ctx.cleanups.run)
+	// A secret an action still asks for when the run ends, as when its step
+	// timed out, would leave the shell with echo off.
+	if ctx.Terminal != nil {
+		ctx.Terminal = ctx.Terminal.ForRun()
+		ctx.background.AfterStop(ctx.Terminal.Restore)
+	}
 	endWatch := ctx.background.StopOnSignal()
 	defer endWatch()
 	defer ctx.background.Stop()

@@ -200,6 +200,10 @@ type Call struct {
 	// step's test. A runner from before there were contracts to report
 	// does not hear of it, and takes the step as unchecked.
 	Contract *Contract
+	// Prompter asks the person running the workflow, at their terminal. It
+	// is nil when no one is there to answer, as in CI, under probe serve,
+	// or under a runner from before there was a Prompter.
+	Prompter Prompter
 }
 
 // Step tells an action about the step it runs for.
@@ -260,12 +264,12 @@ func (p *Plugin) GRPCServer(broker *plugin.GRPCBroker, s *grpc.Server) error {
 		Output:     os.Stderr,
 		JSONFormat: true,
 	})
-	pb.RegisterActionsServer(s, &Server{Impl: p.Impl, log: log})
+	pb.RegisterActionsServer(s, &Server{Impl: p.Impl, log: log, broker: broker})
 	return nil
 }
 
 func (p *Plugin) GRPCClient(ctx context.Context, broker *plugin.GRPCBroker, c *grpc.ClientConn) (any, error) {
-	return &Client{client: pb.NewActionsClient(c)}, nil
+	return &Client{client: pb.NewActionsClient(c), broker: broker}, nil
 }
 
 // Client calls an Action in the process that serves it. Each of its methods
@@ -275,6 +279,8 @@ func (p *Plugin) GRPCClient(ctx context.Context, broker *plugin.GRPCBroker, c *g
 // StepAction is run with the parameters alone.
 type Client struct {
 	client pb.ActionsClient
+	// broker serves the Prompter of a call to the action; nil serves none.
+	broker *plugin.GRPCBroker
 }
 
 // RunStep calls the action for a step, and returns the state it leaves,
@@ -287,6 +293,11 @@ func (m *Client) RunStep(ctx context.Context, call Call) (map[string]any, map[st
 		return nil, nil, fmt.Errorf("failed to convert parameters to protobuf struct: %v", err)
 	}
 	req := &pb.RunRequest{With: withStruct, Step: stepToPB(call.Step), Guard: guardToPB(call.Guard), Actions: call.Actions, Cleanup: call.Cleanups != nil}
+	if call.Prompter != nil && m.broker != nil {
+		callCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		req.Prompter = servePrompter(m.broker, callPrompter{ctx: callCtx, p: call.Prompter})
+	}
 	if call.State != nil {
 		req.State, err = structpb.NewStruct(call.State)
 		if err != nil {
@@ -452,6 +463,9 @@ func structToMap(s *structpb.Struct) map[string]any {
 type Server struct {
 	Impl Action
 	log  hclog.Logger
+	// broker reaches the Prompter the runner serves for a call; nil
+	// reaches none.
+	broker *plugin.GRPCBroker
 }
 
 // Run runs the action with the request's parameters.
@@ -488,6 +502,11 @@ func (m *Server) Run(ctx context.Context, req *pb.RunRequest) (_ *pb.RunResponse
 		call := Call{With: withMap, Step: stepFromPB(req.GetStep()), Guard: guardFromPB(req.GetGuard()), Actions: req.GetActions(), Cleanups: cleanups, Processes: processes, Contract: contract}
 		if req.State != nil {
 			call.State = structToMap(req.State)
+		}
+		if id := req.GetPrompter(); id != 0 && m.broker != nil {
+			p := &brokerPrompter{broker: m.broker, id: id}
+			defer p.close()
+			call.Prompter = p
 		}
 		v, newState, err = sa.RunStep(call)
 	} else {

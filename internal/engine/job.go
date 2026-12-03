@@ -394,6 +394,17 @@ type standaloneConfig struct {
 	needsNoCheck []string
 	// runner runs the actions of the job's steps; nil for the default.
 	runner ActionRunner
+	// prompter is what the job's steps ask the person running the run with.
+	prompter sdk.Prompter
+}
+
+// WithPrompter has the job's steps ask the person running the run with p,
+// such as the Prompter of the step that embeds the job. Without it, no step
+// of the job can ask.
+func WithPrompter(p sdk.Prompter) StandaloneOption {
+	return func(c *standaloneConfig) {
+		c.prompter = p
+	}
 }
 
 // WithNeedsNoCheck tells the job the names of the actions whose steps pass
@@ -520,6 +531,7 @@ func (j *Job) RunStandalone(vars map[string]any, printer *Printer, jobID, baseDi
 			runID:      runID,
 			actions:    cfg.actions,
 			notes:      newNoteBook([]string{jobID}, printer.Masker),
+			prompter:   cfg.prompter,
 		},
 		Vars:    vars,
 		Outputs: NewOutputs(),

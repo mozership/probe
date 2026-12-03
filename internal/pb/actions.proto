@@ -21,6 +21,10 @@ message RunRequest {
     // an action whose action.yml asks for it, and of the actions the response
     // names in cleanups.
     bool cleanup = 7;
+    // The broker id of the Prompter the runner serves for the call, through
+    // which the action asks the person running it; 0 when no one is there
+    // to answer.
+    uint32 prompter = 8;
 }
 
 // Guard is what the run allows actions to do, set by whoever runs probe
@@ -138,4 +142,22 @@ service Actions {
     // Cleanup is called once, after the last step of a run, on an action
     // whose action.yml sets cleanup, however many steps used it.
     rpc Cleanup(CleanupRequest) returns (CleanupResponse);
+}
+
+// Question is what an action asks the person running it, such as the one-time
+// code a server asks for to log in.
+message Question {
+    string text = 1;
+    // Whether the answer is shown as it is typed; false for a secret.
+    bool echo = 2;
+}
+
+message Answer {
+    string text = 1;
+}
+
+// Prompter is served by the runner, for an action to ask the person running
+// it what only they can answer.
+service Prompter {
+    rpc Ask(Question) returns (Answer);
 }

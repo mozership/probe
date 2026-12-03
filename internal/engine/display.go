@@ -2,8 +2,11 @@ package engine
 
 import (
 	"bytes"
+	"context"
+	"os"
 
 	"github.com/mozership/probe/internal/display"
+	"github.com/mozership/probe/sdk"
 )
 
 // Printer writes what a run prints: its report, its errors and warnings,
@@ -44,4 +47,24 @@ func ParseOutputMode(s string) (OutputMode, error) {
 // spinner, for tests.
 func newBufferPrinter() *Printer {
 	return display.NewPrinterTo(false, new(bytes.Buffer), new(bytes.Buffer))
+}
+
+// Terminal is where the person running a workflow answers what its actions
+// ask.
+type Terminal = display.Terminal
+
+// NewTerminal returns the Terminal of f, which is a terminal, for
+// Config.Terminal.
+func NewTerminal(f *os.File) Terminal {
+	return display.NewTerminal(f)
+}
+
+// terminalPrompter asks what an action asks at the terminal of the run.
+type terminalPrompter struct {
+	printer  *Printer
+	terminal Terminal
+}
+
+func (p *terminalPrompter) Prompt(ctx context.Context, q sdk.Question) (string, error) {
+	return p.printer.Ask(ctx, p.terminal, q.Text, q.Echo)
 }

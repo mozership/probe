@@ -146,3 +146,91 @@ var Actions_ServiceDesc = grpc.ServiceDesc{
 	Streams:  []grpc.StreamDesc{},
 	Metadata: "internal/pb/actions.proto",
 }
+
+const (
+	Prompter_Ask_FullMethodName = "/pb.Prompter/Ask"
+)
+
+// PrompterClient is the client API for Prompter service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+type PrompterClient interface {
+	Ask(ctx context.Context, in *Question, opts ...grpc.CallOption) (*Answer, error)
+}
+
+type prompterClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewPrompterClient(cc grpc.ClientConnInterface) PrompterClient {
+	return &prompterClient{cc}
+}
+
+func (c *prompterClient) Ask(ctx context.Context, in *Question, opts ...grpc.CallOption) (*Answer, error) {
+	out := new(Answer)
+	err := c.cc.Invoke(ctx, Prompter_Ask_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// PrompterServer is the server API for Prompter service.
+// All implementations should embed UnimplementedPrompterServer
+// for forward compatibility
+type PrompterServer interface {
+	Ask(context.Context, *Question) (*Answer, error)
+}
+
+// UnimplementedPrompterServer should be embedded to have forward compatible implementations.
+type UnimplementedPrompterServer struct {
+}
+
+func (UnimplementedPrompterServer) Ask(context.Context, *Question) (*Answer, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method Ask not implemented")
+}
+
+// UnsafePrompterServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to PrompterServer will
+// result in compilation errors.
+type UnsafePrompterServer interface {
+	mustEmbedUnimplementedPrompterServer()
+}
+
+func RegisterPrompterServer(s grpc.ServiceRegistrar, srv PrompterServer) {
+	s.RegisterService(&Prompter_ServiceDesc, srv)
+}
+
+func _Prompter_Ask_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(Question)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PrompterServer).Ask(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Prompter_Ask_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PrompterServer).Ask(ctx, req.(*Question))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// Prompter_ServiceDesc is the grpc.ServiceDesc for Prompter service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var Prompter_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "pb.Prompter",
+	HandlerType: (*PrompterServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "Ask",
+			Handler:    _Prompter_Ask_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "internal/pb/actions.proto",
+}

@@ -42,7 +42,7 @@ func (a *Action) RunStep(call sdk.Call) (map[string]any, map[string]any, error) 
 	after := WithAfter(func(result *Result) {
 		a.log.Trace("embedded job completed", "result", result)
 	})
-	opts := []Option{before, after, WithRunID(call.Step.RunID), WithGuard(call.Guard), WithActions(call.Actions), WithBuiltinActions(a.builtin), WithCleanups(call.Cleanups)}
+	opts := []Option{before, after, WithRunID(call.Step.RunID), WithGuard(call.Guard), WithActions(call.Actions), WithBuiltinActions(a.builtin), WithCleanups(call.Cleanups), WithPrompter(call.Prompter)}
 	ret, err := Execute(with, append(opts, a.opts...)...)
 
 	sdk.LogOutcome(a.log, "embedded job", ret, err)

@@ -3,6 +3,8 @@
 package probe
 
 import (
+	"os"
+
 	"github.com/mozership/probe/internal/actions"
 	"github.com/mozership/probe/internal/check"
 	"github.com/mozership/probe/internal/engine"
@@ -15,6 +17,7 @@ type (
 	ActionRunner       = engine.ActionRunner
 	RunOptions         = engine.RunOptions
 	PluginActionRunner = engine.PluginActionRunner
+	Terminal           = engine.Terminal
 	CheckOptions       = check.CheckOptions
 	Choices            = check.Choices
 	Finding            = check.Finding
@@ -38,6 +41,12 @@ const (
 // when verbose is set.
 func New(path string, verbose bool) *Probe {
 	return engine.New(path, verbose)
+}
+
+// NewTerminal returns the Terminal of f, which is a terminal, for the
+// actions of a run to ask the person running it through, as Config.Terminal.
+func NewTerminal(f *os.File) Terminal {
+	return engine.NewTerminal(f)
 }
 
 // ParseOutputMode reads an output mode as --output takes it.

@@ -33,7 +33,7 @@ These three have no default and must be given on every step.
 
 ### Authentication Parameters (one required)
 
-Give `password`, `key_file`, or both; with both, the server may accept either. An encrypted key needs its passphrase alongside it.
+Give `password`, `key_file`, or both; with both, the server may accept either. An encrypted key needs its passphrase alongside it. A server that asks more to log in, such as a one-time code, is answered at the terminal; see [Two-Factor Authentication](#two-factor-authentication).
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
@@ -140,6 +140,30 @@ A key protected by a passphrase needs `key_passphrase` as well as the file.
     cmd: "docker ps"
   test: res.code == 0
 ```
+
+### Two-Factor Authentication
+
+A server that asks for a one-time code through PAM, such as with a TOTP module, asks for it by keyboard-interactive authentication, after the key or along with the password. The action answers a question that asks for the account password without showing it with `password`, and asks every other one, such as `Verification code:` or `One-time password:`, at the terminal `probe` runs from:
+
+```yaml
+- name: Check the service behind a one-time code
+  uses: ssh
+  with:
+    host: "bastion.example.com"
+    user: "admin"
+    key_file: "~/.ssh/id_ed25519"
+    cmd: |
+      systemctl is-active nginx
+      df -h /
+  test: res.code == 0
+```
+
+```
+$ probe workflow.yml
+Verification code:
+```
+
+Each step logs in on its own, and asks for a code again, so put the commands that need one in one step, as a multi-line `cmd` does. The step's `timeout`, 5 minutes unless it sets one, includes the time taken to answer. When standard input is not a terminal, as in CI and under `probe serve`, the step fails with an action error that names the question.
 
 ### Using Environment Variables
 
@@ -318,7 +342,7 @@ To maintain portability and reproducibility, SSH config files (`~/.ssh/config`) 
 
 ### Interactive Commands
 
-Interactive commands that require user input are not supported. All commands must run non-interactively.
+Interactive commands that require user input are not supported. All commands must run non-interactively. Only what the server asks to log in is asked at the terminal; see [Two-Factor Authentication](#two-factor-authentication).
 
 ## Troubleshooting
 
