@@ -28,6 +28,10 @@ type Printer struct {
 	// asking keeps the questions of actions to one at a time: it holds a
 	// token while one is asked.
 	asking chan struct{}
+	// spinMu guards stops, how many times the run stopped the spinner, for
+	// a question not to start it again once the run stopped it meanwhile.
+	spinMu sync.Mutex
+	stops  int
 	// masker hides the workflow's secrets in everything written through the
 	// printer. Nil hides nothing.
 	masker *mask.Masker
@@ -115,6 +119,9 @@ func (p *Printer) StartSpinner() {
 
 func (p *Printer) StopSpinner() {
 	if !p.verbose && p.spinner != nil {
+		p.spinMu.Lock()
+		p.stops++
+		p.spinMu.Unlock()
 		p.spinner.Stop()
 	}
 }

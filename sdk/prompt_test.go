@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/hashicorp/go-plugin"
 )
@@ -85,5 +86,29 @@ func TestClientRunStepWithoutAPrompter(t *testing.T) {
 	_, _, err := c.RunStep(context.Background(), Call{With: map[string]any{"question": "Code: "}})
 	if err == nil || err.Error() != ErrNoPrompter.Error() {
 		t.Errorf("err = %v, want %v", err, ErrNoPrompter)
+	}
+}
+
+func TestClientRunStepGivesUpTheQuestionWhenTheCallEnds(t *testing.T) {
+	c := pluginClient(t, askingAction{})
+
+	gaveUp := make(chan error, 1)
+	p := promptFunc(func(ctx context.Context, _ Question) (string, error) {
+		<-ctx.Done()
+		gaveUp <- ctx.Err()
+		return "", ctx.Err()
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if _, _, err := c.RunStep(ctx, Call{With: map[string]any{"question": "Code: "}, Prompter: p}); err == nil {
+		t.Fatal("RunStep() succeeded after the call timed out")
+	}
+	select {
+	case err := <-gaveUp:
+		if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("the question ended with %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the question was still asked after the call ended")
 	}
 }

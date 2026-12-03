@@ -112,11 +112,25 @@ func (p *Printer) Ask(ctx context.Context, t Terminal, question string, echo boo
 }
 
 // pauseSpinner stops the spinner when it is spinning, and returns what
-// starts it again.
+// starts it again, unless the run stopped it meanwhile, as when it is over
+// before an answer to a question given up is typed.
 func (p *Printer) pauseSpinner() (resume func()) {
 	if p.spinner == nil || !p.spinner.Active() {
 		return func() {}
 	}
+	p.spinMu.Lock()
+	stops := p.stops
+	p.spinMu.Unlock()
 	p.spinner.Stop()
-	return p.spinner.Start
+	return func() { p.startUnlessStopped(stops, p.spinner.Start) }
+}
+
+// startUnlessStopped calls start unless the run stopped the spinner since it
+// had stopped it stops times.
+func (p *Printer) startUnlessStopped(stops int, start func()) {
+	p.spinMu.Lock()
+	defer p.spinMu.Unlock()
+	if p.stops == stops {
+		start()
+	}
 }

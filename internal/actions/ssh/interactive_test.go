@@ -159,3 +159,19 @@ func TestWithPreamble(t *testing.T) {
 		}
 	}
 }
+
+func TestAsksForPassword(t *testing.T) {
+	tests := map[string]bool{
+		"Password: ":                         true,
+		"user@host's password: ":             true,
+		"Verification code: ":                false,
+		"One-time password (OATH) for `u': ": false,
+		"OTP password: ":                     false,
+		"Token password: ":                   false,
+	}
+	for q, want := range tests {
+		if got := asksForPassword(q); got != want {
+			t.Errorf("asksForPassword(%q) = %v, want %v", q, got, want)
+		}
+	}
+}

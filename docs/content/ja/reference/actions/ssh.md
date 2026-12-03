@@ -143,7 +143,7 @@ SSH Actionは以下の値を返します：
 
 ### 二要素認証
 
-PAMのTOTPモジュールなどでワンタイムコードを求めるサーバーは、鍵による認証の後、またはパスワードと一緒に、keyboard-interactive認証でそれを尋ねます。アクションは、入力を表示しないパスワードの質問には`password`で答え、`Verification code:`などそれ以外の質問は`probe`を実行している端末で尋ねます。
+PAMのTOTPモジュールなどでワンタイムコードを求めるサーバーは、鍵による認証の後、またはパスワードと一緒に、keyboard-interactive認証でそれを尋ねます。アクションは、入力を表示しないアカウントのパスワードの質問には`password`で答え、`Verification code:`や`One-time password:`などそれ以外の質問は`probe`を実行している端末で尋ねます。
 
 ```yaml
 - name: ワンタイムコードが必要なサーバーでサービスを確認

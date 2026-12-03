@@ -369,6 +369,22 @@ func (r *Req) Do() (re *Result, er error) {
 	return result, nil
 }
 
+// asksForPassword reports whether q asks for the password of the account,
+// and not for a one-time one, as "One-time password (OATH) for `user':" of
+// pam_oath does.
+func asksForPassword(q string) bool {
+	q = strings.ToLower(q)
+	if !strings.Contains(q, "password") {
+		return false
+	}
+	for _, otp := range []string{"one-time", "one time", "otp", "oath", "token", "code"} {
+		if strings.Contains(q, otp) {
+			return false
+		}
+	}
+	return true
+}
+
 // challenge answers the questions of keyboard-interactive authentication: one
 // that asks for a password without echo with password, when there is one,
 // and any other, such as for a one-time code, by asking the person running
@@ -378,7 +394,7 @@ func challenge(password string, p sdk.Prompter) ssh.KeyboardInteractiveChallenge
 		answers := make([]string, len(questions))
 		preamble := true
 		for i, q := range questions {
-			if password != "" && !echos[i] && strings.Contains(strings.ToLower(q), "password") {
+			if password != "" && !echos[i] && asksForPassword(q) {
 				answers[i] = password
 				continue
 			}

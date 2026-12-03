@@ -141,6 +141,25 @@ func syncString(p *Printer, b *bytes.Buffer) string {
 	return b.String()
 }
 
+func TestPrinterStartUnlessStopped(t *testing.T) {
+	p := NewPrinter(false)
+	p.spinner.Writer = new(bytes.Buffer)
+
+	started := false
+	p.startUnlessStopped(0, func() { started = true })
+	if !started {
+		t.Error("the spinner paused for a question was not started again")
+	}
+
+	// The run stopped it meanwhile, as once it is over.
+	p.StopSpinner()
+	started = false
+	p.startUnlessStopped(0, func() { started = true })
+	if started {
+		t.Error("the spinner was started again after the run stopped it")
+	}
+}
+
 func TestFileTerminalReadLine(t *testing.T) {
 	r, w, err := os.Pipe()
 	if err != nil {

@@ -294,7 +294,9 @@ func (m *Client) RunStep(ctx context.Context, call Call) (map[string]any, map[st
 	}
 	req := &pb.RunRequest{With: withStruct, Step: stepToPB(call.Step), Guard: guardToPB(call.Guard), Actions: call.Actions, Cleanup: call.Cleanups != nil}
 	if call.Prompter != nil && m.broker != nil {
-		req.Prompter = servePrompter(m.broker, call.Prompter)
+		callCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		req.Prompter = servePrompter(m.broker, callPrompter{ctx: callCtx, p: call.Prompter})
 	}
 	if call.State != nil {
 		req.State, err = structpb.NewStruct(call.State)

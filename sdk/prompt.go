@@ -42,6 +42,20 @@ func (s *promptServer) Ask(ctx context.Context, q *pb.Question) (*pb.Answer, err
 	return &pb.Answer{Text: text}, nil
 }
 
+// callPrompter gives up on a question once the call it is asked for is
+// over, as the action may ask with a context that never ends.
+type callPrompter struct {
+	ctx context.Context
+	p   Prompter
+}
+
+func (c callPrompter) Prompt(ctx context.Context, q Question) (string, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(c.ctx, cancel)()
+	return c.p.Prompt(ctx, q)
+}
+
 // servePrompter serves p through broker for the action of one call, and
 // returns the id the action dials it by.
 func servePrompter(broker *plugin.GRPCBroker, p Prompter) uint32 {

@@ -143,7 +143,7 @@ A key protected by a passphrase needs `key_passphrase` as well as the file.
 
 ### Two-Factor Authentication
 
-A server that asks for a one-time code through PAM, such as with a TOTP module, asks for it by keyboard-interactive authentication, after the key or along with the password. The action answers a question that asks for a password without showing it with `password`, and asks every other one, such as `Verification code:`, at the terminal `probe` runs from:
+A server that asks for a one-time code through PAM, such as with a TOTP module, asks for it by keyboard-interactive authentication, after the key or along with the password. The action answers a question that asks for the account password without showing it with `password`, and asks every other one, such as `Verification code:` or `One-time password:`, at the terminal `probe` runs from:
 
 ```yaml
 - name: Check the service behind a one-time code
