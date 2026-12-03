@@ -29,7 +29,8 @@ func (t *fakeTerminal) ReadSecret() (string, error) {
 	return t.ReadLine()
 }
 
-func (t *fakeTerminal) Restore() {}
+func (t *fakeTerminal) Restore()         {}
+func (t *fakeTerminal) ForRun() Terminal { return t }
 
 func TestPrinterAsk(t *testing.T) {
 	tests := []struct {
@@ -202,5 +203,26 @@ func TestFileTerminalReadSecretAfterRestore(t *testing.T) {
 	}
 	if got, err := term.ReadLine(); err != nil || got != "123456" {
 		t.Errorf("ReadLine() = %q, %v: the secret refused was read", got, err)
+	}
+}
+
+// A run that restored the terminal refuses its own secrets alone: the next
+// run given the same terminal still reads them.
+func TestFileTerminalRestoreIsOfARun(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Close(); _ = w.Close() })
+
+	shared := NewTerminal(r)
+	first := shared.ForRun()
+	first.Restore()
+	if _, err := first.ReadSecret(); !errors.Is(err, errRestored) {
+		t.Errorf("ReadSecret() of the run over = %v, want %v", err, errRestored)
+	}
+	// A pipe is no terminal, so the read fails, but not as one refused.
+	if _, err := shared.ForRun().ReadSecret(); errors.Is(err, errRestored) {
+		t.Errorf("ReadSecret() of the next run = %v, want it read", err)
 	}
 }

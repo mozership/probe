@@ -1150,6 +1150,7 @@ type lineTerminal struct{ line string }
 func (t lineTerminal) ReadLine() (string, error)   { return t.line, nil }
 func (t lineTerminal) ReadSecret() (string, error) { return t.line, nil }
 func (t lineTerminal) Restore()                    {}
+func (t lineTerminal) ForRun() Terminal            { return t }
 
 func TestStep_executeAction_Prompter(t *testing.T) {
 	tests := []struct {

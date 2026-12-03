@@ -19,8 +19,12 @@ type Terminal interface {
 	// ReadSecret reads a line, not shown as it is typed.
 	ReadSecret() (string, error)
 	// Restore sets the terminal back as it was before the run, for when it
-	// ends while a secret is still read with echo off.
+	// ends while a secret is still read with echo off, and refuses the
+	// secrets asked for after it.
 	Restore()
+	// ForRun returns the terminal for one run, whose Restore refuses the
+	// secrets of that run alone.
+	ForRun() Terminal
 }
 
 // errRestored is what a secret asked for once the run is over is read as.
@@ -29,16 +33,25 @@ var errRestored = errors.New("the terminal was set back as the run is over")
 // NewTerminal returns the Terminal of f, which is a terminal, as it is now.
 func NewTerminal(f *os.File) Terminal {
 	state, _ := term.GetState(int(f.Fd()))
-	return &fileTerminal{f: f, state: state}
+	return &fileTerminal{tty: &tty{f: f, state: state}}
+}
+
+// tty is the terminal the runs given the same Terminal share.
+type tty struct {
+	f     *os.File
+	state *term.State
+	// mu keeps echo from being turned off once a run restored the terminal.
+	mu sync.Mutex
 }
 
 type fileTerminal struct {
-	f     *os.File
-	state *term.State
-
-	// mu keeps echo from being turned off once the terminal is restored.
-	mu       sync.Mutex
+	tty *tty
+	// restored is guarded by tty.mu.
 	restored bool
+}
+
+func (t *fileTerminal) ForRun() Terminal {
+	return &fileTerminal{tty: t.tty}
 }
 
 // ReadLine reads a byte at a time, so that nothing after the line is taken
@@ -47,7 +60,7 @@ func (t *fileTerminal) ReadLine() (string, error) {
 	var line []byte
 	b := make([]byte, 1)
 	for {
-		n, err := t.f.Read(b)
+		n, err := t.tty.f.Read(b)
 		if n == 1 {
 			if b[0] == '\n' {
 				return strings.TrimSuffix(string(line), "\r"), nil
@@ -64,19 +77,19 @@ func (t *fileTerminal) ReadLine() (string, error) {
 }
 
 func (t *fileTerminal) ReadSecret() (string, error) {
-	t.mu.Lock()
+	t.tty.mu.Lock()
 	if t.restored {
-		t.mu.Unlock()
+		t.tty.mu.Unlock()
 		return "", errRestored
 	}
-	echoOn, err := echoOff(int(t.f.Fd()))
-	t.mu.Unlock()
+	echoOn, err := echoOff(int(t.tty.f.Fd()))
+	t.tty.mu.Unlock()
 	if err != nil {
 		return "", err
 	}
 	line, err := t.ReadLine()
-	t.mu.Lock()
-	defer t.mu.Unlock()
+	t.tty.mu.Lock()
+	defer t.tty.mu.Unlock()
 	if !t.restored {
 		_ = echoOn()
 	}
@@ -84,11 +97,11 @@ func (t *fileTerminal) ReadSecret() (string, error) {
 }
 
 func (t *fileTerminal) Restore() {
-	t.mu.Lock()
-	defer t.mu.Unlock()
+	t.tty.mu.Lock()
+	defer t.tty.mu.Unlock()
 	t.restored = true
-	if t.state != nil {
-		_ = term.Restore(int(t.f.Fd()), t.state)
+	if t.tty.state != nil {
+		_ = term.Restore(int(t.tty.f.Fd()), t.tty.state)
 	}
 }
 
