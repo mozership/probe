@@ -248,7 +248,8 @@ func TestFileTerminalAskingIsShared(t *testing.T) {
 	t.Cleanup(func() { _ = r.Close(); _ = w.Close() })
 
 	shared := NewTerminal(r)
-	if shared.ForRun().Asking() != shared.ForRun().Asking() {
+	first, next := shared.ForRun(), shared.ForRun()
+	if first.Asking() != next.Asking() {
 		t.Error("two runs of one terminal ask one at a time apart")
 	}
 }
