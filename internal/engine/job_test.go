@@ -648,6 +648,36 @@ func TestRunStandaloneTellsTheRun(t *testing.T) {
 	}
 }
 
+// TestRunStandaloneAsksWithThePrompterGiven checks that the steps of a job
+// run on its own ask with the Prompter WithPrompter gives, that of the step
+// that embeds it, and with none without it.
+func TestRunStandaloneAsksWithThePrompterGiven(t *testing.T) {
+	given := &terminalPrompter{printer: newBufferPrinter(), terminal: lineTerminal{line: "123456"}}
+	for _, tt := range []struct {
+		name string
+		opts []StandaloneOption
+		want sdk.Prompter
+	}{
+		{name: "the prompter given", opts: []StandaloneOption{WithPrompter(given)}, want: given},
+		{name: "none"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			runner := newMockRunner()
+			runner.SetResult("ssh", map[string]any{"status": 0})
+			job := &Job{Name: "embedded", Steps: []*Step{{Name: "s", Uses: "ssh"}}}
+			job.RunStandalone(map[string]any{}, newBufferPrinter(), "embedded", "", append(tt.opts, WithActionRunner(runner))...)
+
+			calls := runner.Calls["ssh"]
+			if len(calls) != 1 {
+				t.Fatalf("calls = %v", calls)
+			}
+			if calls[0].Prompter != tt.want {
+				t.Errorf("Prompter = %v, want %v", calls[0].Prompter, tt.want)
+			}
+		})
+	}
+}
+
 // TestRunStandaloneUnderAGuard checks that a job run on its own, as one the
 // embedded action runs, keeps to the guard WithGuard gives it, so that a
 // workflow cannot get round its guard by embedding a job.

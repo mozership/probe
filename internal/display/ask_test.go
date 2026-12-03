@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -27,6 +28,8 @@ func (t *fakeTerminal) ReadSecret() (string, error) {
 	t.secret = true
 	return t.ReadLine()
 }
+
+func (t *fakeTerminal) Restore() {}
 
 func TestPrinterAsk(t *testing.T) {
 	tests := []struct {
@@ -63,13 +66,20 @@ func TestPrinterAsk(t *testing.T) {
 }
 
 func TestPrinterAskGivesUpWithCtx(t *testing.T) {
-	p := NewPrinterTo(false, new(bytes.Buffer), new(bytes.Buffer))
+	var errOut bytes.Buffer
+	p := NewPrinterTo(false, new(bytes.Buffer), &errOut)
 	release := make(chan struct{})
 	ctx, cancel := context.WithCancel(context.Background())
+	asked := make(chan error, 1)
+	go func() {
+		_, err := p.Ask(ctx, &fakeTerminal{line: "late", release: release}, "Code: ", true)
+		asked <- err
+	}()
+	for !strings.Contains(syncString(p, &errOut), "Code: ") {
+		time.Sleep(time.Millisecond)
+	}
 	cancel()
-
-	_, err := p.Ask(ctx, &fakeTerminal{line: "late", release: release}, "Code: ", true)
-	if !errors.Is(err, context.Canceled) {
+	if err := <-asked; !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want %v", err, context.Canceled)
 	}
 
@@ -89,6 +99,46 @@ func TestPrinterAskGivesUpWithCtx(t *testing.T) {
 	if answer := <-next; answer != "next" {
 		t.Errorf("answer = %q, want next", answer)
 	}
+}
+
+func TestPrinterAskGivesUpWhileWaiting(t *testing.T) {
+	var errOut bytes.Buffer
+	p := NewPrinterTo(false, new(bytes.Buffer), &errOut)
+	release := make(chan struct{})
+	first := make(chan string, 1)
+	go func() {
+		answer, _ := p.Ask(context.Background(), &fakeTerminal{line: "first", release: release}, "First: ", true)
+		first <- answer
+	}()
+	for !strings.Contains(syncString(p, &errOut), "First: ") {
+		time.Sleep(time.Millisecond)
+	}
+
+	// A question given up while another is read is neither asked nor read.
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	late := &fakeTerminal{line: "late"}
+	if _, err := p.Ask(ctx, late, "Late: ", false); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v, want %v", err, context.DeadlineExceeded)
+	}
+	close(release)
+	if answer := <-first; answer != "first" {
+		t.Errorf("answer = %q, want first", answer)
+	}
+	if late.secret {
+		t.Error("the question given up was read")
+	}
+	if out := syncString(p, &errOut); strings.Contains(out, "Late: ") {
+		t.Errorf("the question given up was asked: %q", out)
+	}
+}
+
+// syncString returns what was written to b, read under the lock p writes
+// it under.
+func syncString(p *Printer, b *bytes.Buffer) string {
+	p.writeMu.Lock()
+	defer p.writeMu.Unlock()
+	return b.String()
 }
 
 func TestFileTerminalReadLine(t *testing.T) {

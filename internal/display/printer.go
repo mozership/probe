@@ -25,8 +25,9 @@ type Printer struct {
 	// concurrently and report errors as they happen, so without it two
 	// messages could interleave, and a buffer writer would race.
 	writeMu sync.Mutex
-	// askMu keeps the questions of actions to one at a time.
-	askMu sync.Mutex
+	// asking keeps the questions of actions to one at a time: it holds a
+	// token while one is asked.
+	asking chan struct{}
 	// masker hides the workflow's secrets in everything written through the
 	// printer. Nil hides nothing.
 	masker *mask.Masker
@@ -62,6 +63,7 @@ func NewPrinter(verbose bool) *Printer {
 		spinner:   s,
 		outWriter: os.Stdout,
 		errWriter: os.Stderr,
+		asking:    make(chan struct{}, 1),
 	}
 }
 

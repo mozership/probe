@@ -17,15 +17,20 @@ type Terminal interface {
 	ReadLine() (string, error)
 	// ReadSecret reads a line, not shown as it is typed.
 	ReadSecret() (string, error)
+	// Restore sets the terminal back as it was before the run, for when it
+	// ends while a secret is still read with echo off.
+	Restore()
 }
 
-// NewTerminal returns the Terminal of f, which is a terminal.
+// NewTerminal returns the Terminal of f, which is a terminal, as it is now.
 func NewTerminal(f *os.File) Terminal {
-	return fileTerminal{f: f}
+	state, _ := term.GetState(int(f.Fd()))
+	return fileTerminal{f: f, state: state}
 }
 
 type fileTerminal struct {
-	f *os.File
+	f     *os.File
+	state *term.State
 }
 
 // ReadLine reads a byte at a time, so that nothing after the line is taken
@@ -55,12 +60,27 @@ func (t fileTerminal) ReadSecret() (string, error) {
 	return string(b), err
 }
 
+func (t fileTerminal) Restore() {
+	if t.state != nil {
+		_ = term.Restore(int(t.f.Fd()), t.state)
+	}
+}
+
 // Ask asks question at t, with the spinner stopped while it waits for the
 // answer, and one question at a time however many jobs ask. It gives up
-// once ctx is done; the read goes on until a line is typed, and the next
-// question waits for it.
+// once ctx is done, also while it waits for another question; the read goes
+// on until a line is typed, and the next question waits for it.
 func (p *Printer) Ask(ctx context.Context, t Terminal, question string, echo bool) (string, error) {
-	p.askMu.Lock()
+	select {
+	case p.asking <- struct{}{}:
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+	// Both are ready when ctx was done while another question was read.
+	if err := ctx.Err(); err != nil {
+		<-p.asking
+		return "", err
+	}
 	resume := p.pauseSpinner()
 	_ = p.write(p.errWriter, question)
 
@@ -79,7 +99,7 @@ func (p *Printer) Ask(ctx context.Context, t Terminal, question string, echo boo
 			_ = p.write(p.errWriter, "\n")
 		}
 		resume()
-		p.askMu.Unlock()
+		<-p.asking
 		ch <- a
 	}()
 

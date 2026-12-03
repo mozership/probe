@@ -126,6 +126,22 @@ type runEnv struct {
 	// The notes the steps of the run left for people, which the steps
 	// after them read
 	notes *noteBook
+	// What the steps ask the person running the run with, when the run was
+	// given one, as an embedded job is by the step that embeds it
+	prompter sdk.Prompter
+}
+
+// stepPrompter returns what the steps of the run ask the person running it
+// with: the one the run was given, one at Config.Terminal, or nil when no
+// one is there to answer.
+func (e *runEnv) stepPrompter() sdk.Prompter {
+	if e.prompter != nil {
+		return e.prompter
+	}
+	if e.Terminal != nil {
+		return &terminalPrompter{printer: e.Printer, terminal: e.Terminal}
+	}
+	return nil
 }
 
 // runner returns the ActionRunner the steps of the run run their actions

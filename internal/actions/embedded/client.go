@@ -54,6 +54,9 @@ type Callback struct {
 	// cleanups are those of the run the job is part of, or nil for a job
 	// that cleans up after itself.
 	cleanups *sdk.Cleanups
+	// prompter is what the steps of the job ask the person running the run
+	// with, or nil when no one is there to answer.
+	prompter sdk.Prompter
 }
 
 func NewReq() *Req {
@@ -98,7 +101,7 @@ func (r *Req) Do() (*Result, error) {
 		opts = append(opts, engine.WithRunID(r.cb.runID))
 	}
 	if r.cb != nil {
-		opts = append(opts, engine.WithGuard(r.cb.guard), engine.WithActions(names), engine.WithBuiltinActions(r.cb.builtin), engine.WithNeedsNoCheck(r.cb.needsNoCheck), engine.WithCleanups(r.cb.cleanups))
+		opts = append(opts, engine.WithGuard(r.cb.guard), engine.WithActions(names), engine.WithBuiltinActions(r.cb.builtin), engine.WithNeedsNoCheck(r.cb.needsNoCheck), engine.WithCleanups(r.cb.cleanups), engine.WithPrompter(r.cb.prompter))
 	}
 	run := job.RunStandalone(r.Vars, printer, jobID, filepath.Dir(absPath), opts...)
 
@@ -246,6 +249,14 @@ func WithNeedsNoCheck(names []string) Option {
 func WithCleanups(c *sdk.Cleanups) Option {
 	return func(cb *Callback) {
 		cb.cleanups = c
+	}
+}
+
+// WithPrompter has the steps of the job ask the person running the run with
+// p, the Prompter of the step that embeds it.
+func WithPrompter(p sdk.Prompter) Option {
+	return func(c *Callback) {
+		c.prompter = p
 	}
 }
 
