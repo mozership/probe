@@ -18,6 +18,7 @@ import (
 	"golang.org/x/crypto/ssh/knownhosts"
 
 	"github.com/mozership/probe/internal/mapping"
+	"github.com/mozership/probe/sdk"
 )
 
 // NOTE: SSH config file support is intentionally not implemented to maintain
@@ -79,6 +80,7 @@ type sshParams struct {
 	env             map[string]string
 	strictHostCheck bool
 	knownHosts      string
+	prompter        sdk.Prompter
 }
 
 type Option func(*Callback)
@@ -87,6 +89,7 @@ type Callback struct {
 	before     func(host string, port int, user string, cmd string)
 	after      func(result *Result)
 	envRefused func(name string, err error)
+	prompter   sdk.Prompter
 }
 
 func NewReq() *Req {
@@ -111,6 +114,9 @@ func parseParams(req *Req) (*sshParams, error) {
 		env:             req.Env,
 		strictHostCheck: req.StrictHostCheck,
 		knownHosts:      req.KnownHosts,
+	}
+	if req.cb != nil {
+		params.prompter = req.cb.prompter
 	}
 
 	// Validate required parameters
@@ -269,6 +275,10 @@ func createSSHConfig(params *sshParams) (*ssh.ClientConfig, error) {
 		authMethods = append(authMethods, ssh.PublicKeys(signer))
 	}
 
+	// Last, as the server asks for it after the others when it wants a
+	// second factor, such as the one-time code of a PAM module.
+	authMethods = append(authMethods, ssh.KeyboardInteractive(challenge(params.password, params.prompter)))
+
 	config.Auth = authMethods
 
 	// Configure host key verification
@@ -357,6 +367,49 @@ func (r *Req) Do() (re *Result, er error) {
 	}
 
 	return result, nil
+}
+
+// challenge answers the questions of keyboard-interactive authentication: one
+// that asks for a password without echo with password, when there is one,
+// and any other, such as for a one-time code, by asking the person running
+// the workflow through p.
+func challenge(password string, p sdk.Prompter) ssh.KeyboardInteractiveChallenge {
+	return func(name, instruction string, questions []string, echos []bool) ([]string, error) {
+		answers := make([]string, len(questions))
+		preamble := true
+		for i, q := range questions {
+			if password != "" && !echos[i] && strings.Contains(strings.ToLower(q), "password") {
+				answers[i] = password
+				continue
+			}
+			if p == nil {
+				return nil, fmt.Errorf("the server asks %q to log in: %w", strings.TrimSpace(q), sdk.ErrNoPrompter)
+			}
+			text := q
+			if preamble {
+				text = withPreamble(name, instruction, q)
+				preamble = false
+			}
+			a, err := p.Prompt(context.Background(), sdk.Question{Text: text, Echo: echos[i]})
+			if err != nil {
+				return nil, fmt.Errorf("the server asks %q to log in: %w", strings.TrimSpace(q), err)
+			}
+			answers[i] = a
+		}
+		return answers, nil
+	}
+}
+
+// withPreamble returns question with the name and instruction the server
+// sent before it, each on a line of its own, when it sent them.
+func withPreamble(name, instruction, question string) string {
+	var b strings.Builder
+	for _, line := range []string{name, instruction} {
+		if line = strings.TrimRight(line, "\n"); line != "" {
+			b.WriteString(line + "\n")
+		}
+	}
+	return b.String() + question
 }
 
 // dial connects to the server params names.
@@ -540,6 +593,15 @@ func WithBefore(f func(host string, port int, user string, cmd string)) Option {
 func WithAfter(f func(result *Result)) Option {
 	return func(c *Callback) {
 		c.after = f
+	}
+}
+
+// WithPrompter asks the person running the workflow through p what the
+// server asks to log in that the parameters do not answer, such as a
+// one-time code.
+func WithPrompter(p sdk.Prompter) Option {
+	return func(c *Callback) {
+		c.prompter = p
 	}
 }
 

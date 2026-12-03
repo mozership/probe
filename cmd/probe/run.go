@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/mattn/go-isatty"
 	"github.com/mozership/probe"
 	"github.com/mozership/probe/internal/actions"
 	"github.com/mozership/probe/internal/envfile"
@@ -72,7 +73,19 @@ func (c *Cmd) configure(cfg *probe.Config) error {
 		return fmt.Errorf("--vars-file: %w", err)
 	}
 	cfg.Vars = vars
+	cfg.Terminal = c.terminal()
 	return nil
+}
+
+// terminal returns the terminal the standard input is, for the actions of
+// the run to ask the person running it, or nil when it is not one, as in CI
+// and under probe serve.
+func (c *Cmd) terminal() probe.Terminal {
+	f, ok := c.inReader.(*os.File)
+	if !ok || !isatty.IsTerminal(f.Fd()) {
+		return nil
+	}
+	return probe.NewTerminal(f)
 }
 
 // flagOrEnv returns the value of a flag, or the environment variable env

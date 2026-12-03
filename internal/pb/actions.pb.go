@@ -37,7 +37,11 @@ type RunRequest struct {
 	// Whether the runner cleans up once the run is over: it calls Cleanup of
 	// an action whose action.yml asks for it, and of the actions the response
 	// names in cleanups.
-	Cleanup       bool `protobuf:"varint,7,opt,name=cleanup,proto3" json:"cleanup,omitempty"`
+	Cleanup bool `protobuf:"varint,7,opt,name=cleanup,proto3" json:"cleanup,omitempty"`
+	// The broker id of the Prompter the runner serves for the call, through
+	// which the action asks the person running it; 0 when no one is there
+	// to answer.
+	Prompter      uint32 `protobuf:"varint,8,opt,name=prompter,proto3" json:"prompter,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -112,6 +116,13 @@ func (x *RunRequest) GetCleanup() bool {
 		return x.Cleanup
 	}
 	return false
+}
+
+func (x *RunRequest) GetPrompter() uint32 {
+	if x != nil {
+		return x.Prompter
+	}
+	return 0
 }
 
 // Guard is what the run allows actions to do, set by whoever runs probe
@@ -761,11 +772,110 @@ func (*CleanupResponse) Descriptor() ([]byte, []int) {
 	return file_internal_pb_actions_proto_rawDescGZIP(), []int{10}
 }
 
+// Question is what an action asks the person running it, such as the one-time
+// code a server asks for to log in.
+type Question struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Text  string                 `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
+	// Whether the answer is shown as it is typed; false for a secret.
+	Echo          bool `protobuf:"varint,2,opt,name=echo,proto3" json:"echo,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Question) Reset() {
+	*x = Question{}
+	mi := &file_internal_pb_actions_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Question) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Question) ProtoMessage() {}
+
+func (x *Question) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_pb_actions_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Question.ProtoReflect.Descriptor instead.
+func (*Question) Descriptor() ([]byte, []int) {
+	return file_internal_pb_actions_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *Question) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *Question) GetEcho() bool {
+	if x != nil {
+		return x.Echo
+	}
+	return false
+}
+
+type Answer struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Text          string                 `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Answer) Reset() {
+	*x = Answer{}
+	mi := &file_internal_pb_actions_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Answer) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Answer) ProtoMessage() {}
+
+func (x *Answer) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_pb_actions_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Answer.ProtoReflect.Descriptor instead.
+func (*Answer) Descriptor() ([]byte, []int) {
+	return file_internal_pb_actions_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *Answer) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
 var File_internal_pb_actions_proto protoreflect.FileDescriptor
 
 const file_internal_pb_actions_proto_rawDesc = "" +
 	"\n" +
-	"\x19internal/pb/actions.proto\x12\x02pb\x1a\x1cgoogle/protobuf/struct.proto\"\xc0\x02\n" +
+	"\x19internal/pb/actions.proto\x12\x02pb\x1a\x1cgoogle/protobuf/struct.proto\"\xdc\x02\n" +
 	"\n" +
 	"RunRequest\x12+\n" +
 	"\x04with\x18\x02 \x01(\v2\x17.google.protobuf.StructR\x04with\x12-\n" +
@@ -773,7 +883,8 @@ const file_internal_pb_actions_proto_rawDesc = "" +
 	"\x04step\x18\x04 \x01(\v2\b.pb.StepR\x04step\x12\x1f\n" +
 	"\x05guard\x18\x05 \x01(\v2\t.pb.GuardR\x05guard\x125\n" +
 	"\aactions\x18\x06 \x03(\v2\x1b.pb.RunRequest.ActionsEntryR\aactions\x12\x18\n" +
-	"\acleanup\x18\a \x01(\bR\acleanup\x1a:\n" +
+	"\acleanup\x18\a \x01(\bR\acleanup\x12\x1a\n" +
+	"\bprompter\x18\b \x01(\rR\bprompter\x1a:\n" +
 	"\fActionsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01J\x04\b\x01\x10\x02R\x04args\"\xef\x01\n" +
@@ -824,10 +935,18 @@ const file_internal_pb_actions_proto_rawDesc = "" +
 	"\x03log\x18\x02 \x01(\tR\x03log\"'\n" +
 	"\x0eCleanupRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\"\x11\n" +
-	"\x0fCleanupResponse2e\n" +
+	"\x0fCleanupResponse\"2\n" +
+	"\bQuestion\x12\x12\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text\x12\x12\n" +
+	"\x04echo\x18\x02 \x01(\bR\x04echo\"\x1c\n" +
+	"\x06Answer\x12\x12\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text2e\n" +
 	"\aActions\x12&\n" +
 	"\x03Run\x12\x0e.pb.RunRequest\x1a\x0f.pb.RunResponse\x122\n" +
-	"\aCleanup\x12\x12.pb.CleanupRequest\x1a\x13.pb.CleanupResponseB(Z&github.com/mozership/probe/internal/pbb\x06proto3"
+	"\aCleanup\x12\x12.pb.CleanupRequest\x1a\x13.pb.CleanupResponse2+\n" +
+	"\bPrompter\x12\x1f\n" +
+	"\x03Ask\x12\f.pb.Question\x1a\n" +
+	".pb.AnswerB(Z&github.com/mozership/probe/internal/pbb\x06proto3"
 
 var (
 	file_internal_pb_actions_proto_rawDescOnce sync.Once
@@ -841,7 +960,7 @@ func file_internal_pb_actions_proto_rawDescGZIP() []byte {
 	return file_internal_pb_actions_proto_rawDescData
 }
 
-var file_internal_pb_actions_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
+var file_internal_pb_actions_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_internal_pb_actions_proto_goTypes = []any{
 	(*RunRequest)(nil),      // 0: pb.RunRequest
 	(*Guard)(nil),           // 1: pb.Guard
@@ -854,19 +973,21 @@ var file_internal_pb_actions_proto_goTypes = []any{
 	(*Process)(nil),         // 8: pb.Process
 	(*CleanupRequest)(nil),  // 9: pb.CleanupRequest
 	(*CleanupResponse)(nil), // 10: pb.CleanupResponse
-	nil,                     // 11: pb.RunRequest.ActionsEntry
-	nil,                     // 12: pb.Guard.KeepsEntry
-	(*structpb.Struct)(nil), // 13: google.protobuf.Struct
+	(*Question)(nil),        // 11: pb.Question
+	(*Answer)(nil),          // 12: pb.Answer
+	nil,                     // 13: pb.RunRequest.ActionsEntry
+	nil,                     // 14: pb.Guard.KeepsEntry
+	(*structpb.Struct)(nil), // 15: google.protobuf.Struct
 }
 var file_internal_pb_actions_proto_depIdxs = []int32{
-	13, // 0: pb.RunRequest.with:type_name -> google.protobuf.Struct
-	13, // 1: pb.RunRequest.state:type_name -> google.protobuf.Struct
+	15, // 0: pb.RunRequest.with:type_name -> google.protobuf.Struct
+	15, // 1: pb.RunRequest.state:type_name -> google.protobuf.Struct
 	3,  // 2: pb.RunRequest.step:type_name -> pb.Step
 	1,  // 3: pb.RunRequest.guard:type_name -> pb.Guard
-	11, // 4: pb.RunRequest.actions:type_name -> pb.RunRequest.ActionsEntry
-	12, // 5: pb.Guard.keeps:type_name -> pb.Guard.KeepsEntry
-	13, // 6: pb.RunResponse.result:type_name -> google.protobuf.Struct
-	13, // 7: pb.RunResponse.state:type_name -> google.protobuf.Struct
+	13, // 4: pb.RunRequest.actions:type_name -> pb.RunRequest.ActionsEntry
+	14, // 5: pb.Guard.keeps:type_name -> pb.Guard.KeepsEntry
+	15, // 6: pb.RunResponse.result:type_name -> google.protobuf.Struct
+	15, // 7: pb.RunResponse.state:type_name -> google.protobuf.Struct
 	8,  // 8: pb.RunResponse.processes:type_name -> pb.Process
 	5,  // 9: pb.RunResponse.contract:type_name -> pb.Contract
 	6,  // 10: pb.Contract.matched:type_name -> pb.ContractMatch
@@ -874,10 +995,12 @@ var file_internal_pb_actions_proto_depIdxs = []int32{
 	2,  // 12: pb.Guard.KeepsEntry.value:type_name -> pb.GuardKinds
 	0,  // 13: pb.Actions.Run:input_type -> pb.RunRequest
 	9,  // 14: pb.Actions.Cleanup:input_type -> pb.CleanupRequest
-	4,  // 15: pb.Actions.Run:output_type -> pb.RunResponse
-	10, // 16: pb.Actions.Cleanup:output_type -> pb.CleanupResponse
-	15, // [15:17] is the sub-list for method output_type
-	13, // [13:15] is the sub-list for method input_type
+	11, // 15: pb.Prompter.Ask:input_type -> pb.Question
+	4,  // 16: pb.Actions.Run:output_type -> pb.RunResponse
+	10, // 17: pb.Actions.Cleanup:output_type -> pb.CleanupResponse
+	12, // 18: pb.Prompter.Ask:output_type -> pb.Answer
+	16, // [16:19] is the sub-list for method output_type
+	13, // [13:16] is the sub-list for method input_type
 	13, // [13:13] is the sub-list for extension type_name
 	13, // [13:13] is the sub-list for extension extendee
 	0,  // [0:13] is the sub-list for field type_name
@@ -894,9 +1017,9 @@ func file_internal_pb_actions_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_internal_pb_actions_proto_rawDesc), len(file_internal_pb_actions_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   13,
+			NumMessages:   15,
 			NumExtensions: 0,
-			NumServices:   1,
+			NumServices:   2,
 		},
 		GoTypes:           file_internal_pb_actions_proto_goTypes,
 		DependencyIndexes: file_internal_pb_actions_proto_depIdxs,

@@ -72,6 +72,10 @@ type Config struct {
 	// ActionRunner runs the action of each step. When it is nil, each runs
 	// in a process of its own, as PluginActionRunner runs it.
 	ActionRunner ActionRunner
+	// Terminal is where the person running the workflow answers what the
+	// actions ask, such as the one-time code a server asks for to log in;
+	// nil when no one is there, and an action that asks fails.
+	Terminal Terminal
 }
 
 func New(path string, v bool) *Probe {

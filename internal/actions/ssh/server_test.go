@@ -54,6 +54,13 @@ type testServer struct {
 
 func newTestServer(t *testing.T, handle handler) *testServer {
 	t.Helper()
+	return newTestServerWith(t, nil, handle)
+}
+
+// newTestServerWith returns a test server whose config configure changes,
+// as to have it ask more to log in.
+func newTestServerWith(t *testing.T, configure func(cfg *ssh.ServerConfig, s *testServer), handle handler) *testServer {
+	t.Helper()
 
 	_, hostPriv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -95,6 +102,9 @@ func newTestServer(t *testing.T, handle handler) *testServer {
 	t.Cleanup(func() { _ = ln.Close() })
 
 	s := &testServer{addr: ln.Addr().String(), hostKey: hostSigner.PublicKey(), clientKey: clientPriv}
+	if configure != nil {
+		configure(cfg, s)
+	}
 	go func() {
 		for {
 			nc, err := ln.Accept()

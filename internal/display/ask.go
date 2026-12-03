@@ -1,0 +1,102 @@
+package display
+
+import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"strings"
+
+	"golang.org/x/term"
+)
+
+// Terminal is where the person running a workflow answers what its actions
+// ask.
+type Terminal interface {
+	// ReadLine reads a line, shown as it is typed.
+	ReadLine() (string, error)
+	// ReadSecret reads a line, not shown as it is typed.
+	ReadSecret() (string, error)
+}
+
+// NewTerminal returns the Terminal of f, which is a terminal.
+func NewTerminal(f *os.File) Terminal {
+	return fileTerminal{f: f}
+}
+
+type fileTerminal struct {
+	f *os.File
+}
+
+// ReadLine reads a byte at a time, so that nothing after the line is taken
+// from the terminal before the next question.
+func (t fileTerminal) ReadLine() (string, error) {
+	var line []byte
+	b := make([]byte, 1)
+	for {
+		n, err := t.f.Read(b)
+		if n == 1 {
+			if b[0] == '\n' {
+				return strings.TrimSuffix(string(line), "\r"), nil
+			}
+			line = append(line, b[0])
+		}
+		if err != nil {
+			if errors.Is(err, io.EOF) && len(line) > 0 {
+				return string(line), nil
+			}
+			return "", err
+		}
+	}
+}
+
+func (t fileTerminal) ReadSecret() (string, error) {
+	b, err := term.ReadPassword(int(t.f.Fd()))
+	return string(b), err
+}
+
+// Ask asks question at t, with the spinner stopped while it waits for the
+// answer, and one question at a time however many jobs ask. It gives up
+// once ctx is done; the read goes on until a line is typed, and the next
+// question waits for it.
+func (p *Printer) Ask(ctx context.Context, t Terminal, question string, echo bool) (string, error) {
+	p.askMu.Lock()
+	resume := p.pauseSpinner()
+	_ = p.write(p.errWriter, question)
+
+	type answer struct {
+		text string
+		err  error
+	}
+	ch := make(chan answer, 1)
+	go func() {
+		var a answer
+		if echo {
+			a.text, a.err = t.ReadLine()
+		} else {
+			a.text, a.err = t.ReadSecret()
+			// The newline typed is not echoed either.
+			_ = p.write(p.errWriter, "\n")
+		}
+		resume()
+		p.askMu.Unlock()
+		ch <- a
+	}()
+
+	select {
+	case a := <-ch:
+		return a.text, a.err
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+}
+
+// pauseSpinner stops the spinner when it is spinning, and returns what
+// starts it again.
+func (p *Printer) pauseSpinner() (resume func()) {
+	if p.spinner == nil || !p.spinner.Active() {
+		return func() {}
+	}
+	p.spinner.Stop()
+	return p.spinner.Start
+}

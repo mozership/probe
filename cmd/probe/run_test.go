@@ -235,6 +235,24 @@ func TestCmd_varsFromVarsFile(t *testing.T) {
 	}
 }
 
+func TestCmd_terminal(t *testing.T) {
+	c := newBufferCmd()
+	c.inReader = strings.NewReader("123456\n")
+	if term := c.terminal(); term != nil {
+		t.Errorf("terminal() of input that is not a file = %v, want nil", term)
+	}
+
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Close(); _ = w.Close() })
+	c.inReader = r
+	if term := c.terminal(); term != nil {
+		t.Errorf("terminal() of a pipe = %v, want nil", term)
+	}
+}
+
 func TestLoadEnvFiles(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name, content string) string {

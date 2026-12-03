@@ -937,6 +937,7 @@ type Call struct {
     Cleanups *Cleanups        // 実行の終わりにProbeが後始末をする場合はnilでない
     Processes *Processes      // アクションがバックグラウンドで動かし続けるプロセス
     Contract *Contract        // OpenAPIドキュメントなどの契約に対するステップの検証
+    Prompter Prompter         // ワークフローを実行している人に尋ねる。答える人がいなければnil
 }
 
 type Step struct {
@@ -990,6 +991,8 @@ embeddedアクションで実行するジョブのステップが残したもの
 shellアクションの`background: true`のように、バックグラウンドでプロセスを動かし続けるアクションは、アクションより長く残るように、そのプロセスを独立したセッションで起動します。そして、`Call.Processes.Add(sdk.Process{PID: pid, Log: logFile})`でProbeに伝えます。その後でステップが失敗する場合も伝えます。Probeは、ワークフローが終わったとき、またはCtrl+C、`SIGTERM`、`SIGHUP`で終わったときに、そのプロセスをリーダーとするプロセスグループを止め、ログファイルがあれば削除します。この仕組みができる前のProbeには伝わらないので、プロセスは動いたまま残ります。
 
 httpアクションの`openapi`のように、ステップを契約に照らして検証するアクションは、`Call.Contract.Report(sdk.ContractCheck{Matched: matched, Violations: violations})`でその結果をProbeに伝えます。契約がリクエストとレスポンスをすべて許可していれば、`Violations`は空です。Probeはこの結果をステップのテストとして扱います。違反があれば、`test`が成り立っていても、ステップは`contract_request`または`contract_response`として失敗します。`test`のないステップは、契約だけで検証されます。`Matched`は契約がステップに対応づけたもので、`probe coverage`が数えます。対応するものがなければnilです。この仕組みができる前のProbeには伝わらないので、ステップは検証されていないものとして扱われます。`probe check`では外部アクションのどのキーが契約による検証を行うのかを判別できないので、そのようなステップに`test`がなければ、何も検証していないと警告します。
+
+sshアクションがログイン時にサーバーから求められるワンタイムコードのように、ワークフローを実行している人にしか答えられないものが必要なアクションは、`Call.Prompter.Prompt(ctx, sdk.Question{Text: "Verification code: ", Echo: false})`で尋ねます。Probeはスピナーを止めて端末で尋ね、入力されたものを返します。複数のジョブが同時に尋ねても、質問は一つずつ表示されます。`Echo`をfalseにすると、入力した内容は表示されません。標準入力が端末でない場合（CIや`probe serve`など）と、この仕組みができる前のProbeでは、`Call.Prompter`はnilです。そのときアクションは`sdk.ErrNoPrompter`か、それをラップしたエラーを返します。`Caller`で別のアクションを呼ぶアクションは、自分のPrompterをそのアクションに引き継ぎます。
 
 `SIGKILL`のように即座に終了させられたProbeは、何も呼びません。アクションは、後の実行のステップが始まるときに以前の実行が残したものを消すことで、これを補えます。
 

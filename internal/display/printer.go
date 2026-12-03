@@ -25,6 +25,8 @@ type Printer struct {
 	// concurrently and report errors as they happen, so without it two
 	// messages could interleave, and a buffer writer would race.
 	writeMu sync.Mutex
+	// askMu keeps the questions of actions to one at a time.
+	askMu sync.Mutex
 	// masker hides the workflow's secrets in everything written through the
 	// printer. Nil hides nothing.
 	masker *mask.Masker

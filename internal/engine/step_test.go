@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -1140,5 +1141,55 @@ func TestStep_updateCounter(t *testing.T) {
 	}
 	if got.SuccessCount != 10 {
 		t.Errorf("SuccessCount = %d, want 10", got.SuccessCount)
+	}
+}
+
+// lineTerminal answers every question with line.
+type lineTerminal struct{ line string }
+
+func (t lineTerminal) ReadLine() (string, error)   { return t.line, nil }
+func (t lineTerminal) ReadSecret() (string, error) { return t.line, nil }
+
+func TestStep_executeAction_Prompter(t *testing.T) {
+	tests := []struct {
+		name     string
+		terminal Terminal
+	}{
+		{name: "a run at a terminal", terminal: lineTerminal{line: "123456"}},
+		{name: "a run with no one at a terminal"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mock := newMockRunner()
+			st := &stepRun{Step: &Step{Uses: "ssh", With: map[string]any{}}, expr: &expr.Expr{}}
+			jCtx := &JobContext{
+				runEnv: &runEnv{
+					Config:  Config{ActionRunner: mock, Terminal: tt.terminal},
+					Printer: newBufferPrinter(),
+				},
+			}
+
+			if _, err := st.executeAction("Step", jCtx); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			calls := mock.Calls["ssh"]
+			if len(calls) != 1 {
+				t.Fatalf("the action was run %d times, want once", len(calls))
+			}
+			p := calls[0].Prompter
+			if tt.terminal == nil {
+				if p != nil {
+					t.Errorf("the action was given a Prompter with no one to answer it")
+				}
+				return
+			}
+			if p == nil {
+				t.Fatal("the action was given no Prompter")
+			}
+			answer, err := p.Prompt(context.Background(), sdk.Question{Text: "Verification code: "})
+			if err != nil || answer != "123456" {
+				t.Errorf("Prompt() = %q, %v, want 123456", answer, err)
+			}
+		})
 	}
 }
