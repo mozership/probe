@@ -182,3 +182,25 @@ func TestFileTerminalReadLine(t *testing.T) {
 		}
 	}
 }
+
+// A secret asked for once the terminal is restored, as when the run is over,
+// is not read, for echo not to be turned off again.
+func TestFileTerminalReadSecretAfterRestore(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Close(); _ = w.Close() })
+	if _, err := w.WriteString("123456\n"); err != nil {
+		t.Fatal(err)
+	}
+
+	term := NewTerminal(r)
+	term.Restore()
+	if _, err := term.ReadSecret(); !errors.Is(err, errRestored) {
+		t.Fatalf("ReadSecret() error = %v, want %v", err, errRestored)
+	}
+	if got, err := term.ReadLine(); err != nil || got != "123456" {
+		t.Errorf("ReadLine() = %q, %v: the secret refused was read", got, err)
+	}
+}

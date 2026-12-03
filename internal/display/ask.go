@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 
 	"golang.org/x/term"
 )
@@ -22,20 +23,27 @@ type Terminal interface {
 	Restore()
 }
 
+// errRestored is what a secret asked for once the run is over is read as.
+var errRestored = errors.New("the terminal was set back as the run is over")
+
 // NewTerminal returns the Terminal of f, which is a terminal, as it is now.
 func NewTerminal(f *os.File) Terminal {
 	state, _ := term.GetState(int(f.Fd()))
-	return fileTerminal{f: f, state: state}
+	return &fileTerminal{f: f, state: state}
 }
 
 type fileTerminal struct {
 	f     *os.File
 	state *term.State
+
+	// mu keeps echo from being turned off once the terminal is restored.
+	mu       sync.Mutex
+	restored bool
 }
 
 // ReadLine reads a byte at a time, so that nothing after the line is taken
 // from the terminal before the next question.
-func (t fileTerminal) ReadLine() (string, error) {
+func (t *fileTerminal) ReadLine() (string, error) {
 	var line []byte
 	b := make([]byte, 1)
 	for {
@@ -55,12 +63,30 @@ func (t fileTerminal) ReadLine() (string, error) {
 	}
 }
 
-func (t fileTerminal) ReadSecret() (string, error) {
-	b, err := term.ReadPassword(int(t.f.Fd()))
-	return string(b), err
+func (t *fileTerminal) ReadSecret() (string, error) {
+	t.mu.Lock()
+	if t.restored {
+		t.mu.Unlock()
+		return "", errRestored
+	}
+	echoOn, err := echoOff(int(t.f.Fd()))
+	t.mu.Unlock()
+	if err != nil {
+		return "", err
+	}
+	line, err := t.ReadLine()
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.restored {
+		_ = echoOn()
+	}
+	return line, err
 }
 
-func (t fileTerminal) Restore() {
+func (t *fileTerminal) Restore() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.restored = true
 	if t.state != nil {
 		_ = term.Restore(int(t.f.Fd()), t.state)
 	}
@@ -115,12 +141,12 @@ func (p *Printer) Ask(ctx context.Context, t Terminal, question string, echo boo
 // starts it again, unless the run stopped it meanwhile, as when it is over
 // before an answer to a question given up is typed.
 func (p *Printer) pauseSpinner() (resume func()) {
+	p.spinMu.Lock()
+	defer p.spinMu.Unlock()
 	if p.spinner == nil || !p.spinner.Active() {
 		return func() {}
 	}
-	p.spinMu.Lock()
 	stops := p.stops
-	p.spinMu.Unlock()
 	p.spinner.Stop()
 	return func() { p.startUnlessStopped(stops, p.spinner.Start) }
 }

@@ -120,8 +120,8 @@ func (p *Printer) StartSpinner() {
 func (p *Printer) StopSpinner() {
 	if !p.verbose && p.spinner != nil {
 		p.spinMu.Lock()
+		defer p.spinMu.Unlock()
 		p.stops++
-		p.spinMu.Unlock()
 		p.spinner.Stop()
 	}
 }
