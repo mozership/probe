@@ -46,6 +46,9 @@ type tty struct {
 	// mu keeps echo from being turned off once a run restored the terminal.
 	mu     sync.Mutex
 	asking chan struct{}
+	// reader is the run reading a secret with echo off, or nil; guarded by
+	// mu. Another run is not to turn echo on under it.
+	reader *fileTerminal
 }
 
 type fileTerminal struct {
@@ -91,6 +94,9 @@ func (t *fileTerminal) ReadSecret() (string, error) {
 		return "", errRestored
 	}
 	echoOn, err := echoOff(int(t.tty.f.Fd()))
+	if err == nil {
+		t.tty.reader = t
+	}
 	t.tty.mu.Unlock()
 	if err != nil {
 		return "", err
@@ -98,6 +104,7 @@ func (t *fileTerminal) ReadSecret() (string, error) {
 	line, err := t.ReadLine()
 	t.tty.mu.Lock()
 	defer t.tty.mu.Unlock()
+	t.tty.reader = nil
 	if !t.restored {
 		_ = echoOn()
 	}
@@ -108,6 +115,9 @@ func (t *fileTerminal) Restore() {
 	t.tty.mu.Lock()
 	defer t.tty.mu.Unlock()
 	t.restored = true
+	if r := t.tty.reader; r != nil && r != t {
+		return
+	}
 	if t.tty.state != nil {
 		_ = term.Restore(int(t.tty.f.Fd()), t.tty.state)
 	}
