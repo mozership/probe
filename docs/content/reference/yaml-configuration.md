@@ -639,7 +639,7 @@ An entry of `steps` can also stand for the steps of another file, with [`include
 
 #### `outputs`
 
-Values published for use by later steps and jobs. Each is read by its name, as `outputs.token`, and, when the step has an `id`, through it as well, as `outputs.auth.token`. Give the step an `id` when another step publishes the same name, so that each value can be read.
+Values published for use by later steps and jobs. Each is read by its name, as `outputs.token`, and, when the step has an `id`, through it as well, as `outputs.auth.token`. Give the step an `id` when another step publishes the same name, so that each value can be read. The step's own `test` and `echo` read them too; with [`retry`](#retry), the `test` of each attempt reads the outputs of that attempt.
 
 Each value is an expression, not a template, so it is written without <span v-pre>`{{ }}`</span>.
 

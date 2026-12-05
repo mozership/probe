@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mozership/probe/internal/expr"
 )
@@ -63,5 +64,68 @@ func TestSaveOutputs_SkipsOneThatCannotBeEvaluated(t *testing.T) {
 	}
 	if _, ok := got["bad"]; ok {
 		t.Errorf("outputs = %v, want bad left out", got)
+	}
+}
+
+// The test and echo of a step read its outputs as the steps after it do,
+// through its id or, for a step without one, by their names.
+func TestWorkflow_TestAndEchoReadOutputsOfTheirStep(t *testing.T) {
+	runner := newMockRunner()
+	runner.SetResult("login", map[string]any{"res": map[string]any{"token": "abc"}, "status": 0})
+	runner.SetResult("start", map[string]any{"res": map[string]any{"pid": 42}, "status": 0})
+	printer := newBufferPrinter()
+	w := &Workflow{
+		Name: "outputs",
+		Jobs: []Job{
+			{ID: "j", Name: "J", Steps: []*Step{
+				{ID: "login", Name: "Login", Uses: "login", Outputs: map[string]string{"token": "res.token"},
+					Test: "outputs.login.token == 'abc'", Echo: "token={{outputs.login.token}}"},
+				{Name: "Start", Uses: "start", Outputs: map[string]string{"pid": "res.pid"},
+					Test: "outputs.pid == 42"},
+			}},
+		},
+		printer: printer,
+	}
+	if err := w.Start(Config{ActionRunner: runner}); err != nil {
+		t.Fatalf("Start() error = %v", err)
+	}
+	if w.exitStatus != ExitOK {
+		t.Errorf("exit status = %d, want %d: the test did not read the step's outputs", w.exitStatus, ExitOK)
+	}
+	if out := printer.Out().(*bytes.Buffer).String(); !strings.Contains(out, "token=abc") {
+		t.Errorf("output = %q, want the echo of the step's output", out)
+	}
+}
+
+// The test of each attempt of a retried step reads the outputs of that
+// attempt, and the step goes on to the next attempt only when it fails.
+func TestWorkflow_RetriedTestReadsOutputsOfItsAttempt(t *testing.T) {
+	calls := 0
+	runner := &callCountingRunner{
+		callCount: &calls,
+		resultFunc: func(count int) map[string]any {
+			return map[string]any{"res": map[string]any{"n": count}, "status": 0}
+		},
+	}
+	w := &Workflow{
+		Name: "outputs",
+		Jobs: []Job{
+			{ID: "j", Name: "J", Steps: []*Step{
+				{ID: "poll", Name: "Poll", Uses: "poll", Outputs: map[string]string{"n": "res.n"},
+					Test:  "outputs.poll.n == 2",
+					Retry: &StepRetry{MaxAttempts: 3, Interval: Interval{Duration: time.Millisecond}}},
+				{Name: "Read", Uses: "poll", Test: "outputs.poll.n == 2"},
+			}},
+		},
+		printer: newBufferPrinter(),
+	}
+	if err := w.Start(Config{ActionRunner: runner}); err != nil {
+		t.Fatalf("Start() error = %v", err)
+	}
+	if w.exitStatus != ExitOK {
+		t.Errorf("exit status = %d, want %d", w.exitStatus, ExitOK)
+	}
+	if calls != 3 {
+		t.Errorf("calls = %d, want 2 attempts of Poll and 1 of Read", calls)
 	}
 }
