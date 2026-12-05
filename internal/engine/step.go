@@ -75,8 +75,8 @@ type stepRun struct {
 	// given is the step's with, its templates evaluated, as the action was
 	// given it; nil until they are.
 	given map[string]any
-	// evaluated is the outputs of the last result, as its test read them,
-	// or nil when no test has read them.
+	// evaluated is the outputs of the last attempt, as its test read them,
+	// or nil when no test of an attempt has read them.
 	evaluated *evaluatedOutputs
 }
 
@@ -309,6 +309,7 @@ func (st *stepRun) executeActionWithRetry(runner ActionRunner, expW map[string]a
 		// is checked at all, by a contract, is known only from its first
 		// result, so its first attempt reports a failure as a final one.
 		st.attempt = attempt
+		st.evaluated = nil
 		quiet := attempt < retry.MaxAttempts && (st.Test != "" || attempt > 1)
 		result, err := st.executeSingleAction(runner, expW, jCtx, quiet)
 		lastResult = result
@@ -437,7 +438,6 @@ func (st *stepRun) processActionResult(r ActionResult, jCtx *JobContext) {
 	st.ctx.Res = r.Res
 	st.ctx.Status = r.Status
 	st.ctx.RT = r.RT
-	st.evaluated = nil
 }
 
 // finalize handles the final phase: test, echo, output save, and result creation

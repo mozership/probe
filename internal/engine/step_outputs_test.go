@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/mozership/probe/internal/expr"
+	"github.com/mozership/probe/internal/outcome"
 )
 
 func TestSaveOutputsWarnsAboutTakenName(t *testing.T) {
@@ -177,5 +178,33 @@ func TestSaveOutputs_PublishesTheOutputsTheTestRead(t *testing.T) {
 	errs := jCtx.Printer.Err().(*bytes.Buffer).String()
 	if n := strings.Count(errs, "output 'bad' evaluation error"); n != 1 {
 		t.Errorf("errors = %q, want the error of bad told once", errs)
+	}
+}
+
+// A retried step that runs to its end publishes the outputs its last
+// attempt's test read, though the step takes in that attempt's result
+// again once the retries are over.
+func TestStepRun_PublishesTheOutputsItsLastAttemptRead(t *testing.T) {
+	calls := 0
+	runner := &callCountingRunner{result: map[string]any{"res": map[string]any{"code": 200}}, callCount: &calls}
+	rs := outcome.New()
+	rs.Jobs["j"] = &outcome.Job{JobName: "j", JobID: "j"}
+	jCtx := &JobContext{
+		runEnv:       &runEnv{Config: Config{ActionRunner: runner}, Printer: newBufferPrinter(), Outcome: rs},
+		CurrentJobID: "j",
+		Outputs:      NewOutputs(),
+	}
+	st := newStepRun(&Step{ID: "s", Name: "S", Uses: "a", Outputs: map[string]string{"r": "random_str(32)"},
+		Test: "res.code == 200", Retry: &StepRetry{MaxAttempts: 2, Interval: Interval{Duration: time.Millisecond}}}, nil)
+
+	st.bindContext(*jCtx, nil)
+	st.run(jCtx)
+
+	if st.evaluated == nil {
+		t.Fatal("the outputs the last attempt's test read were dropped")
+	}
+	got, _ := stepOutputs(jCtx.Outputs, "s")
+	if got["r"] != st.evaluated.values["r"] {
+		t.Errorf("published r = %v, want %v, the value the test read", got["r"], st.evaluated.values["r"])
 	}
 }
