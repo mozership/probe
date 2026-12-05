@@ -75,6 +75,9 @@ type stepRun struct {
 	// given is the step's with, its templates evaluated, as the action was
 	// given it; nil until they are.
 	given map[string]any
+	// evaluated is the outputs of the last result, as its test read them,
+	// or nil when no test has read them.
+	evaluated *evaluatedOutputs
 }
 
 // newStepRun begins a run of st whose templates ev evaluates, or a new
@@ -341,8 +344,9 @@ func (st *stepRun) executeActionWithRetry(runner ActionRunner, expW map[string]a
 		// test is not evaluated, as check does not evaluate it.
 		testOk := st.contractFailure() == nil
 		if testOk && st.Test != "" {
-			st.previewOutputs(jCtx)
+			restore := st.previewOutputs(jCtx)
 			exprOut, err := st.evalTest()
+			restore()
 			testOk = err == nil && exprOut == true
 		}
 		if testOk {
@@ -433,6 +437,7 @@ func (st *stepRun) processActionResult(r ActionResult, jCtx *JobContext) {
 	st.ctx.Res = r.Res
 	st.ctx.Status = r.Status
 	st.ctx.RT = r.RT
+	st.evaluated = nil
 }
 
 // finalize handles the final phase: test, echo, output save, and result creation
@@ -1042,15 +1047,21 @@ func unwrapJoined(err error) []error {
 }
 
 // saveOutputs evaluates and saves step outputs to JobContext, and lets the
-// test and echo of the step read them as later steps will.
+// test and echo of the step read them as later steps will. The outputs an
+// attempt's test read are saved as they were, not evaluated again.
 func (st *stepRun) saveOutputs(jCtx *JobContext) {
 	if len(st.Outputs) == 0 {
 		return
 	}
 
-	outputs := st.evalOutputs(func(name string, err error) {
-		jCtx.Printer.PrintError("output '%s' evaluation error: %v", name, err)
-	})
+	evaluated := st.evaluated
+	if evaluated == nil {
+		evaluated = st.evalOutputs()
+	}
+	for _, name := range slices.Sorted(maps.Keys(evaluated.errs)) {
+		jCtx.Printer.PrintError("output '%s' evaluation error: %v", name, evaluated.errs[name])
+	}
+	outputs := evaluated.values
 
 	// Save outputs to the unified Outputs structure
 	if jCtx.Outputs != nil {
@@ -1078,28 +1089,38 @@ func (st *stepRun) saveOutputs(jCtx *JobContext) {
 // previewOutputs lets the test of an attempt read the step's outputs as
 // they would be published, without publishing them: only the attempt that
 // ends the step publishes, and saveOutputs tells of what is wrong with them.
-func (st *stepRun) previewOutputs(jCtx *JobContext) {
+// The returned func sets back the outputs the step read before, which its
+// outputs are evaluated against.
+func (st *stepRun) previewOutputs(jCtx *JobContext) func() {
 	if len(st.Outputs) == 0 || jCtx.Outputs == nil {
-		return
+		return func() {}
 	}
+	before := st.ctx.Outputs
+	st.evaluated = st.evalOutputs()
 	preview := newRunOutputs(jCtx.Outputs)
-	_ = st.publishOutputs(preview, jCtx, st.evalOutputs(func(string, error) {}))
+	_ = st.publishOutputs(preview, jCtx, st.evaluated.values)
 	st.ctx.Outputs = preview.GetAll()
+	return func() { st.ctx.Outputs = before }
 }
 
-// evalOutputs evaluates the step's outputs, leaving out each that cannot be
-// evaluated, after telling failed of it.
-func (st *stepRun) evalOutputs(failed func(name string, err error)) map[string]any {
-	outputs := make(map[string]any)
+// evaluatedOutputs holds the step's outputs evaluated once: the values of
+// those that could be, and why each other could not.
+type evaluatedOutputs struct {
+	values map[string]any
+	errs   map[string]error
+}
+
+func (st *stepRun) evalOutputs() *evaluatedOutputs {
+	e := &evaluatedOutputs{values: map[string]any{}, errs: map[string]error{}}
 	for name, outputExpr := range st.Outputs {
 		result, err := st.expr.Eval(outputExpr, st.ctx)
 		if err != nil {
-			failed(name, err)
+			e.errs[name] = err
 			continue
 		}
-		outputs[name] = result
+		e.values[name] = result
 	}
-	return outputs
+	return e
 }
 
 // publishOutputs publishes outputs into store by their names, and under the

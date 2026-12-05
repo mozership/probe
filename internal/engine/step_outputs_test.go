@@ -129,3 +129,53 @@ func TestWorkflow_RetriedTestReadsOutputsOfItsAttempt(t *testing.T) {
 		t.Errorf("calls = %d, want 2 attempts of Poll and 1 of Read", calls)
 	}
 }
+
+// The outputs of each attempt are evaluated against what the step read
+// before it ran, not against the outputs an earlier attempt's test read.
+func TestWorkflow_RetriedOutputsDoNotReadAnEarlierAttempt(t *testing.T) {
+	calls := 0
+	runner := &callCountingRunner{
+		callCount: &calls,
+		resultFunc: func(count int) map[string]any {
+			return map[string]any{"res": map[string]any{"n": count}, "status": 0}
+		},
+	}
+	w := &Workflow{
+		Name: "outputs",
+		Jobs: []Job{
+			{ID: "j", Name: "J", Steps: []*Step{
+				{ID: "poll", Name: "Poll", Uses: "poll", Outputs: map[string]string{"seen": "len(outputs)"},
+					Test:  "res.n == 2 && outputs.poll.seen == 0",
+					Retry: &StepRetry{MaxAttempts: 3, Interval: Interval{Duration: time.Millisecond}}},
+			}},
+		},
+		printer: newBufferPrinter(),
+	}
+	if err := w.Start(Config{ActionRunner: runner}); err != nil {
+		t.Fatalf("Start() error = %v", err)
+	}
+	if w.exitStatus != ExitOK || calls != 2 {
+		t.Errorf("exit status = %d after %d calls, want %d after 2", w.exitStatus, calls, ExitOK)
+	}
+}
+
+// The outputs an attempt's test read are the ones published, not evaluated
+// again, so that a value that changes on each evaluation is the one tested.
+func TestSaveOutputs_PublishesTheOutputsTheTestRead(t *testing.T) {
+	jCtx := &JobContext{runEnv: &runEnv{Printer: newBufferPrinter()}, Outputs: NewOutputs()}
+	st := &stepRun{Step: &Step{ID: "s", Outputs: map[string]string{"r": "random_str(32)", "bad": "nosuch(1)"}}, expr: &expr.Expr{}}
+
+	restore := st.previewOutputs(jCtx)
+	tested := st.ctx.Outputs["s"].(map[string]any)["r"]
+	restore()
+	st.saveOutputs(jCtx)
+
+	got, _ := stepOutputs(jCtx.Outputs, "s")
+	if got["r"] != tested {
+		t.Errorf("published r = %v, want %v, the value the test read", got["r"], tested)
+	}
+	errs := jCtx.Printer.Err().(*bytes.Buffer).String()
+	if n := strings.Count(errs, "output 'bad' evaluation error"); n != 1 {
+		t.Errorf("errors = %q, want the error of bad told once", errs)
+	}
+}
