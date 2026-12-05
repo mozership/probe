@@ -61,7 +61,7 @@ func (o *Outputs) publish(run *Outputs) error {
 }
 
 // lookupLocked returns the entry under name, the run's own before its
-// parent's. o.mu must be held.
+// parent's, and the parent's before those further up. o.mu must be held.
 func (o *Outputs) lookupLocked(name string) (any, bool) {
 	if v, ok := o.data[name]; ok {
 		return v, true
@@ -71,12 +71,11 @@ func (o *Outputs) lookupLocked(name string) (any, bool) {
 	}
 	o.parent.mu.RLock()
 	defer o.parent.mu.RUnlock()
-	v, ok := o.parent.data[name]
-	return v, ok
+	return o.parent.lookupLocked(name)
 }
 
 // ownerLocked returns the step that published the flat name, looking in
-// the parent too. o.mu must be held.
+// the parents too. o.mu must be held.
 func (o *Outputs) ownerLocked(name string) (string, bool) {
 	if owner, ok := o.owners[name]; ok {
 		return owner, true
@@ -86,8 +85,7 @@ func (o *Outputs) ownerLocked(name string) (string, bool) {
 	}
 	o.parent.mu.RLock()
 	defer o.parent.mu.RUnlock()
-	owner, ok := o.parent.owners[name]
-	return owner, ok
+	return o.parent.ownerLocked(name)
 }
 
 // Set stores outputs for a step with flat access support
