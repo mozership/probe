@@ -382,6 +382,23 @@ func TestRunOutputs(t *testing.T) {
 	}
 }
 
+// A store in front of a run's sees what the workflow's store holds, and
+// keeps a name a step published there before the run.
+func TestRunOutputs_LookThroughEveryParent(t *testing.T) {
+	workflow := NewOutputs()
+	_ = workflow.SetFlat("a.step_0", map[string]any{"token": "first"})
+	preview := newRunOutputs(newRunOutputs(workflow))
+
+	err := preview.SetFlat("b.step_0", map[string]any{"token": "second"})
+	var taken *NameTakenError
+	if !errors.As(err, &taken) {
+		t.Errorf("SetFlat() = %v, want a name-taken warning", err)
+	}
+	if v, _ := flatOutput(preview, "token"); v != "first" {
+		t.Errorf("token = %v, want the value the workflow's store keeps", v)
+	}
+}
+
 // A step without an id publishes its outputs by their names alone, and
 // keeps a name it published first as a step with an id does.
 func TestOutputs_SetFlat(t *testing.T) {
