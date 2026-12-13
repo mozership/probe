@@ -10,12 +10,14 @@
 package consistency
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -116,6 +118,7 @@ func Check(entries []history.Entry, opts Options) (Result, error) {
 	// The operations by key, in the order of the keys as they first come.
 	var keys []string
 	byKey := map[string][]porcupine.Operation{}
+	bound := map[string]float64{}
 	var last int64
 	for i, e := range entries {
 		if e.Ended {
@@ -133,10 +136,22 @@ func Check(entries []history.Entry, opts Options) (Result, error) {
 		}
 		key := ""
 		if e.HasKey {
-			key = canonical(e.Key)
+			if key, err = canonical(e.Key); err != nil {
+				return Result{}, fmt.Errorf("operation %d (%s): key: %w", i, where(e), err)
+			}
 		}
 		if _, ok := byKey[key]; !ok {
 			keys = append(keys, key)
+			if n, ok := m.init.(float64); ok {
+				bound[key] = math.Abs(n)
+			}
+		}
+		// The adds of a counter are summed in a float64, which they must
+		// not overflow, or a sum would come to an infinity no read gives.
+		if m.name == Counter && e.Op == history.Add {
+			if bound[key] += math.Abs(in.num); math.IsInf(bound[key], 0) {
+				return Result{}, fmt.Errorf("operation %d (%s): the adds of the counter come to more than a float64 can hold", i, where(e))
+			}
 		}
 		// One that did not end may take effect at any moment after it
 		// started: it is given an end after every other has ended.
@@ -239,8 +254,8 @@ func conflict(entries []history.Entry, key string, partition []porcupine.Operati
 	return c
 }
 
-// input is what an operation gives the model, and the model's own form of
-// the value it gives.
+// input is what an operation gives the model: its op, the canonical form
+// of the value it writes, adds or removes, or the number a counter adds.
 type input struct {
 	op    string
 	value string
@@ -250,184 +265,240 @@ type input struct {
 	unknown bool
 }
 
-// model is one of Models, with its states as strings, so that two can be
-// compared as they are: the JSON of a register's value, a counter's number,
-// and the sorted JSON of a set's values.
+// model is one of Models. Its states compare with ==: the canonical form
+// of a register's value, a counter's number, and the canonical forms of a
+// set's values, sorted and joined by setSep.
 type model struct {
 	name string
-	init string
+	init any
 }
+
+// setSep joins the values of a set in its state. The canonical form of a
+// value is compact JSON, which escapes every control character, so no
+// value holds it.
+const setSep = "\x00"
 
 func newModel(name string, initial any) (*model, error) {
 	m := &model{name: name}
 	switch name {
 	case Register:
-		m.init = canonical(initial)
+		s, err := canonical(initial)
+		if err != nil {
+			return nil, fmt.Errorf("initial: %w", err)
+		}
+		m.init = s
 	case Counter:
 		n := 0.0
 		if initial != nil {
-			var ok bool
-			if n, ok = number(initial); !ok {
-				return nil, fmt.Errorf("initial must be a number for a counter, got %s", canonical(initial))
+			var err error
+			if n, err = number(initial); err != nil {
+				return nil, fmt.Errorf("initial must be a number for a counter, %w", err)
 			}
 		}
-		m.init = formatNumber(n)
+		m.init = n
 	case Set:
 		var values []any
 		if initial != nil {
 			var ok bool
 			if values, ok = initial.([]any); !ok {
-				return nil, fmt.Errorf("initial must be a list for a set, got %s", canonical(initial))
+				return nil, fmt.Errorf("initial must be a list for a set, got %s", describe(initial))
 			}
 		}
-		m.init = setOf(values)
+		s, err := setOf(values)
+		if err != nil {
+			return nil, fmt.Errorf("initial: %w", err)
+		}
+		m.init = s
 	default:
 		return nil, fmt.Errorf("model %q is not one of %s", name, strings.Join(Models, ", "))
 	}
 	return m, nil
 }
 
-// io returns what e gives the model as its input and its output.
-func (m *model) io(e history.Entry) (input, string, error) {
+// io returns what e gives the model as its input, and the state a read
+// gives as its output.
+func (m *model) io(e history.Entry) (input, any, error) {
 	in := input{op: e.Op, unknown: !e.Ended}
 	switch {
-	case e.Op == history.Read:
-		switch m.name {
-		case Counter:
-			n, ok := number(e.Value)
-			if !ok {
-				return input{}, "", fmt.Errorf("a counter reads a number, got %s", canonical(e.Value))
-			}
-			return in, formatNumber(n), nil
-		case Set:
-			values, ok := e.Value.([]any)
-			if !ok {
-				return input{}, "", fmt.Errorf("a set reads a list, got %s", canonical(e.Value))
-			}
-			return in, setOf(values), nil
+	case e.Op == history.Read && m.name == Counter:
+		n, err := number(e.Value)
+		if err != nil {
+			return input{}, nil, fmt.Errorf("a counter reads a number, %w", err)
 		}
-		return in, canonical(e.Value), nil
-	case m.name == Counter:
-		n, ok := number(e.Value)
+		return in, n, nil
+	case e.Op == history.Read && m.name == Set:
+		values, ok := e.Value.([]any)
 		if !ok {
-			return input{}, "", fmt.Errorf("a counter adds a number, got %s", canonical(e.Value))
+			return input{}, nil, fmt.Errorf("a set reads a list, got %s", describe(e.Value))
+		}
+		s, err := setOf(values)
+		if err != nil {
+			return input{}, nil, fmt.Errorf("value: %w", err)
+		}
+		return in, s, nil
+	case e.Op == history.Read:
+		s, err := canonical(e.Value)
+		if err != nil {
+			return input{}, nil, fmt.Errorf("value: %w", err)
+		}
+		return in, s, nil
+	case m.name == Counter:
+		n, err := number(e.Value)
+		if err != nil {
+			return input{}, nil, fmt.Errorf("a counter adds a number, %w", err)
 		}
 		in.num = n
 	default:
-		in.value = canonical(e.Value)
+		s, err := canonical(e.Value)
+		if err != nil {
+			return input{}, nil, fmt.Errorf("value: %w", err)
+		}
+		in.value = s
 	}
-	return in, "", nil
+	return in, nil, nil
 }
 
 // step returns the states the model can be in after in, with the output
 // out, from state; none when it cannot give out.
-func (m *model) step(state string, in any, out any) []string {
+func (m *model) step(state any, in any, out any) []any {
 	i := in.(input)
-	var next string
+	var next any
 	switch i.op {
 	case history.Read:
-		if out.(string) != state {
+		if out != state {
 			return nil
 		}
-		return []string{state}
+		return []any{state}
 	case history.Write:
 		next = i.value
 	case history.Add:
 		if m.name == Counter {
-			n, _ := number(json.RawMessage(state))
-			next = formatNumber(n + i.num)
+			next = state.(float64) + i.num
 		} else {
-			next = setWith(state, i.value, true)
+			next = setWith(state.(string), i.value, true)
 		}
 	case history.Remove:
-		next = setWith(state, i.value, false)
+		next = setWith(state.(string), i.value, false)
 	}
 	if i.unknown && next != state {
-		return []string{state, next}
+		return []any{state, next}
 	}
-	return []string{next}
+	return []any{next}
 }
 
 func (m *model) porcupine() porcupine.Model {
 	nm := porcupine.NondeterministicModel{
-		Init: func() []any { return []any{m.init} },
-		Step: func(state, in, out any) []any {
-			next := m.step(state.(string), in, out)
-			states := make([]any, len(next))
-			for i, s := range next {
-				states[i] = s
-			}
-			return states
-		},
-		Equal: func(a, b any) bool { return a.(string) == b.(string) },
-		DescribeOperation: func(in, out any) string {
-			i := in.(input)
-			if i.op == history.Read {
-				return "read -> " + out.(string)
-			}
-			return i.op + " " + i.value
-		},
-		DescribeState: func(state any) string { return state.(string) },
+		Init:  func() []any { return []any{m.init} },
+		Step:  m.step,
+		Equal: func(a, b any) bool { return a == b },
 	}
 	return nm.ToModel()
 }
 
-// canonical returns v as JSON, with the keys of its objects sorted and its
-// numbers as JSON gives them, so that two values that are the same give the
-// same text however they were decoded.
-func canonical(v any) string {
+// canonical returns v as compact JSON in one form however it was decoded:
+// the keys of its objects sorted, and each number as the float64 it is,
+// with -0 as 0. A value JSON cannot hold, such as NaN, is an error.
+func canonical(v any) (string, error) {
+	n, err := normalize(v)
+	if err != nil {
+		return "", err
+	}
+	b, err := json.Marshal(n)
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
+}
+
+// normalize returns v as JSON decodes it, with each number a float64.
+func normalize(v any) (any, error) {
 	b, err := json.Marshal(v)
 	if err != nil {
-		return fmt.Sprintf("%v", v)
+		return nil, fmt.Errorf("%v cannot be compared as JSON: %w", v, err)
 	}
-	return string(b)
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.UseNumber()
+	var out any
+	if err := dec.Decode(&out); err != nil {
+		return nil, err
+	}
+	return numbersAsFloats(out)
 }
 
-// number returns v as a number, when it is one.
-func number(v any) (float64, bool) {
-	switch n := v.(type) {
-	case float64:
-		return n, true
-	case float32:
-		return float64(n), true
-	case int:
-		return float64(n), true
-	case int64:
-		return float64(n), true
-	case int32:
-		return float64(n), true
-	case uint64:
-		return float64(n), true
+func numbersAsFloats(v any) (any, error) {
+	switch t := v.(type) {
 	case json.Number:
-		f, err := n.Float64()
-		return f, err == nil
-	case json.RawMessage:
-		var f float64
-		err := json.Unmarshal(n, &f)
-		return f, err == nil
+		f, err := strconv.ParseFloat(string(t), 64)
+		if err != nil || math.IsInf(f, 0) {
+			return nil, fmt.Errorf("%s is not a number a float64 can hold", t)
+		}
+		if f == 0 {
+			f = 0 // not -0
+		}
+		return f, nil
+	case []any:
+		for i, e := range t {
+			n, err := numbersAsFloats(e)
+			if err != nil {
+				return nil, err
+			}
+			t[i] = n
+		}
+	case map[string]any:
+		for k, e := range t {
+			n, err := numbersAsFloats(e)
+			if err != nil {
+				return nil, err
+			}
+			t[k] = n
+		}
 	}
-	return 0, false
+	return v, nil
 }
 
-func formatNumber(n float64) string {
-	if n == math.Trunc(n) && math.Abs(n) < 1<<53 {
-		return fmt.Sprintf("%d", int64(n))
+// number returns v as a finite number.
+func number(v any) (float64, error) {
+	n, err := normalize(v)
+	if err != nil {
+		return 0, err
 	}
-	return canonical(n)
+	f, ok := n.(float64)
+	if !ok {
+		return 0, fmt.Errorf("got %s", describe(v))
+	}
+	return f, nil
+}
+
+// describe returns v as an error tells it: its canonical form, or as Go
+// prints it when it has none.
+func describe(v any) string {
+	if s, err := canonical(v); err == nil {
+		return s
+	}
+	return fmt.Sprintf("%v", v)
 }
 
 // setOf returns the state of a set of values.
-func setOf(values []any) string {
+func setOf(values []any) (string, error) {
 	seen := map[string]bool{}
 	for _, v := range values {
-		seen[canonical(v)] = true
+		s, err := canonical(v)
+		if err != nil {
+			return "", err
+		}
+		seen[s] = true
 	}
-	return encodeSet(seen)
+	return encodeSet(seen), nil
 }
 
 // setWith returns state with value added to it, or removed from it.
 func setWith(state, value string, add bool) string {
-	seen := decodeSet(state)
+	seen := map[string]bool{}
+	if state != "" {
+		for v := range strings.SplitSeq(state, setSep) {
+			seen[v] = true
+		}
+	}
 	if add {
 		seen[value] = true
 	} else {
@@ -437,15 +508,5 @@ func setWith(state, value string, add bool) string {
 }
 
 func encodeSet(seen map[string]bool) string {
-	return "[" + strings.Join(slices.Sorted(maps.Keys(seen)), ",") + "]"
-}
-
-func decodeSet(state string) map[string]bool {
-	var raw []json.RawMessage
-	_ = json.Unmarshal([]byte(state), &raw)
-	seen := make(map[string]bool, len(raw))
-	for _, r := range raw {
-		seen[string(r)] = true
-	}
-	return seen
+	return strings.Join(slices.Sorted(maps.Keys(seen)), setSep)
 }

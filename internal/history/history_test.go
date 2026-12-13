@@ -64,6 +64,7 @@ func TestParse_Errors(t *testing.T) {
 		{"no start", []any{map[string]any{"op": "read"}}, "start is missing"},
 		{"ended with no end", []any{map[string]any{"op": "read", "start": 1.0, "ended": true}}, "end is missing"},
 		{"end before start", []any{map[string]any{"op": "read", "start": 5.0, "end": 1.0, "ended": true}}, "end 1 is before start 5"},
+		{"text ended", []any{map[string]any{"op": "read", "start": 1.0, "ended": "true", "end": 2.0}}, "ended must be true or false, got string"},
 		{"fractional start", []any{map[string]any{"op": "read", "start": 1.5}}, "start must be a whole number"},
 		{"text attempt", []any{map[string]any{"op": "read", "start": 1.0, "attempt": "one"}}, "attempt must be a number"},
 		{"number step", []any{map[string]any{"op": "read", "start": 1.0, "step": 1.0}}, "step must be a string"},

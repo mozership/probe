@@ -131,8 +131,13 @@ func parseEntry(v any) (Entry, error) {
 	if e.Start, err = integer(m, "start", true); err != nil {
 		return Entry{}, err
 	}
-	ended, _ := m["ended"].(bool)
-	e.Ended = ended
+	if v, ok := m["ended"]; ok && v != nil {
+		ended, ok := v.(bool)
+		if !ok {
+			return Entry{}, fmt.Errorf("ended must be true or false, got %T", v)
+		}
+		e.Ended = ended
+	}
 	if e.Ended {
 		if e.End, err = integer(m, "end", true); err != nil {
 			return Entry{}, err

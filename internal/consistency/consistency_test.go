@@ -1,6 +1,8 @@
 package consistency
 
 import (
+	"encoding/json"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -123,6 +125,30 @@ func TestCheck_Register(t *testing.T) {
 			entries: []history.Entry{
 				op(history.Write, 1, 0, 10),
 				op(history.Read, 1.0, 20, 30),
+			},
+			want: OK,
+		},
+		{
+			name: "zero is the same as negative zero",
+			entries: []history.Entry{
+				op(history.Write, 0.0, 0, 10),
+				op(history.Read, math.Copysign(0, -1), 20, 30),
+			},
+			want: OK,
+		},
+		{
+			name: "a number is the same however it is written",
+			entries: []history.Entry{
+				op(history.Write, json.Number("1.0"), 0, 10),
+				op(history.Read, 1, 20, 30),
+			},
+			want: OK,
+		},
+		{
+			name: "numbers inside objects and lists are the same however they were decoded",
+			entries: []history.Entry{
+				op(history.Write, map[string]any{"a": []any{int64(1), json.Number("2.0")}}, 0, 10),
+				op(history.Read, map[string]any{"a": []any{1.0, 2}}, 20, 30),
 			},
 			want: OK,
 		},
@@ -333,7 +359,16 @@ func TestCheck_Errors(t *testing.T) {
 		{"counter adds text", Options{Model: Counter}, []history.Entry{op(history.Add, "one", 0, 10)}, `a counter adds a number, got "one"`},
 		{"counter reads text", Options{Model: Counter}, []history.Entry{op(history.Read, "one", 0, 10)}, `a counter reads a number, got "one"`},
 		{"set reads a value", Options{Model: Set}, []history.Entry{op(history.Read, "a", 0, 10)}, `a set reads a list, got "a"`},
+		{"NaN", Options{Model: Register}, []history.Entry{op(history.Write, math.NaN(), 0, 10)}, "cannot be compared as JSON"},
+		{"infinity in a set", Options{Model: Set}, []history.Entry{op(history.Add, math.Inf(1), 0, 10)}, "cannot be compared as JSON"},
+		{"infinity as a key", Options{Model: Register}, []history.Entry{keyed(op(history.Write, "x", 0, 10), math.Inf(-1))}, "key:"},
+		{"a number too large", Options{Model: Register}, []history.Entry{op(history.Write, json.Number("1e400"), 0, 10)}, "not a number a float64 can hold"},
+		{"counter overflow", Options{Model: Counter}, []history.Entry{
+			op(history.Add, 1e308, 0, 10), op(history.Add, 1e308, 20, 30), op(history.Add, 1, 40, 50), op(history.Read, 1, 60, 70),
+		}, "the adds of the counter come to more than a float64 can hold"},
+		{"counter overflow from the initial", Options{Model: Counter, Initial: -1e308}, []history.Entry{op(history.Add, -1e308, 0, 10)}, "more than a float64 can hold"},
 		{"counter initial", Options{Model: Counter, Initial: "zero"}, nil, "initial must be a number"},
+		{"register initial", Options{Model: Register, Initial: math.NaN()}, nil, "initial:"},
 		{"set initial", Options{Model: Set, Initial: "a"}, nil, "initial must be a list"},
 	}
 	for _, tt := range tests {
