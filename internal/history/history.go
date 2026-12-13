@@ -13,6 +13,7 @@ import (
 	"math"
 	"slices"
 	"sync"
+	"time"
 )
 
 // The operations a step can record. A model of the consistency action has
@@ -212,13 +213,28 @@ func integer(m map[string]any, name string, required bool) (int64, error) {
 // Book keeps the histories of a run by their names. A nil Book keeps
 // nothing. Its methods may be called concurrently.
 type Book struct {
+	// started is when the run started, which the times of its entries are
+	// counted from.
+	started time.Time
+
 	mu      sync.Mutex
 	entries map[string][]any
 }
 
-// NewBook returns an empty Book.
+// NewBook returns an empty Book for a run that starts now.
 func NewBook() *Book {
-	return &Book{entries: map[string][]any{}}
+	return &Book{started: time.Now(), entries: map[string][]any{}}
+}
+
+// Since returns t as the time of an entry: the nanoseconds since the run
+// started, by the monotonic clock. They are counted from the run rather
+// than from the epoch, so that they stay whole as protobuf carries them,
+// as a float64, for a run of up to 104 days.
+func (b *Book) Since(t time.Time) int64 {
+	if b == nil {
+		return 0
+	}
+	return int64(t.Sub(b.started))
 }
 
 // Record adds e to the history called name.

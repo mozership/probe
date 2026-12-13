@@ -52,6 +52,14 @@ func ReadJobFile(path string, names map[string]string) (*Job, error) {
 	if len(job.Steps) == 0 {
 		return nil, fmt.Errorf("no steps found in embedded file: %s", path)
 	}
+	// The job runs in the process of the embedded action, apart from the
+	// histories of the run that embeds it, so what it recorded would not
+	// reach them.
+	for i, st := range job.Steps {
+		if st != nil && st.History != nil {
+			return nil, fmt.Errorf("embedded steps file %s, step %d: history is not kept for an embedded job; record it in a step of the workflow", path, i)
+		}
+	}
 
 	// Before the defaults, which are keyed by what a step's uses says.
 	if err := job.UseActions(names); err != nil {

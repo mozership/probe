@@ -318,9 +318,10 @@ func (j *Job) shouldSkip(ev *expr.Expr, ctx JobContext) bool {
 
 	// Create context for job skipif evaluation
 	evalCtx := StepContext{
-		Vars:    ctx.Vars,
-		Outputs: outputs,
-		Notes:   ctx.noteSnapshot(),
+		Vars:      ctx.Vars,
+		Outputs:   outputs,
+		Notes:     ctx.noteSnapshot(),
+		Histories: ctx.historySnapshot(),
 	}
 
 	result, err := ev.Eval(j.SkipIf, evalCtx)

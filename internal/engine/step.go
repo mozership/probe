@@ -38,6 +38,7 @@ type Step struct {
 	Outputs   map[string]string `yaml:"outputs,omitempty"`
 	Retry     *StepRetry        `yaml:"retry,omitempty"`
 	Timeout   Interval          `yaml:"timeout,omitempty"`
+	History   *StepHistory      `yaml:"history,omitempty"`
 }
 
 // stepRun is one run of a step: with one entry of its iteration, in one run
@@ -230,6 +231,12 @@ func (st *stepRun) executeSingleAction(runner ActionRunner, expW map[string]any,
 	// rather than run on unseen.
 	opts := RunOptions{Verbose: jCtx.Verbose, Trace: jCtx.Trace, Quiet: quiet, Masker: masker, BaseDir: jCtx.baseDir, cleanups: jCtx.cleanups, ctx: ctx}
 	call := sdk.Call{With: expW, State: jCtx.states.Get(st.Uses), Step: st.stepInfo(jCtx), Guard: jCtx.Guard, Actions: jCtx.actions, Processes: &sdk.Processes{}, Contract: &sdk.Contract{}, Prompter: jCtx.stepPrompter()}
+	// The attempt is recorded in the step's history, when it has one, from
+	// just before the action runs to when its result comes back.
+	hist := st.beginHistory()
+	if hist != nil {
+		hist.start = time.Now()
+	}
 	go func() {
 		defer done()
 		ret, state, err := runner.Run(st.Uses, call, opts)
@@ -247,21 +254,30 @@ func (st *stepRun) executeSingleAction(runner ActionRunner, expW map[string]any,
 	st.contract = nil
 	select {
 	case res := <-resultCh:
+		end := time.Now()
 		// An action stopped for the timeout can return before the timeout
 		// is seen here, with an error that says less, even before ctx's own
 		// timer has gone off.
-		if d, _ := ctx.Deadline(); res.err != nil && !time.Now().Before(d) {
+		if d, _ := ctx.Deadline(); res.err != nil && !end.Before(d) {
+			st.endHistory(jCtx, hist, end, false, ActionResult{})
 			return ActionResult{}, timedOut
 		}
 		if res.err != nil {
+			// What a guard refused was not sent, so it was no operation.
+			if !sdk.IsRefused(res.err) {
+				st.endHistory(jCtx, hist, end, false, ActionResult{})
+			}
 			return ActionResult{}, res.err
 		}
+		r := ReadActionResult(res.ret)
+		st.endHistory(jCtx, hist, end, true, r)
 		if err := jCtx.states.Set(st.Uses, res.state); err != nil {
 			return ActionResult{}, err
 		}
 		st.contract = res.contract
-		return ReadActionResult(res.ret), nil
+		return r, nil
 	case <-ctx.Done():
+		st.endHistory(jCtx, hist, time.Now(), false, ActionResult{})
 		return ActionResult{}, timedOut
 	}
 }
@@ -811,8 +827,9 @@ func (st *stepRun) bindContext(j JobContext, override map[string]any) {
 	}
 
 	// The notes are those final when the step is reached, the same for its
-	// vars and for the rest of it.
+	// vars and for the rest of it, and so are the histories.
 	noteList := j.noteSnapshot()
+	histories := j.historySnapshot()
 
 	// Create context for step vars evaluation
 	evalCtx := StepContext{
@@ -820,6 +837,7 @@ func (st *stepRun) bindContext(j JobContext, override map[string]any) {
 		Outputs:     outputs,
 		RepeatIndex: j.RepeatCurrent,
 		Notes:       noteList,
+		Histories:   histories,
 		Job:         JobState{Failed: j.Failed},
 	}
 
@@ -853,6 +871,7 @@ func (st *stepRun) bindContext(j JobContext, override map[string]any) {
 		Outputs:     outputs,
 		RepeatIndex: j.RepeatCurrent,
 		Notes:       noteList,
+		Histories:   histories,
 		Job:         evalCtx.Job,
 	}
 }

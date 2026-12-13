@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/mozership/probe/sdk"
 )
@@ -148,5 +149,17 @@ func TestParse_TheLeastInt64(t *testing.T) {
 	}
 	if got[0].Start != math.MinInt64 {
 		t.Errorf("Start = %d, want %d", got[0].Start, int64(math.MinInt64))
+	}
+}
+
+func TestBook_SinceCountsFromTheRun(t *testing.T) {
+	b := NewBook()
+	at := time.Now().Add(time.Second)
+	if got := b.Since(at); got < int64(time.Second) || got > int64(2*time.Second) {
+		t.Errorf("Since(a second from now) = %d, want about %d", got, int64(time.Second))
+	}
+	var nilBook *Book
+	if got := nilBook.Since(at); got != 0 {
+		t.Errorf("Since of a nil book = %d, want 0", got)
 	}
 }
