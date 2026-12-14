@@ -632,6 +632,7 @@ jobs:
 | `timeout` | Duration | 任意 | ステップのタイムアウト（既定5m）。その時点で実行中のアクションは停止され、ステップは失敗する |
 | `iteration` | Array またはテンプレート | 任意 | 要素ごとにステップを繰り返す。値は`vars`から参照します |
 | `retry` | Object | 任意 | 失敗時のリトライ |
+| `history` | Object | 任意 | 各試行を履歴の操作として記録する。[`history`](#history)を参照 |
 
 キーは`action`ではなく`uses`、条件は`if`ではなく`skipif`です。
 
@@ -753,6 +754,58 @@ steps:
 - `iteration`が受け取れる要素は1,048,576個までです。それより長いリストはステップを失敗させます。
 - [`repeat`](#repeat)を付けたジョブでは、テンプレートは回ごとに評価され、回によって要素数が変わることがあります。各要素はリスト内の位置ごとに集計され、後続のステップはそれぞれ自身として集計されます。リストに要素がなかった回は、[`fail_fast`](#fail_fast)のジョブで実行されなかった回と同じく、そのステップの成功にも失敗にも数えません。
 
+#### `history`
+
+`history`は、ステップの各試行を、テスト対象のサービスの値に対する操作として、名前を付けて記録します。後のステップが[consistency](/ja/reference/actions/consistency)アクションで、各ジョブが見たものが何らかの順序で起こりえたかを確かめられます。
+
+| プロパティ | 型 | 必須 | 説明 |
+|----------|------|----------|-------------|
+| `name` | String | 必須 | 操作を入れる履歴の名前。`histories.<name>`として読みます |
+| `op` | String | 必須 | `read`、`write`、`add`、`remove`のいずれか |
+| `value` | Any | 任意 | 書き込む値、加える値、取り除く値。試行の前に評価します。`read`では読んだ値で、結果から評価するため`res`を読めます |
+| `key` | Any | 任意 | 値が何のものか。ユーザーのidなど。試行の前に評価します。キーの違う操作は別々に検査します |
+| `ok` | Expression | 任意 | 操作が反映されたかどうかを結果から決める式。`res.code == 200`など。省略するとアクションが結果を返したかどうか |
+
+```yaml
+vars:
+  id: "42"
+jobs:
+  - name: Writer
+    id: writer
+    steps:
+      - name: Change the plan
+        uses: http
+        with:
+          url: http://localhost:8080
+          put: /users/{{ vars.id }}
+          headers:
+            content-type: application/json
+          body:
+            plan: pro
+        test: res.code == 200
+        history:
+          name: plans
+          op: write
+          key: "{{ vars.id }}"
+          value: pro
+          ok: res.code == 200
+  - name: Verify
+    needs: [writer]
+    always: true
+    steps:
+      - name: The plans act as one value each
+        uses: consistency
+        with:
+          model: register
+          history: "{{ histories.plans }}"
+```
+
+`value`と`key`のテンプレートは、与える値の型を保ちます。`"{{ res.body.count }}"`は数値になります。
+
+試行1回が1つの操作で、始まった時刻と終わった時刻、どのジョブ、ステップ、[`repeat`](#repeat)の何回目、[`retry`](#retry)の何回目の試行だったかを持ちます。反映された操作は終わったものとします。`ok`がfalseのもの、タイムアウトしたもの、アクションが失敗したものは、反映されたかどうか分からないため、終わっていない操作として記録します。`write`、`add`、`remove`は、始まった後のいつか反映されたか、反映されなかったかのどちらかとして検査します。終わっていない`read`は何も見ていないため記録しません。評価できない`value`や`key`、真偽値にならない`ok`は、ステップを失敗させます。
+
+ステップは、それまでに記録された履歴をすべて`histories`として読めます。名前ごとの操作のリストです。ワークフローのステップが記録する履歴は、初めから空のリストとしてあり、操作が記録されるたびに増えます。ジョブは同時に実行されるため、ほかのジョブを`needs`に並べ、[`always`](#always)を付けたジョブで読んでください。ほかのジョブがどう終わっても実行されます。[embedded](/ja/reference/actions/embedded)のジョブのステップは履歴を記録できません。
+
 ### `include`
 
 `include`だけを持つ`steps`の要素は、指定したファイルのステップに置き換わります。大きなワークフローでは、ジョブのステップをそれぞれのファイルに分けられます。ジョブとその`needs`はワークフローのファイルに残るので、実行の順序は1か所で読めます。
@@ -832,6 +885,7 @@ jobs:
 | `outputs` | Object | 先行ステップが公開した値 |
 | `repeat_index` | Integer | ジョブ繰り返し時の現在のインデックス。0から始まり、`warmup`の回も数える |
 | `notes` | Array | 先行ステップのアクションが人に向けて残したもの。[`notes`](#notes)を参照 |
+| `histories` | Object | それまでにステップが記録した操作。履歴の名前ごと。[`history`](#history)を参照 |
 | `job` | Object | ジョブのこの回のここまでの様子。`job.failed`はこのステップより前のステップが失敗したかどうか。[失敗したとき](#失敗したとき)を参照 |
 
 このコンテキストに`env`、`jobs`、`steps`はありません。ワークフローの[`outputs`](#outputs)が読めるのは`vars`と`outputs`だけです。

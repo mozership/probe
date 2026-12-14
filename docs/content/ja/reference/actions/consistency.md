@@ -20,6 +20,8 @@ jobs:
     with:
       url: http://localhost:8080
       put: /settings
+      headers:
+        content-type: application/json
       body:
         name: a-{{ repeat_index }}
     test: res.code == 200
@@ -38,6 +40,8 @@ jobs:
     with:
       url: http://localhost:8080
       put: /settings
+      headers:
+        content-type: application/json
       body:
         name: b-{{ repeat_index }}
     test: res.code == 200
@@ -184,6 +188,8 @@ jobs:
   with:
     url: http://localhost:8080
     put: /users/{{ vars.id }}
+    headers:
+      content-type: application/json
     body:
       name: "{{ vars.name }}"
   iteration:
