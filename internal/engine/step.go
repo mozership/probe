@@ -357,8 +357,12 @@ func (st *stepRun) executeActionWithRetry(runner ActionRunner, expW map[string]a
 		st.processActionResult(result, jCtx)
 
 		// A step that nothing checks runs once, as there is nothing a
-		// retry could wait for.
+		// retry could wait for. One whose action failed it as a check
+		// before has been retried, which is told of as a test's retry is.
 		if !st.checked() {
+			if attempt > 1 {
+				st.retryAttempt = attempt
+			}
 			return result, nil
 		}
 

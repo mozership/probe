@@ -139,6 +139,10 @@ func TestStep_executeActionWithRetry_CheckFailedWithoutTest(t *testing.T) {
 			if (err == nil) != (tt.calls == 2) {
 				t.Errorf("err = %v", err)
 			}
+			// The retry is told of in the report only when there was one.
+			if want := map[int]int{1: 0, 2: 2}[tt.calls]; step.retryAttempt != want {
+				t.Errorf("retryAttempt = %d, want %d", step.retryAttempt, want)
+			}
 		})
 	}
 }
