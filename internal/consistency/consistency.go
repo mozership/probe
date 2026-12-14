@@ -290,8 +290,11 @@ func where(e history.Entry) string {
 // conflict tells why the operations of key in partition cannot be put in
 // one order, from the longest order the check found for them.
 func conflict(entries []history.Entry, key string, partition []porcupine.Operation, info porcupine.LinearizationInfo) *Conflict {
-	var longest []porcupine.Operation
-	for _, p := range info.PartialLinearizationsOperations() {
+	// The orders are of the indexes of partition, as the model does not
+	// partition it, and are read as they are rather than made into
+	// operations, which would copy every one of them.
+	var longest []int
+	for _, p := range info.PartialLinearizations() {
 		for _, lin := range p {
 			if len(lin) > len(longest) {
 				longest = lin
@@ -300,11 +303,11 @@ func conflict(entries []history.Entry, key string, partition []porcupine.Operati
 	}
 	c := &Conflict{Key: key}
 	placed := map[int]bool{}
-	for _, op := range longest {
-		placed[op.Metadata.(int)] = true
+	for _, id := range longest {
+		placed[partition[id].Metadata.(int)] = true
 	}
-	for _, op := range longest[max(0, len(longest)-maxPlaced):] {
-		c.Placed = append(c.Placed, entries[op.Metadata.(int)])
+	for _, id := range longest[max(0, len(longest)-maxPlaced):] {
+		c.Placed = append(c.Placed, entries[partition[id].Metadata.(int)])
 	}
 	var blocked *porcupine.Operation
 	for i := range partition {
