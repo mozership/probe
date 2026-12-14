@@ -153,13 +153,13 @@ func TestHistory_AnAttemptThatDidNotEnd(t *testing.T) {
 			History: &StepHistory{Name: "settings", Op: history.Write, Value: "z"}},
 	}
 	entries := runHistories(t, "settings", Job{ID: "j", Name: "J", Steps: steps})
-	// The write that timed out and the one that failed may have taken
-	// effect; the read that timed out shows nothing, and what the guard
-	// refused was never sent.
-	if len(entries) != 2 {
-		t.Fatalf("entries = %+v, want the write that timed out and the one that failed", entries)
+	// The write that timed out, the one that failed and the one the guard
+	// refused, which may have been refused a redirect once it was sent,
+	// may have taken effect; the read that timed out shows nothing.
+	if len(entries) != 3 {
+		t.Fatalf("entries = %+v, want the writes that timed out, failed and were refused", entries)
 	}
-	for i, want := range []string{"x", "y"} {
+	for i, want := range []string{"x", "y", "z"} {
 		e := entries[i]
 		if e.Value != want || e.Ended || e.Err != "" {
 			t.Errorf("entry %d = %+v, want the write of %s, not ended", i, e, want)

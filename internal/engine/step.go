@@ -263,10 +263,11 @@ func (st *stepRun) executeSingleAction(runner ActionRunner, expW map[string]any,
 			return ActionResult{}, timedOut
 		}
 		if res.err != nil {
-			// What a guard refused was not sent, so it was no operation.
-			if !sdk.IsRefused(res.err) {
-				st.endHistory(jCtx, hist, end, false, ActionResult{})
-			}
+			// What a guard refused may have been sent all the same, as a
+			// request whose redirect it refused was, so a refusal is
+			// recorded as an operation that did not end, as any other
+			// error is. A refusal fails the run whatever the check finds.
+			st.endHistory(jCtx, hist, end, false, ActionResult{})
 			return ActionResult{}, res.err
 		}
 		r := ReadActionResult(res.ret)
