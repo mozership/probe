@@ -1020,6 +1020,48 @@ jobs:
       cmd: "kill -TERM -{{ outputs.dns_pid }}"
 
 # ------------------------------------------------------------------------
+- name: Consistency Tests
+  id: consistency
+  needs: [setup]
+  steps:
+  # A server that keeps a value as one value should, and one that answers
+  # from a cache a write behind. go run builds it first, which the timeout
+  # allows for.
+  - name: Start register server in background
+    uses: shell
+    with:
+      background: true
+      cmd: go run ./e2e/register-server -addr 127.0.0.1:8092
+      ready:
+        log: listening on
+      timeout: 2m
+    test: status == -1
+    echo: |
+      PID: {{ res.pid }}
+      Log: {{ res.log }}
+  - name: consistency.yml passes against a value kept as one
+    uses: shell
+    with:
+      cmd: ./probe e2e/consistency.yml
+    test: res.code == 0
+    echo: "{{res.stdout}}"
+  - name: consistency.yml fails as a check against a stale cache
+    uses: shell
+    with:
+      cmd: PATH_UNDER_TEST=/stale ./probe --report json=/tmp/probe-e2e-consistency.json e2e/consistency.yml
+    test: |
+      res.code == 1 &&
+      res.stdout contains "cannot be put in an order in which a single register gives every result seen" &&
+      res.stdout contains "and cannot go on with"
+    echo: "{{res.stdout}}"
+  - name: The report has the failure as a check
+    uses: file
+    with:
+      path: /tmp/probe-e2e-consistency.json
+    test: |
+      res.exists &&
+      len(filter(parse_json(res.content).jobs, len(filter(.steps, .failure?.kind == "check")) > 0)) == 1
+
 - name: External Action Tests
   id: external
   needs: [setup]

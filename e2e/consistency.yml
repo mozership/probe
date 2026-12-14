@@ -1,0 +1,135 @@
+name: Consistency
+description: |
+  Two jobs write a value at /fresh of e2e/register-server while a third
+  reads it, and the reads come from one value the writes replaced in some
+  order. With PATH_UNDER_TEST=/stale, the reads come from a cache one write
+  behind, and the check fails.
+
+vars:
+  url: http://127.0.0.1:8092
+  path: "{{ PATH_UNDER_TEST ?? '/fresh' }}"
+
+defaults:
+  http:
+    headers:
+      content-type: application/json
+
+jobs:
+# The server keeps its value from an earlier run, which no operation of this
+# one wrote, so the first is a write the others need.
+- name: Start
+  id: start
+  steps:
+  - name: Write the start
+    uses: http
+    with:
+      url: "{{ vars.url }}"
+      put: "{{ vars.path }}"
+      body:
+        name: start
+    test: res.code == 200
+    history: {name: name, op: write, value: start, ok: res.code == 200}
+
+- name: Writer A
+  id: writer-a
+  needs: [start]
+  repeat:
+    count: 10
+  steps:
+  - name: Write a
+    uses: http
+    with:
+      url: "{{ vars.url }}"
+      put: "{{ vars.path }}"
+      body:
+        name: a-{{ repeat_index }}
+    test: res.code == 200
+    history:
+      name: name
+      op: write
+      value: a-{{ repeat_index }}
+      ok: res.code == 200
+
+- name: Writer B
+  id: writer-b
+  needs: [start]
+  repeat:
+    count: 10
+  steps:
+  - name: Write b
+    uses: http
+    with:
+      url: "{{ vars.url }}"
+      put: "{{ vars.path }}"
+      body:
+        name: b-{{ repeat_index }}
+    test: res.code == 200
+    history:
+      name: name
+      op: write
+      value: b-{{ repeat_index }}
+      ok: res.code == 200
+
+- name: Reader
+  id: reader
+  needs: [start]
+  repeat:
+    count: 20
+  steps:
+  - name: Read
+    uses: http
+    with:
+      url: "{{ vars.url }}"
+      get: "{{ vars.path }}"
+    test: res.code == 200
+    history:
+      name: name
+      op: read
+      value: "{{ res.body.name }}"
+      ok: res.code == 200
+
+- name: Write twice then read
+  id: after
+  needs: [writer-a, writer-b]
+  steps:
+  # Two writes one after the other, then a read: a cache one write behind
+  # gives c, which d replaced, and no order allows it.
+  - name: Write c
+    uses: http
+    with:
+      url: "{{ vars.url }}"
+      put: "{{ vars.path }}"
+      body:
+        name: c
+    test: res.code == 200
+    history: {name: name, op: write, value: c, ok: res.code == 200}
+  - name: Write d
+    uses: http
+    with:
+      url: "{{ vars.url }}"
+      put: "{{ vars.path }}"
+      body:
+        name: d
+    test: res.code == 200
+    history: {name: name, op: write, value: d, ok: res.code == 200}
+  - name: Read once they are over
+    uses: http
+    with:
+      url: "{{ vars.url }}"
+      get: "{{ vars.path }}"
+    test: res.code == 200
+    history:
+      name: name
+      op: read
+      value: "{{ res.body.name }}"
+      ok: res.code == 200
+
+- name: Verify
+  needs: [start, writer-a, writer-b, reader, after]
+  always: true
+  steps:
+  - name: The name acts as one value
+    uses: consistency
+    with:
+      model: register
+      history: "{{ histories.name }}"
