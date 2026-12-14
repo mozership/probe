@@ -72,7 +72,7 @@ func Run(with map[string]any) (map[string]any, error) {
 	case check.Illegal:
 		return nil, illegal(opts.Model, result)
 	case check.Unknown:
-		return nil, sdk.FailCheck("the check could not tell in %s whether the history, of %s, could have happened in some order; give time_limit more time, or give the operations a key, as the operations of each key are checked apart", opts.TimeLimit, operations(result.Operations))
+		return nil, sdk.FailCheck("the check could not tell whether the history, of %s, could have happened in some order: %s. Give time_limit more time, or give the operations a key, as the operations of each key are checked apart, with fewer that did not end among them", operations(result.Operations), result.Reason)
 	}
 	return map[string]any{
 		"result":     result.Verdict,

@@ -152,7 +152,7 @@ func TestRun_TimeLimit(t *testing.T) {
 		"time_limit": "1ns",
 		"history":    sent(t, entry(history.Write, "x", 0, 10, "W")),
 	})
-	if err == nil || !strings.Contains(err.Error(), "could not tell in 1ns whether the history, of 1 operation,") {
+	if err == nil || !strings.Contains(err.Error(), "could not tell whether the history, of 1 operation, could have happened in some order: the check did not come to an answer in 1ns") {
 		t.Errorf("Run error = %v, want one that the check could not tell in time", err)
 	}
 	if !sdk.IsCheckFailed(err) {
