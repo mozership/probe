@@ -337,9 +337,10 @@ func (st *stepRun) executeActionWithRetry(runner ActionRunner, expW map[string]a
 
 		if err != nil {
 			// A step without a test is retried only once a contract has
-			// shown that something checks it. What the guard refused is
-			// refused again, so it is not retried.
-			if (st.Test == "" && attempt == 1) || sdk.IsRefused(err) {
+			// shown that something checks it, or the action has, by
+			// failing it as a check. What the guard refused is refused
+			// again, so it is not retried.
+			if (st.Test == "" && attempt == 1 && !sdk.IsCheckFailed(err)) || sdk.IsRefused(err) {
 				return result, err
 			}
 			// Action execution failed, retry
