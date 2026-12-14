@@ -371,6 +371,45 @@ jobs:
 			},
 		},
 		{
+			name: "a key of a history an alias names",
+			workflow: `name: histories
+x-history: &h {name: settings, op: write, value: x, okk: false}
+jobs:
+- name: J
+  steps:
+  - name: Write
+    uses: hello
+    with: {name: x}
+    history: *h
+  - name: Check
+    uses: consistency
+    with:
+      model: register
+      history: "{{ histories.settings }}"
+`,
+			want: []want{
+				{SeverityError, 2, `unknown key "okk"; did you mean "ok"?`},
+			},
+		},
+		{
+			name: "a consistency step with retry that records in the history it checks",
+			workflow: `name: histories
+jobs:
+- name: J
+  steps:
+  - name: Check
+    uses: consistency
+    with:
+      model: counter
+      history: "{{ histories.stock }}"
+    retry: {max_attempts: 2}
+    history: {name: stock, op: write, value: 1}
+`,
+			want: []want{
+				{SeverityWarning, 9, `with: histories.stock may not hold every operation, as job 0 "J", step 0 "Check" records it after this step`},
+			},
+		},
+		{
 			name: "a key history does not take",
 			workflow: `name: histories
 jobs:

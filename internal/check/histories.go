@@ -107,15 +107,16 @@ func (c *checker) checkHistories() {
 // the job at index i has read the histories, so that what r records is not
 // in what the step reads: r is a later step of the same job, which does not
 // repeat, or the step itself, which records once its action has returned,
-// when no earlier attempt or entry of its iteration recorded; or a step of a job that
-// needs that job.
+// when no earlier entry of its iteration recorded, as the step's with is
+// evaluated once for all its attempts; or a step of a job that needs that
+// job.
 func (c *checker) recordsAfter(r recorder, i, j int, needs []map[int]bool) bool {
 	if r.job == i {
 		if c.wf.Jobs[i].Repeat != nil {
 			return false
 		}
 		st := c.wf.Jobs[i].Steps[j]
-		return r.step > j || r.step == j && st.Retry == nil && len(st.Iteration.Entries) <= 1 && st.Iteration.Expr == ""
+		return r.step > j || r.step == j && len(st.Iteration.Entries) <= 1 && st.Iteration.Expr == ""
 	}
 	return needs[r.job][i]
 }
