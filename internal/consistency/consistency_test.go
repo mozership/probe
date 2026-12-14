@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/anishathalye/porcupine"
 	"github.com/mozership/probe/internal/history"
 )
 
@@ -396,8 +397,40 @@ func TestCheck_UnknownWhenTheTimeIsUp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Verdict != Unknown {
-		t.Errorf("Verdict = %s, want %s", res.Verdict, Unknown)
+	if res.Verdict != Unknown || !strings.Contains(res.Reason, "did not come to an answer in 1ns") {
+		t.Errorf("Result = %+v, want unknown as the time is up", res)
+	}
+}
+
+func TestCheck_TooManyOperationsThatDidNotEndForASet(t *testing.T) {
+	var entries []history.Entry
+	for i := range MaxUnended + 1 {
+		entries = append(entries, keyed(op(history.Add, i, int64(i), -1), "k"))
+	}
+	entries = append(entries, keyed(op(history.Read, []any{}, 0, 1), "k"))
+	start := time.Now()
+	res, err := Check(entries, Options{Model: Set, TimeLimit: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Verdict != Unknown || !strings.Contains(res.Reason, `13 operations of the key "k" did not end`) {
+		t.Errorf("Result = %+v, want unknown for too many operations that did not end", res)
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("Check took %v, want it to give up at once", d)
+	}
+
+	// As many that did not end are checked, and so are any number of a
+	// register's, whose states do not double with them.
+	if res := check(t, Set, entries[1:]...); res.Verdict != OK {
+		t.Errorf("Verdict with %d that did not end = %s, want %s", MaxUnended, res.Verdict, OK)
+	}
+	var writes []history.Entry
+	for i := range 50 {
+		writes = append(writes, op(history.Write, i, int64(i), -1))
+	}
+	if res := check(t, Register, append(writes, op(history.Read, 7, 0, 100))...); res.Verdict != OK {
+		t.Errorf("Verdict of a register with 50 writes that did not end = %s, want %s", res.Verdict, OK)
 	}
 }
 
@@ -421,5 +454,26 @@ func TestModelOps(t *testing.T) {
 	}
 	if ModelOps("queue") != nil {
 		t.Errorf("ModelOps(queue) = %v, want nil", ModelOps("queue"))
+	}
+}
+
+// checkWithin gives up at its limit, though Porcupine is still in a step of
+// the model, which it does not stop.
+func TestCheckWithin_GivesUpAtTheLimit(t *testing.T) {
+	slow := porcupine.Model{
+		Init: func() any { return 0 },
+		Step: func(state, _, _ any) (bool, any) {
+			time.Sleep(time.Second)
+			return true, state
+		},
+	}
+	ops := []porcupine.Operation{{Call: 0, Return: 1}, {Call: 0, Return: 1}}
+	start := time.Now()
+	_, _, done := checkWithin(slow, ops, 20*time.Millisecond)
+	if done {
+		t.Error("checkWithin came to an answer, want it to give up")
+	}
+	if d := time.Since(start); d > 500*time.Millisecond {
+		t.Errorf("checkWithin took %v, want it to give up at its limit", d)
 	}
 }

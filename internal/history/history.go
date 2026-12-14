@@ -200,6 +200,10 @@ func integer(m map[string]any, name string, required bool) (int64, error) {
 		if n != math.Trunc(n) || math.IsInf(n, 0) {
 			return 0, fmt.Errorf("%s must be a whole number, got %v", name, n)
 		}
+		// 2^63 is the first float64 an int64 cannot hold; -2^63 it can.
+		if n >= 1<<63 || n < -(1<<63) {
+			return 0, fmt.Errorf("%s %v is out of the range of an int64", name, n)
+		}
 		return int64(n), nil
 	}
 	return 0, fmt.Errorf("%s must be a number, got %T", name, v)

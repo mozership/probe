@@ -1,6 +1,7 @@
 package history
 
 import (
+	"math"
 	"reflect"
 	"strings"
 	"sync"
@@ -65,6 +66,8 @@ func TestParse_Errors(t *testing.T) {
 		{"ended with no end", []any{map[string]any{"op": "read", "start": 1.0, "ended": true}}, "end is missing"},
 		{"end before start", []any{map[string]any{"op": "read", "start": 5.0, "end": 1.0, "ended": true}}, "end 1 is before start 5"},
 		{"text ended", []any{map[string]any{"op": "read", "start": 1.0, "ended": "true", "end": 2.0}}, "ended must be true or false, got string"},
+		{"start too large", []any{map[string]any{"op": "read", "start": 1e30}}, "start 1e+30 is out of the range of an int64"},
+		{"start at 2^63", []any{map[string]any{"op": "read", "start": float64(1 << 63)}}, "out of the range of an int64"},
 		{"fractional start", []any{map[string]any{"op": "read", "start": 1.5}}, "start must be a whole number"},
 		{"text attempt", []any{map[string]any{"op": "read", "start": 1.0, "attempt": "one"}}, "attempt must be a number"},
 		{"number step", []any{map[string]any{"op": "read", "start": 1.0, "step": 1.0}}, "step must be a string"},
@@ -135,5 +138,15 @@ func TestBook_RecordConcurrently(t *testing.T) {
 	wg.Wait()
 	if n := len(b.Snapshot()["settings"].([]any)); n != 50 {
 		t.Errorf("recorded %d entries, want 50", n)
+	}
+}
+
+func TestParse_TheLeastInt64(t *testing.T) {
+	got, err := Parse([]any{map[string]any{"op": "read", "start": -float64(1 << 63)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[0].Start != math.MinInt64 {
+		t.Errorf("Start = %d, want %d", got[0].Start, int64(math.MinInt64))
 	}
 }

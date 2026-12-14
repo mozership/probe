@@ -87,6 +87,9 @@ type Result struct {
 	// put in one order: those of the key that failed, in the longest order
 	// found for them, the last of which could not be followed by Blocked.
 	Conflict *Conflict
+	// Reason tells, for an Unknown history, why the check could not
+	// decide it.
+	Reason string
 }
 
 // Conflict tells why a history is Illegal.
@@ -105,6 +108,14 @@ type Conflict struct {
 // maxPlaced is how many of the operations placed a Conflict keeps.
 const maxPlaced = 5
 
+// MaxUnended is how many operations that did not end a key of a counter or
+// a set is checked with. Each may have taken effect or not, so the states
+// the model can be in double with each, as they do not for a register,
+// which holds one value whichever took effect: past this many, a check
+// would take longer than its time limit, which Porcupine does not stop it
+// at as it merges the states.
+const MaxUnended = 12
+
 // Check checks entries against the model opts names. It returns an error,
 // without checking, when the model has no operation of an entry, an entry
 // could not be evaluated, or a value is not one the model takes.
@@ -119,6 +130,7 @@ func Check(entries []history.Entry, opts Options) (Result, error) {
 	var keys []string
 	byKey := map[string][]porcupine.Operation{}
 	bound := map[string]float64{}
+	unended := map[string]int{}
 	var last int64
 	for i, e := range entries {
 		if e.Ended {
@@ -158,6 +170,7 @@ func Check(entries []history.Entry, opts Options) (Result, error) {
 		end := e.End
 		if !e.Ended {
 			end = last + 1
+			unended[key]++
 		}
 		byKey[key] = append(byKey[key], porcupine.Operation{
 			ClientId: i, Input: in, Output: out, Call: e.Start, Return: end, Metadata: i,
@@ -169,29 +182,79 @@ func Check(entries []history.Entry, opts Options) (Result, error) {
 	if opts.TimeLimit > 0 {
 		deadline = time.Now().Add(opts.TimeLimit)
 	}
+	for _, key := range keys {
+		if n := unended[key]; m.name != Register && n > MaxUnended {
+			res.Verdict = Unknown
+			res.Reason = fmt.Sprintf("%d operations%s did not end, each of which may have taken effect or not, which is more than the %d a %s is checked with", n, ofKey(key), MaxUnended, m.name)
+			return res, nil
+		}
+	}
 	pm := m.porcupine()
+	timeUp := fmt.Sprintf("the check did not come to an answer in %s", opts.TimeLimit)
 	for _, key := range keys {
 		var limit time.Duration
 		if !deadline.IsZero() {
 			limit = time.Until(deadline)
 			if limit <= 0 {
-				res.Verdict = Unknown
+				res.Verdict, res.Reason = Unknown, timeUp
 				return res, nil
 			}
 		}
 		partition := byKey[key]
-		verdict, info := porcupine.CheckOperationsVerbose(pm, partition, limit)
+		verdict, info, done := checkWithin(pm, partition, limit)
+		if !done {
+			res.Verdict, res.Reason = Unknown, timeUp
+			return res, nil
+		}
 		switch verdict {
 		case porcupine.Illegal:
 			res.Verdict = Illegal
 			res.Conflict = conflict(entries, key, partition, info)
 			return res, nil
 		case porcupine.Unknown:
-			res.Verdict = Unknown
+			res.Verdict, res.Reason = Unknown, timeUp
 			return res, nil
 		}
 	}
 	return res, nil
+}
+
+// checkWithin checks the operations of a key against pm, and reports
+// whether the check came to an end within limit; zero is no limit.
+// Porcupine stops its search at the limit, but not the merging of states it
+// may be in, nor the wait for its workers after it, so the check is left
+// to end in the background, its answer no longer wanted.
+func checkWithin(pm porcupine.Model, ops []porcupine.Operation, limit time.Duration) (porcupine.CheckResult, porcupine.LinearizationInfo, bool) {
+	type answer struct {
+		verdict porcupine.CheckResult
+		info    porcupine.LinearizationInfo
+	}
+	ch := make(chan answer, 1)
+	go func() {
+		verdict, info := porcupine.CheckOperationsVerbose(pm, ops, limit)
+		ch <- answer{verdict, info}
+	}()
+	if limit <= 0 {
+		a := <-ch
+		return a.verdict, a.info, true
+	}
+	timer := time.NewTimer(limit)
+	defer timer.Stop()
+	select {
+	case a := <-ch:
+		return a.verdict, a.info, true
+	case <-timer.C:
+		return porcupine.Unknown, porcupine.LinearizationInfo{}, false
+	}
+}
+
+// ofKey tells the key of operations, as JSON, in a reason; nothing when they
+// have none.
+func ofKey(key string) string {
+	if key == "" {
+		return ""
+	}
+	return " of the key " + key
 }
 
 // validate returns an error for an entry the check cannot take.
