@@ -255,6 +255,80 @@ jobs:
 `,
 		},
 		{
+			name: "histories read as a whole in a job that does not need the writer",
+			workflow: `name: histories
+jobs:
+- name: Writer
+  id: writer
+  steps:
+  - name: Write
+    uses: hello
+    with: {name: x}
+    history: {name: settings, op: write, value: x}
+- name: Verify
+  steps:
+  - name: Hand them on
+    uses: hello
+    with:
+      name: "{{ histories }}"
+`,
+			want: []want{
+				{SeverityWarning, 15, `with: histories.settings may not hold every operation, as job 0 "Writer", step 0 "Write" records it, in a job this one does not need; add writer to its needs`},
+			},
+		},
+		{
+			name: "a model checked against a history written with spaces",
+			workflow: `name: histories
+jobs:
+- name: J
+  steps:
+  - name: Write
+    uses: hello
+    with: {name: x}
+    history: {name: stock, op: write, value: 1}
+  - name: Check
+    uses: consistency
+    with:
+      model: counter
+      history: "{{ histories[ 'stock' ] }}"
+`,
+			want: []want{
+				{SeverityError, 12, `with.model: a counter has no write`},
+			},
+		},
+		{
+			name: "a model not held to what a later step records",
+			workflow: `name: histories
+jobs:
+- name: J
+  id: j
+  steps:
+  - name: Read
+    uses: hello
+    with: {name: x}
+    history: {name: stock, op: read, value: 1}
+  - name: Check
+    uses: consistency
+    with:
+      model: counter
+      history: "{{ histories.stock }}"
+  - name: Write
+    uses: hello
+    with: {name: x}
+    history: {name: stock, op: write, value: 1}
+- name: After
+  needs: [j]
+  steps:
+  - name: Write after
+    uses: hello
+    with: {name: x}
+    history: {name: stock, op: write, value: 2}
+`,
+			want: []want{
+				{SeverityWarning, 14, `with: histories.stock may not hold every operation, as job 0 "J", step 2 "Write" records it after this step`},
+			},
+		},
+		{
 			name: "a key history does not take",
 			workflow: `name: histories
 jobs:

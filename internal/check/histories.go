@@ -41,13 +41,40 @@ func (c *checker) checkHistories() {
 	// that it may read any.
 	readAny := false
 
+	// complete reports e when the history called name may not hold every
+	// operation by the time e reads it.
+	complete := func(e exprAt, name string) {
+		for _, r := range recorders[name] {
+			// A job's skipif is read before its steps, at step -1.
+			if r.job == e.job && r.step < e.step {
+				continue
+			}
+			if r.job != e.job && needs[e.job][r.job] {
+				continue
+			}
+			var why string
+			if r.job == e.job {
+				why = fmt.Sprintf("%s records it after this step", c.stepWhere(r.job, r.step))
+			} else {
+				why = fmt.Sprintf("%s records it, in a job this one does not need; %s", c.stepWhere(r.job, r.step), c.needIt(r.job))
+			}
+			c.addOnce(SeverityWarning, e.path, e.where, "%s: histories.%s may not hold every operation, as %s", e.field, name, why)
+			return
+		}
+	}
+
 	c.eachExpr(func(e exprAt) {
 		keys, dynamic := expr.ExprRefs(e.input, "histories")
-		readAny = readAny || dynamic
+		if dynamic {
+			// It may read any history, which may not be whole either.
+			readAny = true
+			for _, name := range names {
+				complete(e, name)
+			}
+		}
 		for _, name := range keys {
 			read[name] = true
-			recs, ok := recorders[name]
-			if !ok {
+			if _, ok := recorders[name]; !ok {
 				msg := fmt.Sprintf("%s: histories.%s is recorded by no step; a step records it with history: {name: %s, op: ...}", e.field, name, name)
 				if s := suggest.Within(name, names, 2); s != "" {
 					msg += fmt.Sprintf("; did you mean %q?", s)
@@ -55,23 +82,7 @@ func (c *checker) checkHistories() {
 				c.addOnce(SeverityError, e.path, e.where, "%s", msg)
 				continue
 			}
-			for _, r := range recs {
-				// A job's skipif is read before its steps, at step -1.
-				if r.job == e.job && r.step < e.step {
-					continue
-				}
-				if r.job != e.job && needs[e.job][r.job] {
-					continue
-				}
-				var why string
-				if r.job == e.job {
-					why = fmt.Sprintf("%s records it after this step", c.stepWhere(r.job, r.step))
-				} else {
-					why = fmt.Sprintf("%s records it, in a job this one does not need; %s", c.stepWhere(r.job, r.step), c.needIt(r.job))
-				}
-				c.addOnce(SeverityWarning, e.path, e.where, "%s: histories.%s may not hold every operation, as %s", e.field, name, why)
-				break
-			}
+			complete(e, name)
 		}
 	})
 	for _, name := range names {
@@ -82,23 +93,18 @@ func (c *checker) checkHistories() {
 		path := fmt.Sprintf("jobs[%d].steps[%d].history.name", r.job, r.step)
 		c.add(SeverityWarning, c.line(path), c.stepWhere(r.job, r.step), "history: %s is recorded but no step reads histories.%s, as a step of the consistency action does to check it", name, name)
 	}
-	c.checkConsistencyModels(recorders)
+	c.checkConsistencyModels(recorders, needs)
 }
 
-// historyRead returns the name of the history input reads, when input is
-// no more than histories.<name> or histories['<name>'].
-func historyRead(input string) (string, bool) {
-	chains := expr.Reads(input, "histories")
-	if len(chains) != 1 || len(chains[0]) != 1 {
-		return "", false
+// recordsAfter reports whether r records only once the step at index j of
+// the job at index i has read the histories, so that what r records is not
+// in what the step reads: r is a later step of the same job, which does not
+// repeat, or a step of a job that needs that job.
+func (c *checker) recordsAfter(r recorder, i, j int, needs []map[int]bool) bool {
+	if r.job == i {
+		return r.step > j && c.wf.Jobs[i].Repeat == nil
 	}
-	name := chains[0][0]
-	for _, whole := range []string{"histories." + name, "histories['" + name + "']", `histories["` + name + `"]`} {
-		if strings.TrimSpace(input) == whole {
-			return name, true
-		}
-	}
-	return "", false
+	return needs[r.job][i]
 }
 
 // needIt tells how a job comes to need the job at i: by its id.
@@ -112,7 +118,7 @@ func (c *checker) needIt(i int) string {
 // checkConsistencyModels reports a step of the consistency action whose
 // model has no operation a step records in the history it checks, which
 // the check would refuse once every step had run.
-func (c *checker) checkConsistencyModels(recorders map[string][]recorder) {
+func (c *checker) checkConsistencyModels(recorders map[string][]recorder, needs []map[int]bool) {
 	for i, job := range c.wf.Jobs {
 		for j, st := range job.Steps {
 			if st == nil || st.Uses != "consistency" {
@@ -136,12 +142,12 @@ func (c *checker) checkConsistencyModels(recorders map[string][]recorder) {
 			// Only the history itself, not one an expression makes of it,
 			// as filter(histories.stock, .op == "read"), holds every
 			// operation a step records in it.
-			name, ok := historyRead(inputs[0])
+			name, ok := expr.Member(inputs[0], "histories")
 			if !ok {
 				continue
 			}
 			for _, r := range recorders[name] {
-				if slices.Contains(ops, r.op) {
+				if slices.Contains(ops, r.op) || c.recordsAfter(r, i, j, needs) {
 					continue
 				}
 				path := fmt.Sprintf("jobs[%d].steps[%d].with.model", i, j)

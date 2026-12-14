@@ -98,3 +98,26 @@ func TestExprRefs(t *testing.T) {
 		}
 	}
 }
+
+func TestMember(t *testing.T) {
+	tests := []struct {
+		input, key string
+		ok         bool
+	}{
+		{"histories.stock", "stock", true},
+		{"histories[ 'stock' ]", "stock", true},
+		{` histories["stock"] `, "stock", true},
+		{"histories?.stock", "", false},
+		{`filter(histories.stock, .op == "read")`, "", false},
+		{"histories.stock.op", "", false},
+		{"histories[vars.k]", "", false},
+		{"outputs.stock", "", false},
+		{"histories.", "", false},
+	}
+	for _, tt := range tests {
+		key, ok := Member(tt.input, "histories")
+		if key != tt.key || ok != tt.ok {
+			t.Errorf("Member(%q) = %q, %v, want %q, %v", tt.input, key, ok, tt.key, tt.ok)
+		}
+	}
+}
