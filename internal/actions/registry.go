@@ -12,6 +12,7 @@ import (
 
 	"github.com/mozership/probe/internal/check"
 
+	"github.com/mozership/probe/internal/actions/consistency"
 	"github.com/mozership/probe/internal/actions/embedded"
 	"github.com/mozership/probe/internal/actions/file"
 	"github.com/mozership/probe/internal/actions/hello"
@@ -27,13 +28,14 @@ import (
 // what each function of this package returns is held by nothing else. The
 // embedded action is declared by what init gives it.
 var specs = map[string]func() actionspec.Spec{
-	"embedded": embedded.Spec,
-	"file":     file.Spec,
-	"hello":    hello.Spec,
-	"http":     http.Spec,
-	"shell":    shell.Spec,
-	"smtp":     smtp.Spec,
-	"ssh":      ssh.Spec,
+	"consistency": consistency.Spec,
+	"embedded":    embedded.Spec,
+	"file":        file.Spec,
+	"hello":       hello.Spec,
+	"http":        http.Spec,
+	"shell":       shell.Spec,
+	"smtp":        smtp.Spec,
+	"ssh":         ssh.Spec,
 }
 
 // The embedded action runs steps of its own, so it is told which actions

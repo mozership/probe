@@ -8,6 +8,7 @@ export default {
   smtp: 'SMTP',
   file: 'FILE',
   embedded: 'EMBEDDED',
+  consistency: 'CONSISTENCY',
   hello: 'HELLO',
   '-- external': { type: 'separator', title: 'External' },
   agent: 'AGENT',
