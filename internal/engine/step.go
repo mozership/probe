@@ -412,7 +412,7 @@ func (st *stepRun) handleActionError(err error, name string, jCtx *JobContext) {
 		switch kind {
 		case outcome.FailureTemplate:
 			jCtx.Printer.PrintError("Template evaluation failed: %v", err)
-		case outcome.FailureRefused:
+		case outcome.FailureRefused, outcome.FailureCheck:
 			jCtx.Printer.PrintError("%v", err)
 		default:
 			jCtx.Printer.PrintError("Action execution failed: %v", err)
@@ -1052,6 +1052,9 @@ func (st *stepRun) updateCounter(jCtx *JobContext, name string, update func(*out
 func failureKindOf(err error) string {
 	if sdk.IsRefused(err) {
 		return outcome.FailureRefused
+	}
+	if sdk.IsCheckFailed(err) {
+		return outcome.FailureCheck
 	}
 	var tErr *expr.TemplateError
 	var fErr *expr.FieldError

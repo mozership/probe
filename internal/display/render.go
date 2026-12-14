@@ -108,8 +108,8 @@ func (r *Renderer) writeStepRepeatResult(b *strings.Builder, counter *outcome.Re
 
 // writeStepRepeatError writes under the result of a repeated step why the
 // first of its runs that failed before its test could be evaluated did: the
-// error of its action, a template that could not be evaluated, or the
-// guard's refusal. The count alone would not tell it, and the error is told
+// error of its action, a template that could not be evaluated, the guard's
+// refusal, or a check of the action that did not hold. The count alone would not tell it, and the error is told
 // nowhere else unless the run is verbose.
 func (r *Renderer) writeStepRepeatError(b *strings.Builder, counter *outcome.RepeatCounter) {
 	f := counter.Failure
@@ -117,7 +117,7 @@ func (r *Renderer) writeStepRepeatError(b *strings.Builder, counter *outcome.Rep
 		return
 	}
 	switch f.Kind {
-	case outcome.FailureAction, outcome.FailureTemplate, outcome.FailureRefused:
+	case outcome.FailureAction, outcome.FailureTemplate, outcome.FailureRefused, outcome.FailureCheck:
 		b.WriteString(r.FailureText(f, ""))
 	}
 }

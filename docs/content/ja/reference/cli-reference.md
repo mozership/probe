@@ -194,6 +194,7 @@ PROBE_OUTPUT=stream probe workflow.yml
 | `contract_response` | OpenAPIドキュメントなど、アクションが照合した契約にレスポンスが違反した | `<failure>` |
 | `refused` | `--read-only`など、実行のガードがステップの操作を拒否した | `<error>` |
 | `contract_request` | アクションが照合した契約にリクエストが違反した。OpenAPIドキュメントが許可しないものをワークフローが送った | `<error>` |
+| `check` | アクションが検査したことが成り立たなかった。[consistency](/ja/reference/actions/consistency)アクションが、ありえない履歴を見つけた場合など | `<failure>` |
 
 `repeat`付きのジョブのステップは、1回でも失敗すれば失敗として扱い、成功した回数と、最初に失敗した回の理由を記録します。あわせて、アクションにかかった時間の分布を記録します。`json`では`latency`として、数えた回数、最小値、平均値、最大値、50、90、95、99パーセンタイルを、ミリ秒単位で記録します。`markdown`の表には、平均値を除く同じ項目を載せます。アクションが時間を返した回はすべて数え、テストが失敗した回も含みます。アクションを実行できなかった回と、ステップがスキップされた回は数えません。パーセンタイルは最近接順位法によるもので、指定した割合の回がその時間以内に収まった時間を表します。そのため、値は必ず実際にかかった時間のどれかになります。`repeat.warmup`の回はどちらにも数えず、`json`ではその回数を`warmup`として記録します。[`repeat.test`](/ja/reference/yaml-configuration#全回に対するテスト)のあるジョブは、そのテストだけで成否が決まります。ステップは各回の結果では失敗しません。`json`ではテストをジョブの`repeat_test`として記録し、その`status`と、失敗した場合は`failure`を含めます。`failure`の種類は`assertion`、`test_error`、`test_type`のいずれかです。[`repeat.baseline_test`](/ja/reference/yaml-configuration#以前の実行と比べるテスト)のあるジョブは、同じ形でそれを`baseline_test`として記録します。評価しなかった場合は、`status`を`skipped`とし、その理由を`reason`に記録します。アクションがレスポンスに`dump: false`を設定した場合は、端末と同じくレポートにもリクエストとレスポンスを含めません。
 
