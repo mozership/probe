@@ -102,7 +102,7 @@ A step of the action needs no `test`. It fails, with the kind `check`, as a step
 | Model | Operations | Value |
 |---|---|---|
 | `register` | `write`, `read` | A write replaces the value, which a read gives |
-| `counter` | `add`, `read` | An add adds a number, which may be below zero, and a read gives the sum |
+| `counter` | `add`, `read` | An add adds a number, which may be below zero, and a read gives the sum. Numbers are summed exactly, each as the decimal JSON writes it, so a read of `0.3` after adds of `0.1` and `0.2` holds, and one of `0.30000000000000004`, which a sum in a floating point number gives, does not |
 | `set` | `add`, `remove`, `read` | An add puts a value in, a remove takes it out, and a read gives the values as a list, in any order |
 
 Values are compared as JSON: `1` and `1.0` are the same, as are objects whose keys come in another order. A value that is not JSON, such as `NaN`, cannot be checked.
@@ -114,7 +114,7 @@ A step's `history` records each attempt of the step: each attempt of a `retry`, 
 - An operation starts just before the action runs and ends when its result comes back. The span includes the start of the action, so it is a little wider than the call: a wider span allows more orders, so it may hide a fault, but it cannot report one that is not there.
 - An attempt whose action failed or timed out may still have taken effect, so a write, an add or a remove that did not end is checked as one that may take effect at any moment after its start, or never. One that ended but that `ok` says was not done, such as a write the service answered with an error, is checked the same way.
 - A read that did not end, or that `ok` says was not done, gave no value, and is not recorded.
-- What a guard refused, under `--read-only` or `--allow-host`, was never sent, and is not recorded.
+- A step that Probe refuses to run, under `--read-only` or `--allow-host`, sent nothing, and is not recorded. A refusal that an action returns once it has run is recorded as an operation that did not end, as an error is, since what it refused may come after a request was sent: the http action refuses a redirect to a host that is not allowed after the request that led to it reached the service.
 
 The value of a write, an add or a remove is evaluated before the attempt, as it is known whether or not the attempt ends, and the value of a read from `res` after it.
 
