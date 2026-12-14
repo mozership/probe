@@ -804,7 +804,7 @@ A template in `value` and `key` keeps the type of what it gives, as `"{{ res.bod
 
 Each attempt is one operation, with when it started and when it ended, and with the job, step, run of a [`repeat`](#repeat) and attempt of a [`retry`](#retry) it was. One that took effect has ended. One whose `ok` is false, one that timed out, and one whose action failed may or may not have taken effect, and are recorded as not ended: a write, an add or a remove may have taken effect at any time after it started, or never. A read that did not end is left out, as it saw nothing. A `value` or `key` that cannot be evaluated, and an `ok` that is not a boolean, fail the step.
 
-A step reads every history recorded so far as `histories`, a map from each name to its list of operations. Jobs run at once, so read them in a job that `needs` the others, with [`always`](#always), so that it runs however they ended. A step of an [embedded](/reference/actions/embedded) job cannot record a history.
+A step reads every history recorded so far as `histories`, a map from each name to its list of operations. A history a step of the workflow records in is there from the start, as an empty list until an operation is recorded in it. Jobs run at once, so read them in a job that `needs` the others, with [`always`](#always), so that it runs however they ended. A step of an [embedded](/reference/actions/embedded) job cannot record a history.
 
 ### `include`
 
