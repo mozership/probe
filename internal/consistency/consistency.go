@@ -141,6 +141,11 @@ func Check(entries []history.Entry, opts Options) (Result, error) {
 			return Result{}, fmt.Errorf("operation %d (%s): %w", i, where(e), err)
 		}
 	}
+	// An operation that did not end is given an end after the last time,
+	// which the largest int64 has none after.
+	if last == math.MaxInt64 && slices.ContainsFunc(entries, func(e history.Entry) bool { return !e.Ended }) {
+		return Result{}, errors.New("an operation that did not end needs a time after the last, which is the largest int64")
+	}
 	for i, e := range entries {
 		in, out, err := m.io(e)
 		if err != nil {

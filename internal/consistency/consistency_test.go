@@ -368,6 +368,7 @@ func TestCheck_Errors(t *testing.T) {
 			op(history.Add, 1e308, 0, 10), op(history.Add, 1e308, 20, 30), op(history.Add, 1, 40, 50), op(history.Read, 1, 60, 70),
 		}, "the adds of the counter come to more than a float64 can hold"},
 		{"counter overflow from the initial", Options{Model: Counter, Initial: -1e308}, []history.Entry{op(history.Add, -1e308, 0, 10)}, "more than a float64 can hold"},
+		{"no time after the last", Options{Model: Register}, []history.Entry{op(history.Write, "x", 0, -1), op(history.Read, "x", 0, math.MaxInt64)}, "needs a time after the last"},
 		{"counter initial", Options{Model: Counter, Initial: "zero"}, nil, "initial must be a number"},
 		{"register initial", Options{Model: Register, Initial: math.NaN()}, nil, "initial:"},
 		{"set initial", Options{Model: Set, Initial: "a"}, nil, "initial must be a list"},
