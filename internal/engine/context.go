@@ -1,9 +1,11 @@
 package engine
 
 import (
+	"fmt"
 	"sync"
 
 	"github.com/mozership/probe/internal/actionstate"
+	"github.com/mozership/probe/internal/history"
 	"github.com/mozership/probe/internal/outcome"
 	"github.com/mozership/probe/internal/procgroup"
 	"github.com/mozership/probe/internal/schedule"
@@ -37,6 +39,9 @@ type StepContext struct {
 	// Notes are those the steps whose results are final left for people;
 	// see noteBook.snapshot.
 	Notes []any `expr:"notes"`
+	// Histories are the histories the steps recorded in so far, by their
+	// names; see history.Book.Snapshot.
+	Histories map[string]any `expr:"histories"`
 	// Job is what the step reads of the run of its job so far.
 	Job JobState `expr:"job"`
 }
@@ -54,7 +59,9 @@ type JobState struct {
 // response are left out, as the step has just shown them, under Request
 // and Response, and so are the notes when there are none, and job when no
 // step before failed, so that a run whose actions leave none, and whose
-// steps pass, shows what it did before there were either.
+// steps pass, shows what it did before there were either. The histories,
+// which can hold thousands of operations, are shown by the number each
+// holds, and left out when there are none.
 func (c StepContext) testEnv() map[string]any {
 	env := map[string]any{
 		"vars":         c.Vars,
@@ -66,6 +73,17 @@ func (c StepContext) testEnv() map[string]any {
 	}
 	if len(c.Notes) > 0 {
 		env["notes"] = c.Notes
+	}
+	if len(c.Histories) > 0 {
+		counts := make(map[string]any, len(c.Histories))
+		for name, list := range c.Histories {
+			n := 0
+			if l, ok := list.([]any); ok {
+				n = len(l)
+			}
+			counts[name] = fmt.Sprintf("%d operations", n)
+		}
+		env["histories"] = counts
 	}
 	if c.Job.Failed {
 		env["job"] = map[string]any{"failed": true}
@@ -126,6 +144,9 @@ type runEnv struct {
 	// The notes the steps of the run left for people, which the steps
 	// after them read
 	notes *noteBook
+	// The histories the steps of the run record their attempts in, by the
+	// names their history gives
+	histories *history.Book
 	// What the steps ask the person running the run with, when the run was
 	// given one, as an embedded job is by the step that embeds it
 	prompter sdk.Prompter
@@ -243,6 +264,15 @@ func (j *JobContext) addStepResult(sr outcome.Step) {
 	if j.runEnv != nil {
 		j.notes.record(j.CurrentJobID, name, sr)
 	}
+}
+
+// historySnapshot returns the histories a step reads when it is reached;
+// see history.Book.Snapshot.
+func (j *JobContext) historySnapshot() map[string]any {
+	if j.runEnv == nil {
+		return map[string]any{}
+	}
+	return j.histories.Snapshot()
 }
 
 // noteSnapshot returns the notes a step reads when it is reached; see

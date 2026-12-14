@@ -82,6 +82,7 @@ func TestStepContext_testEnv(t *testing.T) {
 		Status:      3,
 		RepeatIndex: 4,
 		Notes:       []any{map[string]any{"level": "info", "body": "b"}},
+		Histories:   map[string]any{"settings": []any{map[string]any{"op": "read"}, map[string]any{"op": "write"}}},
 		Job:         JobState{Failed: true},
 	}
 	env := ctx.testEnv()
@@ -109,17 +110,20 @@ func TestStepContext_testEnv(t *testing.T) {
 		"report":       "r",
 		"repeat_index": 4,
 		"notes":        ctx.Notes,
+		"histories":    map[string]any{"settings": "2 operations"},
 		"job":          map[string]any{"failed": true},
 	}
 	if !reflect.DeepEqual(env, want) {
 		t.Errorf("testEnv() = %v, want %v", env, want)
 	}
 
-	// With no notes, and no step before failed, it is what it was before
-	// there were either.
+	// With no notes, no histories, and no step before failed, it is what it
+	// was before there were any.
 	ctx.Notes = []any{}
+	ctx.Histories = map[string]any{}
 	ctx.Job = JobState{}
 	delete(want, "notes")
+	delete(want, "histories")
 	delete(want, "job")
 	if env := ctx.testEnv(); !reflect.DeepEqual(env, want) {
 		t.Errorf("testEnv() with no notes = %v, want %v", env, want)

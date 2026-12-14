@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/mozership/probe/internal/display"
+	"github.com/mozership/probe/internal/history"
 	"github.com/mozership/probe/internal/mask"
 	"github.com/mozership/probe/internal/outcome"
 	"github.com/mozership/probe/internal/report"
@@ -289,6 +290,7 @@ func (r *workflowRun) newJobContext(vars map[string]any, reporter outcome.Report
 			runID:      r.id,
 			actions:    r.w.named,
 			notes:      newNoteBook(r.jobIDs(), p.Masker),
+			histories:  history.NewBook(r.w.historyNames()...),
 		},
 		Vars:    vars,
 		Outputs: r.outputs,
