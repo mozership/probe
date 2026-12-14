@@ -36,10 +36,15 @@ func (c *checker) checkHistories() {
 	names := slices.Sorted(maps.Keys(recorders))
 	needs := c.ancestors()
 	read := map[string]bool{}
+	// readAny is whether a step reads histories in a way whose name is
+	// known only when it runs, as histories[vars.name], or as a whole, so
+	// that it may read any.
+	readAny := false
 
 	c.eachExpr(func(e exprAt) {
-		for _, chain := range expr.Reads(e.input, "histories") {
-			name := chain[0]
+		keys, dynamic := expr.ExprRefs(e.input, "histories")
+		readAny = readAny || dynamic
+		for _, name := range keys {
 			read[name] = true
 			recs, ok := recorders[name]
 			if !ok {
@@ -50,10 +55,8 @@ func (c *checker) checkHistories() {
 				c.addOnce(SeverityError, e.path, e.where, "%s", msg)
 				continue
 			}
-			if e.step < 0 {
-				continue
-			}
 			for _, r := range recs {
+				// A job's skipif is read before its steps, at step -1.
 				if r.job == e.job && r.step < e.step {
 					continue
 				}
@@ -72,7 +75,7 @@ func (c *checker) checkHistories() {
 		}
 	})
 	for _, name := range names {
-		if read[name] {
+		if read[name] || readAny {
 			continue
 		}
 		r := recorders[name][0]
@@ -80,6 +83,22 @@ func (c *checker) checkHistories() {
 		c.add(SeverityWarning, c.line(path), c.stepWhere(r.job, r.step), "history: %s is recorded but no step reads histories.%s, as a step of the consistency action does to check it", name, name)
 	}
 	c.checkConsistencyModels(recorders)
+}
+
+// historyRead returns the name of the history input reads, when input is
+// no more than histories.<name> or histories['<name>'].
+func historyRead(input string) (string, bool) {
+	chains := expr.Reads(input, "histories")
+	if len(chains) != 1 || len(chains[0]) != 1 {
+		return "", false
+	}
+	name := chains[0][0]
+	for _, whole := range []string{"histories." + name, "histories['" + name + "']", `histories["` + name + `"]`} {
+		if strings.TrimSpace(input) == whole {
+			return name, true
+		}
+	}
+	return "", false
 }
 
 // needIt tells how a job comes to need the job at i: by its id.
@@ -114,11 +133,13 @@ func (c *checker) checkConsistencyModels(recorders map[string][]recorder) {
 			if len(inputs) != 1 {
 				continue
 			}
-			chains := expr.Reads(inputs[0], "histories")
-			if len(chains) != 1 {
+			// Only the history itself, not one an expression makes of it,
+			// as filter(histories.stock, .op == "read"), holds every
+			// operation a step records in it.
+			name, ok := historyRead(inputs[0])
+			if !ok {
 				continue
 			}
-			name := chains[0][0]
 			for _, r := range recorders[name] {
 				if slices.Contains(ops, r.op) {
 					continue

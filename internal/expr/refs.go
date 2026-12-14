@@ -30,6 +30,14 @@ type refFinder struct {
 	dynamic bool
 }
 
+// ExprRefs is Refs of input, an expression rather than a value that holds
+// templates.
+func ExprRefs(input, name string) (keys []string, dynamic bool) {
+	f := &refFinder{name: name, seen: map[string]bool{}}
+	f.expression(input)
+	return f.keys, f.dynamic
+}
+
 func (f *refFinder) value(v any) {
 	switch v := v.(type) {
 	case string:

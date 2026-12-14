@@ -165,6 +165,96 @@ jobs:
 			},
 		},
 		{
+			name: "history expressions that do not parse",
+			workflow: `name: histories
+jobs:
+- name: J
+  steps:
+  - name: Read
+    uses: hello
+    with: {name: x}
+    history:
+      name: settings
+      op: read
+      value: "{{ res.name == }}"
+      ok: res.name ==
+  - name: Check
+    uses: consistency
+    with:
+      model: register
+      history: "{{ histories.settings }}"
+`,
+			want: []want{
+				{SeverityError, 11, "history.value: template {{ res.name == }}"},
+				{SeverityError, 12, "history.ok:"},
+			},
+		},
+		{
+			name: "histories read by a name known when the step runs",
+			workflow: `name: histories
+vars:
+  which: settings
+jobs:
+- name: J
+  steps:
+  - name: Write
+    uses: hello
+    with: {name: x}
+    history: {name: settings, op: write, value: x}
+  - name: Check
+    uses: consistency
+    with:
+      model: register
+      history: "{{ histories[vars.which] }}"
+`,
+		},
+		{
+			name: "a job that skips by a history it does not need",
+			workflow: `name: histories
+jobs:
+- name: Writer
+  id: writer
+  steps:
+  - name: Write
+    uses: hello
+    with: {name: x}
+    history: {name: settings, op: write, value: x}
+- name: Verify
+  skipif: len(histories.settings ?? []) == 0
+  steps:
+  - name: Check
+    uses: consistency
+    with:
+      model: register
+      history: "{{ histories.settings }}"
+`,
+			want: []want{
+				{SeverityWarning, 11, `skipif: histories.settings may not hold every operation, as job 0 "Writer", step 0 "Write" records it, in a job this one does not need; add writer to its needs`},
+				{SeverityWarning, 17, `with: histories.settings may not hold every operation`},
+			},
+		},
+		{
+			name: "a model given only the operations it has by an expression",
+			workflow: `name: histories
+jobs:
+- name: J
+  steps:
+  - name: Write
+    uses: hello
+    with: {name: x}
+    history: {name: stock, op: write, value: 1}
+  - name: Read
+    uses: hello
+    with: {name: x}
+    history: {name: stock, op: read, value: 1}
+  - name: Check
+    uses: consistency
+    with:
+      model: counter
+      history: '{{ filter(histories.stock, .op == "read") }}'
+`,
+		},
+		{
 			name: "a key history does not take",
 			workflow: `name: histories
 jobs:

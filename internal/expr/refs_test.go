@@ -77,3 +77,24 @@ func TestRefsAndCallsTemplateLookAtKeys(t *testing.T) {
 		t.Error("CallsTemplate() = false, want the call in a key found")
 	}
 }
+
+func TestExprRefs(t *testing.T) {
+	tests := []struct {
+		input   string
+		keys    []string
+		dynamic bool
+	}{
+		{"histories.settings", []string{"settings"}, false},
+		{`filter(histories["stock"], .op == "read")`, []string{"stock"}, false},
+		{"histories[vars.which]", nil, true},
+		{"len(histories) > 0", nil, true},
+		{"vars.n", nil, false},
+		{"histories.", nil, false},
+	}
+	for _, tt := range tests {
+		keys, dynamic := ExprRefs(tt.input, "histories")
+		if !slices.Equal(keys, tt.keys) || dynamic != tt.dynamic {
+			t.Errorf("ExprRefs(%q) = %v, %v, want %v, %v", tt.input, keys, dynamic, tt.keys, tt.dynamic)
+		}
+	}
+}
