@@ -44,18 +44,25 @@ func (c *checker) checkHistories() {
 	// complete reports e when the history called name may not hold every
 	// operation by the time e reads it.
 	complete := func(e exprAt, name string) {
+		// The runs of a job that repeats with async overlap, so a step of
+		// one run may read before an earlier step of another has recorded.
+		repeat := c.wf.Jobs[e.job].Repeat
+		overlaps := repeat != nil && repeat.Async
 		for _, r := range recorders[name] {
 			// A job's skipif is read before its steps, at step -1.
-			if r.job == e.job && r.step < e.step {
+			if r.job == e.job && r.step < e.step && !overlaps {
 				continue
 			}
 			if r.job != e.job && needs[e.job][r.job] {
 				continue
 			}
 			var why string
-			if r.job == e.job {
+			switch {
+			case r.job == e.job && overlaps:
+				why = fmt.Sprintf("%s records it in runs of this job that overlap, as it repeats with async; read it in a job that needs this one", c.stepWhere(r.job, r.step))
+			case r.job == e.job:
 				why = fmt.Sprintf("%s records it after this step", c.stepWhere(r.job, r.step))
-			} else {
+			default:
 				why = fmt.Sprintf("%s records it, in a job this one does not need; %s", c.stepWhere(r.job, r.step), c.needIt(r.job))
 			}
 			c.addOnce(SeverityWarning, e.path, e.where, "%s: histories.%s may not hold every operation, as %s", e.field, name, why)
@@ -99,10 +106,16 @@ func (c *checker) checkHistories() {
 // recordsAfter reports whether r records only once the step at index j of
 // the job at index i has read the histories, so that what r records is not
 // in what the step reads: r is a later step of the same job, which does not
-// repeat, or a step of a job that needs that job.
+// repeat, or the step itself, which records once its action has returned,
+// when no earlier attempt or entry of its iteration recorded; or a step of a job that
+// needs that job.
 func (c *checker) recordsAfter(r recorder, i, j int, needs []map[int]bool) bool {
 	if r.job == i {
-		return r.step > j && c.wf.Jobs[i].Repeat == nil
+		if c.wf.Jobs[i].Repeat != nil {
+			return false
+		}
+		st := c.wf.Jobs[i].Steps[j]
+		return r.step > j || r.step == j && st.Retry == nil && len(st.Iteration.Entries) <= 1 && st.Iteration.Expr == ""
 	}
 	return needs[r.job][i]
 }

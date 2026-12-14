@@ -329,6 +329,48 @@ jobs:
 			},
 		},
 		{
+			name: "a history read in runs of a job that overlap",
+			workflow: `name: histories
+jobs:
+- name: J
+  repeat: {count: 2, interval: 1ms, async: true}
+  steps:
+  - name: Write
+    uses: hello
+    with: {name: x}
+    history: {name: settings, op: write, value: x}
+  - name: Check
+    uses: consistency
+    with:
+      model: register
+      history: "{{ histories.settings }}"
+`,
+			want: []want{
+				{SeverityWarning, 14, `with: histories.settings may not hold every operation, as job 0 "J", step 0 "Write" records it in runs of this job that overlap, as it repeats with async; read it in a job that needs this one`},
+			},
+		},
+		{
+			name: "a consistency step that records in the history it checks",
+			workflow: `name: histories
+jobs:
+- name: J
+  steps:
+  - name: Read
+    uses: hello
+    with: {name: x}
+    history: {name: stock, op: read, value: 1}
+  - name: Check
+    uses: consistency
+    with:
+      model: counter
+      history: "{{ histories.stock }}"
+    history: {name: stock, op: write, value: 1}
+`,
+			want: []want{
+				{SeverityWarning, 13, `with: histories.stock may not hold every operation, as job 0 "J", step 1 "Check" records it after this step`},
+			},
+		},
+		{
 			name: "a key history does not take",
 			workflow: `name: histories
 jobs:
