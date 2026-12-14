@@ -195,6 +195,7 @@ func Check(path string, opts CheckOptions) ([]Finding, error) {
 	c.checkVarsTemplates()
 	c.reportJobProblems(problems)
 	c.checkOutputs()
+	c.checkHistories()
 	c.checkNames()
 	c.checkResults()
 	c.checkTypes()

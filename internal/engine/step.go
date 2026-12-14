@@ -38,6 +38,7 @@ type Step struct {
 	Outputs   map[string]string `yaml:"outputs,omitempty"`
 	Retry     *StepRetry        `yaml:"retry,omitempty"`
 	Timeout   Interval          `yaml:"timeout,omitempty"`
+	History   *StepHistory      `yaml:"history,omitempty"`
 }
 
 // stepRun is one run of a step: with one entry of its iteration, in one run
@@ -230,6 +231,12 @@ func (st *stepRun) executeSingleAction(runner ActionRunner, expW map[string]any,
 	// rather than run on unseen.
 	opts := RunOptions{Verbose: jCtx.Verbose, Trace: jCtx.Trace, Quiet: quiet, Masker: masker, BaseDir: jCtx.baseDir, cleanups: jCtx.cleanups, ctx: ctx}
 	call := sdk.Call{With: expW, State: jCtx.states.Get(st.Uses), Step: st.stepInfo(jCtx), Guard: jCtx.Guard, Actions: jCtx.actions, Processes: &sdk.Processes{}, Contract: &sdk.Contract{}, Prompter: jCtx.stepPrompter()}
+	// The attempt is recorded in the step's history, when it has one, from
+	// just before the action runs to when its result comes back.
+	hist := st.beginHistory()
+	if hist != nil {
+		hist.start = time.Now()
+	}
 	go func() {
 		defer done()
 		ret, state, err := runner.Run(st.Uses, call, opts)
@@ -247,21 +254,34 @@ func (st *stepRun) executeSingleAction(runner ActionRunner, expW map[string]any,
 	st.contract = nil
 	select {
 	case res := <-resultCh:
+		end := time.Now()
 		// An action stopped for the timeout can return before the timeout
 		// is seen here, with an error that says less, even before ctx's own
 		// timer has gone off.
-		if d, _ := ctx.Deadline(); res.err != nil && !time.Now().Before(d) {
+		if d, _ := ctx.Deadline(); res.err != nil && !end.Before(d) {
+			st.endHistory(jCtx, hist, end, false, ActionResult{})
 			return ActionResult{}, timedOut
 		}
 		if res.err != nil {
+			// What a guard refused may have been sent all the same, as a
+			// request whose redirect it refused was, so a refusal is
+			// recorded as an operation that did not end, as any other
+			// error is. A refusal fails the run whatever the check finds.
+			st.endHistory(jCtx, hist, end, false, ActionResult{})
 			return ActionResult{}, res.err
 		}
+		r := ReadActionResult(res.ret)
+		// A credential the response hands out is learned before the
+		// history, which other jobs can read and print, holds it.
+		jCtx.Printer.Masker().Learn(r.Res)
+		st.endHistory(jCtx, hist, end, true, r)
 		if err := jCtx.states.Set(st.Uses, res.state); err != nil {
 			return ActionResult{}, err
 		}
 		st.contract = res.contract
-		return ReadActionResult(res.ret), nil
+		return r, nil
 	case <-ctx.Done():
+		st.endHistory(jCtx, hist, time.Now(), false, ActionResult{})
 		return ActionResult{}, timedOut
 	}
 }
@@ -317,9 +337,10 @@ func (st *stepRun) executeActionWithRetry(runner ActionRunner, expW map[string]a
 
 		if err != nil {
 			// A step without a test is retried only once a contract has
-			// shown that something checks it. What the guard refused is
-			// refused again, so it is not retried.
-			if (st.Test == "" && attempt == 1) || sdk.IsRefused(err) {
+			// shown that something checks it, or the action has, by
+			// failing it as a check. What the guard refused is refused
+			// again, so it is not retried.
+			if (st.Test == "" && attempt == 1 && !sdk.IsCheckFailed(err)) || sdk.IsRefused(err) {
 				return result, err
 			}
 			// Action execution failed, retry
@@ -336,8 +357,12 @@ func (st *stepRun) executeActionWithRetry(runner ActionRunner, expW map[string]a
 		st.processActionResult(result, jCtx)
 
 		// A step that nothing checks runs once, as there is nothing a
-		// retry could wait for.
+		// retry could wait for. One whose action failed it as a check
+		// before has been retried, which is told of as a test's retry is.
 		if !st.checked() {
+			if attempt > 1 {
+				st.retryAttempt = attempt
+			}
 			return result, nil
 		}
 
@@ -392,7 +417,7 @@ func (st *stepRun) handleActionError(err error, name string, jCtx *JobContext) {
 		switch kind {
 		case outcome.FailureTemplate:
 			jCtx.Printer.PrintError("Template evaluation failed: %v", err)
-		case outcome.FailureRefused:
+		case outcome.FailureRefused, outcome.FailureCheck:
 			jCtx.Printer.PrintError("%v", err)
 		default:
 			jCtx.Printer.PrintError("Action execution failed: %v", err)
@@ -811,8 +836,9 @@ func (st *stepRun) bindContext(j JobContext, override map[string]any) {
 	}
 
 	// The notes are those final when the step is reached, the same for its
-	// vars and for the rest of it.
+	// vars and for the rest of it, and so are the histories.
 	noteList := j.noteSnapshot()
+	histories := j.historySnapshot()
 
 	// Create context for step vars evaluation
 	evalCtx := StepContext{
@@ -820,6 +846,7 @@ func (st *stepRun) bindContext(j JobContext, override map[string]any) {
 		Outputs:     outputs,
 		RepeatIndex: j.RepeatCurrent,
 		Notes:       noteList,
+		Histories:   histories,
 		Job:         JobState{Failed: j.Failed},
 	}
 
@@ -853,6 +880,7 @@ func (st *stepRun) bindContext(j JobContext, override map[string]any) {
 		Outputs:     outputs,
 		RepeatIndex: j.RepeatCurrent,
 		Notes:       noteList,
+		Histories:   histories,
 		Job:         evalCtx.Job,
 	}
 }
@@ -1029,6 +1057,9 @@ func (st *stepRun) updateCounter(jCtx *JobContext, name string, update func(*out
 func failureKindOf(err error) string {
 	if sdk.IsRefused(err) {
 		return outcome.FailureRefused
+	}
+	if sdk.IsCheckFailed(err) {
+		return outcome.FailureCheck
 	}
 	var tErr *expr.TemplateError
 	var fErr *expr.FieldError

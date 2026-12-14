@@ -51,7 +51,9 @@ type Spec struct {
 	WithFields bool
 	// NeedsNoCheck says that a step of the action passes without a test, as
 	// one of an action that does nothing that could fail does: it is there
-	// for its echo, or to publish what it is given.
+	// for its echo, or to publish what it is given. So does one of an action
+	// that fails by itself when what it checks does not hold, as the
+	// consistency action does.
 	NeedsNoCheck bool
 	// Required are the keys of with the action cannot run without, each as
 	// the keys that stand for one another, of which one is enough. An action

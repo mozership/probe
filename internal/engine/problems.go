@@ -84,6 +84,11 @@ func (j *Job) problems(jp, where string) []Problem {
 		for _, key := range slices.Sorted(maps.Keys(st.Outputs)) {
 			out = append(out, expressionProblems(sp+".outputs."+key, sw, "outputs."+key, st.Outputs[key])...)
 		}
+		if h := st.History; h != nil {
+			out = append(out, TemplateProblems(sp+".history.value", sw, "history.value", h.Value)...)
+			out = append(out, TemplateProblems(sp+".history.key", sw, "history.key", h.Key)...)
+			out = append(out, expressionProblems(sp+".history.ok", sw, "history.ok", h.OK)...)
+		}
 	}
 	return out
 }

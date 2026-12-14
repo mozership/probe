@@ -143,12 +143,19 @@ type callCountingRunner struct {
 	contractFunc func(count int) *sdk.ContractCheck
 	callCount    *int
 	err          error
+	// errFunc is the error of each call, or nil for none.
+	errFunc func(count int) error
 }
 
 func (r *callCountingRunner) Run(name string, call sdk.Call, opts RunOptions) (map[string]any, map[string]any, error) {
 	*r.callCount++
 	if r.err != nil {
 		return nil, nil, r.err
+	}
+	if r.errFunc != nil {
+		if err := r.errFunc(*r.callCount); err != nil {
+			return nil, nil, err
+		}
 	}
 	if r.contractFunc != nil {
 		if check := r.contractFunc(*r.callCount); check != nil {

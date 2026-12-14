@@ -111,20 +111,22 @@ func (c *checker) checkTypes() {
 			prefix = fmt.Sprintf("jobs[%d].steps[%d].", e.job, e.step)
 		}
 		field := strings.TrimPrefix(e.path, prefix)
-		template := e.field != "test" && e.field != "skipif" && !strings.HasPrefix(e.field, "outputs.")
+		template := e.field != "test" && e.field != "skipif" && e.field != "history.ok" && !strings.HasPrefix(e.field, "outputs.")
 		var names map[string]expr.Shape
 		// The name of a job is evaluated against the job, whose fields are
 		// not those of a step, so only what it writes is known.
 		if e.step >= 0 || e.field != "name" {
 			names = stepShapes
 		}
-		if e.step >= 0 && readsResult(e.field) {
+		if e.step >= 0 && e.result {
 			names = c.resultShapes(c.wf.Jobs[e.job].Steps[e.step])
 		}
 		var outcome string
 		switch {
 		case e.field == "test":
 			outcome = "so the step fails"
+		case e.field == "history.ok":
+			outcome = "so the operation is recorded with an error, which the check refuses"
 		case e.field == "skipif" && e.step >= 0:
 			outcome = "so the step is not skipped, whatever it comes to"
 		case e.field == "skipif":

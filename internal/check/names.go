@@ -131,7 +131,7 @@ func (c *checker) checkResults() {
 			return
 		}
 		st := c.wf.Jobs[e.job].Steps[e.step]
-		if !readsResult(e.field) {
+		if !e.result {
 			for _, name := range expr.Names(e.input) {
 				if name == "res" || name == "req" {
 					add(SeverityError, e, "%s is empty here, as the step has not run yet when its %s is evaluated; %s is read by the step's test, echo and outputs", name, e.field, name)

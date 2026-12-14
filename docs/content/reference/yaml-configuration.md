@@ -632,6 +632,7 @@ A step definition takes the properties below.
 | `timeout` | Duration | No | Step timeout (default 5m). An action still running then is stopped, and the step fails |
 | `iteration` | Array or template | No | Run the step once per entry, exposed as `vars` |
 | `retry` | Object | No | Retry the step on failure |
+| `history` | Object | No | Record each attempt as an operation in a history; see [`history`](#history) |
 
 The key is `uses`, not `action`, and the conditional key is `skipif`, not `if`.
 
@@ -753,6 +754,58 @@ steps:
 - An iteration takes up to 1,048,576 entries; a longer list fails the step.
 - In a job with [`repeat`](#repeat), the template is evaluated in each run and may come to another number of entries in each. Each entry is counted by its place in the list, and the steps after it as themselves. A run in which the list has no entry counts as neither a success nor a failure of the step, as a run a [`fail_fast`](#fail_fast) job did not run it in does.
 
+#### `history`
+
+`history` records each attempt of the step as an operation on a value of the service under test, under a name, so that a later step can check, with the [consistency](/reference/actions/consistency) action, that what every job saw could have happened in some order.
+
+| Property | Type | Required | Description |
+|----------|------|----------|-------------|
+| `name` | String | Yes | The history the operation goes in, read as `histories.<name>` |
+| `op` | String | Yes | `read`, `write`, `add` or `remove` |
+| `value` | Any | No | The value written, added or removed, evaluated before the attempt; or the value read, evaluated from the result, so that it can read `res` |
+| `key` | Any | No | What the value is of, such as a user's id, evaluated before the attempt. Operations of different keys are checked apart |
+| `ok` | Expression | No | Whether the operation took effect, from the result, as `res.code == 200`. Defaults to whether the action returned |
+
+```yaml
+vars:
+  id: "42"
+jobs:
+  - name: Writer
+    id: writer
+    steps:
+      - name: Change the plan
+        uses: http
+        with:
+          url: http://localhost:8080
+          put: /users/{{ vars.id }}
+          headers:
+            content-type: application/json
+          body:
+            plan: pro
+        test: res.code == 200
+        history:
+          name: plans
+          op: write
+          key: "{{ vars.id }}"
+          value: pro
+          ok: res.code == 200
+  - name: Verify
+    needs: [writer]
+    always: true
+    steps:
+      - name: The plans act as one value each
+        uses: consistency
+        with:
+          model: register
+          history: "{{ histories.plans }}"
+```
+
+A template in `value` and `key` keeps the type of what it gives, as `"{{ res.body.count }}"` gives a number.
+
+Each attempt is one operation, with when it started and when it ended, and with the job, step, run of a [`repeat`](#repeat) and attempt of a [`retry`](#retry) it was. One that took effect has ended. One whose `ok` is false, one that timed out, and one whose action failed may or may not have taken effect, and are recorded as not ended: a write, an add or a remove may have taken effect at any time after it started, or never. A read that did not end is left out, as it saw nothing. A `value` or `key` that cannot be evaluated, and an `ok` that is not a boolean, fail the step.
+
+A step reads every history recorded so far as `histories`, a map from each name to its list of operations. A history a step of the workflow records in is there from the start, as an empty list until an operation is recorded in it. Jobs run at once, so read them in a job that `needs` the others, with [`always`](#always), so that it runs however they ended. A step of an [embedded](/reference/actions/embedded) job cannot record a history.
+
 ### `include`
 
 An entry of `steps` that has only `include` is replaced by the steps of the file it names. A large workflow can keep the steps of its jobs in files of their own, while the jobs, and what each `needs`, stay in the workflow file, where the order they run in is read in one place.
@@ -832,6 +885,7 @@ Inside a step, an expression sees exactly these names:
 | `outputs` | Object | Outputs published by earlier steps |
 | `repeat_index` | Integer | Current index when the job repeats, from 0, the `warmup` runs included |
 | `notes` | Array | What the actions of earlier steps left for people; see [Notes](#notes) |
+| `histories` | Object | The operations steps have recorded so far, by the name of their history; see [`history`](#history) |
 | `job` | Object | The run of the job so far: `job.failed` is whether a step before this one failed; see [After a Failure](#after-a-failure) |
 
 There is no `env`, `jobs` or `steps` in this context. The [`outputs`](#outputs) of the workflow read only `vars` and `outputs`.

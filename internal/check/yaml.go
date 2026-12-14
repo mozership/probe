@@ -24,6 +24,7 @@ var (
 	jobKeys      = yamlKeys(reflect.TypeFor[engine.Job]())
 	stepKeys     = yamlKeys(reflect.TypeFor[engine.Step]())
 	retryKeys    = yamlKeys(reflect.TypeFor[engine.StepRetry]())
+	historyKeys  = yamlKeys(reflect.TypeFor[engine.StepHistory]())
 	repeatKeys   = yamlKeys(reflect.TypeFor[engine.Repeat]())
 )
 
@@ -108,8 +109,14 @@ func (c *checker) walkWorkflow(body ast.Node) {
 					j++
 					c.keys(step, sp, where, stepKeys, func(key string, value ast.Node) {
 						switch key {
+						// A value an alias names is checked as the one
+						// it names, as it is read.
 						case "retry":
-							c.keys(value, sp+".retry", where, retryKeys, nil)
+							c.keys(engine.Resolve(body, value), sp+".retry", where, retryKeys, nil)
+						case "history":
+							value = engine.Resolve(body, value)
+							c.keys(value, sp+".history", where, historyKeys, nil)
+							c.noteLines(sp+".history", value)
 						case "with", "vars", "outputs":
 							c.noteLines(sp+"."+key, value)
 						}

@@ -169,8 +169,12 @@ func IsRefused(err error) bool {
 var refusedInfo = &errdetails.ErrorInfo{Domain: "probe", Reason: "GUARD_REFUSED"}
 
 // toStatus turns a Refused error into the gRPC status that carries it to
-// the runner, marked as a refusal, and leaves any other error as it is.
+// the runner, marked as a refusal, and a CheckFailed error into one marked
+// as a failed check, and leaves any other error as it is.
 func toStatus(err error) error {
+	if IsCheckFailed(err) {
+		return checkFailedStatus(err)
+	}
 	var r *Refused
 	if !errors.As(err, &r) {
 		return err
@@ -182,11 +186,15 @@ func toStatus(err error) error {
 	return s.Err()
 }
 
-// fromStatus turns the gRPC status a Refused error was carried in back
-// into one, and leaves any other error as it is: a PermissionDenied without
-// the mark of a refusal stays an error of the action.
+// fromStatus turns the gRPC status a Refused or a CheckFailed error was
+// carried in back into one, and leaves any other error as it is: a
+// PermissionDenied without the mark of a refusal stays an error of the
+// action.
 func fromStatus(err error) error {
 	s, ok := status.FromError(err)
+	if ok && hasInfo(s, checkFailedInfo) {
+		return &CheckFailed{Reason: s.Message()}
+	}
 	if !ok || s.Code() != codes.PermissionDenied {
 		return err
 	}

@@ -2,11 +2,13 @@ package engine
 
 import (
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/mozership/probe/internal/outcome"
+	"github.com/mozership/probe/sdk"
 )
 
 func TestRunExitCode(t *testing.T) {
@@ -30,6 +32,8 @@ func TestRunExitCode(t *testing.T) {
 		{"config wins over everything", true, []string{outcome.FailureAction, failureConfig, outcome.FailureAssertion}, ExitConfigError},
 		{"refused", true, []string{outcome.FailureRefused}, ExitConfigError},
 		{"refused wins over an action error", true, []string{outcome.FailureAction, outcome.FailureRefused}, ExitConfigError},
+		{"check", true, []string{outcome.FailureCheck}, ExitTestFailed},
+		{"action wins over a check", true, []string{outcome.FailureCheck, outcome.FailureAction}, ExitActionError},
 	}
 
 	for _, tt := range tests {
@@ -84,6 +88,7 @@ func TestWorkflow_ExitCode(t *testing.T) {
 		"res": map[string]any{"code": 200},
 	})
 	runner.SetError("down", errors.New("connection refused"))
+	runner.SetError("unmet", fmt.Errorf("checking: %w", sdk.FailCheck("no order gives the reads")))
 
 	step := func(name, uses, test string) *Step {
 		return &Step{Name: name, Uses: uses, Test: test}
@@ -113,6 +118,11 @@ func TestWorkflow_ExitCode(t *testing.T) {
 			name: "an action errors",
 			jobs: []Job{{Name: "a", Steps: []*Step{step("s", "down", "res.code == 200")}}},
 			want: ExitActionError,
+		},
+		{
+			name: "what an action checked does not hold",
+			jobs: []Job{{Name: "a", Steps: []*Step{step("s", "unmet", "")}}},
+			want: ExitTestFailed,
 		},
 		{
 			name: "an action error in one job and a false test in another",

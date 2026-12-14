@@ -190,7 +190,7 @@ func junitFailure(st Step) (failure, errElem *junitProblem) {
 
 	p.Message = st.Failure.Message
 	p.Type = st.Failure.Kind
-	if st.Failure.Kind == FailureAssertion || st.Failure.Kind == FailureContractResponse {
+	if st.Failure.Kind == FailureAssertion || st.Failure.Kind == FailureContractResponse || st.Failure.Kind == FailureCheck {
 		return p, nil
 	}
 	return nil, p

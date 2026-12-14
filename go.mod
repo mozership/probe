@@ -3,6 +3,7 @@ module github.com/mozership/probe
 go 1.26.12
 
 require (
+	github.com/anishathalye/porcupine v1.3.1
 	github.com/briandowns/spinner v1.23.2
 	github.com/bufbuild/protocompile v0.14.1
 	github.com/expr-lang/expr v1.17.8

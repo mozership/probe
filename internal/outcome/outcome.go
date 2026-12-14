@@ -138,6 +138,7 @@ const (
 	FailureContractResponse = report.FailureContractResponse
 	FailureContractRequest  = report.FailureContractRequest
 	FailureRefused          = report.FailureRefused
+	FailureCheck            = report.FailureCheck
 )
 
 // Failure describes a failed step without terminal formatting, so that

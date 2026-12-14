@@ -30,6 +30,35 @@ type refFinder struct {
 	dynamic bool
 }
 
+// Member returns the key input reads from the object name, when input is no
+// more than that read with a constant key, as name.key or name['key'].
+func Member(input, name string) (string, bool) {
+	tree, err := parser.Parse(input)
+	if err != nil {
+		return "", false
+	}
+	m, ok := tree.Node.(*ast.MemberNode)
+	if !ok || m.Optional {
+		return "", false
+	}
+	if id, ok := m.Node.(*ast.IdentifierNode); !ok || id.Value != name {
+		return "", false
+	}
+	key, ok := m.Property.(*ast.StringNode)
+	if !ok {
+		return "", false
+	}
+	return key.Value, true
+}
+
+// ExprRefs is Refs of input, an expression rather than a value that holds
+// templates.
+func ExprRefs(input, name string) (keys []string, dynamic bool) {
+	f := &refFinder{name: name, seen: map[string]bool{}}
+	f.expression(input)
+	return f.keys, f.dynamic
+}
+
 func (f *refFinder) value(v any) {
 	switch v := v.(type) {
 	case string:

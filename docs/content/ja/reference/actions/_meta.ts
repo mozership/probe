@@ -10,6 +10,7 @@ export default {
   file: 'FILE',
   hello: 'HELLO',
   embedded: 'EMBEDDED',
+  consistency: 'CONSISTENCY',
   '-- external': { type: 'separator', title: '外部' },
   agent: 'AGENT',
   android: 'ANDROID',

@@ -128,6 +128,9 @@ const (
 	// The guard of the run, such as --read-only, refused what the step was
 	// to do.
 	FailureRefused = "refused"
+	// What the action checked did not hold, such as a history the
+	// consistency action found could not have happened.
+	FailureCheck = "check"
 )
 
 // Report is the result of a workflow run in a form meant for machines: the

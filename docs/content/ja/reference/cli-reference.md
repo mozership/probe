@@ -194,6 +194,7 @@ PROBE_OUTPUT=stream probe workflow.yml
 | `contract_response` | OpenAPIドキュメントなど、アクションが照合した契約にレスポンスが違反した | `<failure>` |
 | `refused` | `--read-only`など、実行のガードがステップの操作を拒否した | `<error>` |
 | `contract_request` | アクションが照合した契約にリクエストが違反した。OpenAPIドキュメントが許可しないものをワークフローが送った | `<error>` |
+| `check` | アクションが検査したことが成り立たなかった。[consistency](/ja/reference/actions/consistency)アクションが、ありえない履歴を見つけた場合など | `<failure>` |
 
 `repeat`付きのジョブのステップは、1回でも失敗すれば失敗として扱い、成功した回数と、最初に失敗した回の理由を記録します。あわせて、アクションにかかった時間の分布を記録します。`json`では`latency`として、数えた回数、最小値、平均値、最大値、50、90、95、99パーセンタイルを、ミリ秒単位で記録します。`markdown`の表には、平均値を除く同じ項目を載せます。アクションが時間を返した回はすべて数え、テストが失敗した回も含みます。アクションを実行できなかった回と、ステップがスキップされた回は数えません。パーセンタイルは最近接順位法によるもので、指定した割合の回がその時間以内に収まった時間を表します。そのため、値は必ず実際にかかった時間のどれかになります。`repeat.warmup`の回はどちらにも数えず、`json`ではその回数を`warmup`として記録します。[`repeat.test`](/ja/reference/yaml-configuration#全回に対するテスト)のあるジョブは、そのテストだけで成否が決まります。ステップは各回の結果では失敗しません。`json`ではテストをジョブの`repeat_test`として記録し、その`status`と、失敗した場合は`failure`を含めます。`failure`の種類は`assertion`、`test_error`、`test_type`のいずれかです。[`repeat.baseline_test`](/ja/reference/yaml-configuration#以前の実行と比べるテスト)のあるジョブは、同じ形でそれを`baseline_test`として記録します。評価しなかった場合は、`status`を`skipped`とし、その理由を`reason`に記録します。アクションがレスポンスに`dump: false`を設定した場合は、端末と同じくレポートにもリクエストとレスポンスを含めません。
 
@@ -470,7 +471,7 @@ probe check base.yml staging.yml
 workflow.yml:10: error: job 0 "Users", step 0 "Log in": unknown key "tset"; did you mean "test"?
 workflow.yml:14: error: job 0 "Users", step 1 "Read": unknown action "htp"; did you mean "http"?
 workflow.yml:18: error: job 0 "Users", step 1 "Read": with: outputs.login.tokn is not published: step "login" publishes token
-workflow.yml:21: error: job 0 "Users", step 1 "Read": test: steps is not defined; it can read job, notes, outputs, repeat_index, report, req, res, rt, status and vars; what an earlier step publishes is read under outputs
+workflow.yml:21: error: job 0 "Users", step 1 "Read": test: steps is not defined; it can read histories, job, notes, outputs, repeat_index, report, req, res, rt, status and vars; what an earlier step publishes is read under outputs
 workflow.yml:39: warning: job 1 "Other", step 0 "Reads users": with: outputs.login.token may not be published yet: job "Other" does not need job "Users", whose step publishes it
 workflow.yml:40: warning: job 1 "Other", step 0 "Reads users": with: vars.api_url is not defined by the workflow, so it is nil unless --var gives it; did you mean "API_URL"?
 
@@ -479,14 +480,14 @@ workflow.yml:40: warning: job 1 "Other", step 0 "Reads users": with: vars.api_ur
 
 **エラー**として報告するもの:
 
-- ワークフロー、ジョブ、ステップ、`retry`、`repeat`が受け付けないキー。実行時は無視されます。後に読むファイルのためにYAMLのアンカーを持つキーは対象外です
+- ワークフロー、ジョブ、ステップ、`retry`、`history`、`repeat`が受け付けないキー。実行時は無視されます。後に読むファイルのためにYAMLのアンカーを持つキーは対象外です
 - `name`がない、IDが重複しているなど、実行時に読み込みを拒否されるもの
 - 組み込みでも外部でもないアクション、解析できない外部アクションの指定
 - ステップの`with`やジョブの`defaults`にある、組み込みアクションが受け付けないキー。アクションはそれを無視します（`body`のつもりの`bdoy`など）。また、どのアクションの名前でもない`defaults`。どのステップにも効きません。確かめるのは直下のキーだけで、`headers`のようなマップの中のキーは確かめません。テンプレートを含むキー、外部アクション、どんなキーも受け付ける`hello`は対象外です
 - ステップの`with`やジョブの`defaults`で、値の候補が決まっているキーに書いた、組み込みアクションが受け付けない値。fileアクションの`op: remove`（受け付けるのは`read`、`write`、`append`、`delete`）などです。確かめるキーは、fileアクションの`op`とsmtpアクションの`starttls`です。`starttls`は大文字と小文字を区別しません。外部アクションは、[`action.yml`](/ja/guide/concepts/actions#actionyml)の`choices`でそのようなキーを宣言します。数値や真偽値は、アクションに渡す文字列として比べ、値の前後の空白は除いて比べます。実行時に決まるテンプレートを含む値と、既定値を使う空の値は対象外です
 - `defaults`をまとめた`with`に、組み込みアクションが実行に必要なキーがないステップ。sshアクションの`host`や、httpアクションのメソッド（`method`か、`get`などの省略形で指定）などです。テンプレートを含むキーが`with`にあるステップは対象外です
 - ステップの`test`、`echo`、`outputs`が読む`res`や`req`のフィールドのうち、組み込みアクションが返さないもの。nilになります。httpアクションの`res.status_code`などです（ステータスコードは`res.code`）。本文のあるアクションにランナーが加える`res.rawbody`と、`stdout`のあるアクションに加える`res.json`もフィールドに含みます。helloアクションのステップの`res`は、その`with`のキーと`status`、`dump`です。`req`は`with`のキーです。確かめるのは最上位だけです。`res.body`のようなフィールドの中はデータだからです。`res[k]`のように実行時に決まるキーで読むフィールドは確かめません
-- ステップの`name`、`with`、`vars`、`iteration`、`wait`、`skipif`で読む`res`や`req`。これらはステップの実行前に評価されるので、空のまま読みます
+- ステップの`name`、`with`、`vars`、`iteration`、`wait`、`skipif`、`history`の`key`、`read`以外の`history`の`value`で読む`res`や`req`。これらはステップの実行前に評価されるので、空のまま読みます
 - どのジョブも指していない`needs`、循環する`needs`
 - 実行時に拒否されるステップID
 - 解析できない式（`test`、`skipif`、`outputs`、`repeat.test`、`repeat.baseline_test`）とテンプレート（`name`、`with`、`vars`、`echo`）。`test: "{{ res.code == 200 }}"`のようにテンプレートとして書いた式には、`{{ }}`なしで書くよう伝えます
@@ -494,12 +495,14 @@ workflow.yml:40: warning: job 1 "Other", step 0 "Reads users": with: vars.api_ur
 - `baseline`を読む`repeat.test`。`baseline`を読めるのは`repeat.baseline_test`だけ
 - `baseline.steps`の下のステップやフィールドを、`baseline.steps[vars.id]`のように実行時に決まるキーで読む`repeat.baseline_test`
 - どのステップも公開していない出力、そのステップが公開していない出力、そのステップが公開する前に読む出力（同じジョブの前のステップから読む場合など）の参照
-- 式やテンプレートが読む名前のうち、読める場所にないもの。読んだところで失敗します。ステップの`name`、`with`、`vars`、`iteration`、`test`、`echo`ではステップが失敗し、`skipif`、`wait`、出力ではエラーを表示してそれを無視するので、ステップは書いていないかのように実行されます。ステップが読めるのは`vars`、`outputs`、`res`、`req`、`rt`、`status`、`report`、`repeat_index`、`notes`、`job`なので、ステップの`test`の`steps.login.code`、`nil`のつもりの`null`、ステップの`with`の`{{API_TOKEN}}`を報告します。環境変数を読めるのはワークフローの`vars`だけです。繰り返すジョブのテストが読めるのは`vars`、`steps`、`baseline`です。ジョブの`name`とワークフローの`vars`のテンプレートは、この確認の対象外です
+- `histories.<name>`として読む履歴のうち、どのステップも記録していないもの。また、検査する履歴にステップが記録する操作を`model`が持たない[consistency](/ja/reference/actions/consistency)アクションのステップ。アクションはその履歴を拒否します
+- 式やテンプレートが読む名前のうち、読める場所にないもの。読んだところで失敗します。ステップの`name`、`with`、`vars`、`iteration`、`test`、`echo`ではステップが失敗し、`skipif`、`wait`、出力ではエラーを表示してそれを無視するので、ステップは書いていないかのように実行されます。ステップが読めるのは`vars`、`outputs`、`res`、`req`、`rt`、`status`、`report`、`repeat_index`、`notes`、`histories`、`job`なので、ステップの`test`の`steps.login.code`、`nil`のつもりの`null`、ステップの`with`の`{{API_TOKEN}}`を報告します。環境変数を読めるのはワークフローの`vars`だけです。繰り返すジョブのテストが読めるのは`vars`、`steps`、`baseline`です。ジョブの`name`とワークフローの`vars`のテンプレートは、この確認の対象外です
 - 読む値の種類から、必ずうまくいかないとわかる式やテンプレート。受け付けない値を渡した演算子（`"id-" + 1`など。失敗します。文字列としてつなぐなら`"id-" + string(1)`と書きます）、決して等しくならない値の比較（`res.code == "200 OK"`など。httpアクションのステータスコードは数値で、ステータス行は`res.status`です）、真偽値以外になる`test`、`skipif`、`repeat.test`、`repeat.baseline_test`（`test: res.code`など。ステップは失敗し、`skipif`ではステップやジョブはスキップされません）です。種類がわかるのは、式に書いた値（`1`や`"id-"`など）、式の関数が返す値（`len()`など）、`res`と`req`以外にステップが読む値（`status`や`rt.sec`など）、各組み込みアクションが宣言する`res`と`req`のフィールド（httpアクションの`res.code`や`res.status`など）です。[`--var`](#--var)が文字列で与える`vars`、`outputs`、`res.body`のようなフィールドの中、外部アクションのフィールドには何でも入りうるので、それを読む式は確かめません。真偽値以外を渡すと失敗せずにその値になる`and`と`or`も確かめません。数値は整数か小数かを区別せずに確かめるので、`rt.sec % 1`のように小数のときだけ失敗するものは報告しません
 
 **警告**として報告するもの:
 
 - 読む側のジョブが直接にも間接にも`needs`で指定していないジョブの出力の参照。まだ公開されていないかもしれません
+- 記録するジョブを直接にも間接にも`needs`で指定していないジョブ、または同じジョブで記録するステップより前に読む履歴。すべての操作がそろっていないかもしれません。また、どのステップも読まない履歴
 - 意図どおりに読めない出力。ほかのステップも公開している名前をidのないステップが公開した場合は、その値を読めません。複数のステップが公開する名前を`outputs.<name>`のように名前だけで読む場合は、最初に公開したステップの値になります。値を公開するステップのidと同じ名前の出力では、`outputs.<name>`はそのステップの出力と値のうち先に公開されたほうになります。同じ名前でも、`outputs.<id>.<name>`のようにステップのidを通して読む場合は警告しません
 - 何も検証していないステップ。`test`がなく、何も失敗しないhelloアクションのステップでもなく、httpアクションの`openapi`やgrpcアクションの`proto`のように契約との照合をアクションに求めてもおらず、ジョブの`repeat.test`と`repeat.baseline_test`のどちらも読んでいないもの
 - 外部アクションのステップが読む`res`のフィールドのうち、その`action.yml`の`res`が宣言していないもの。`res`を宣言していない`action.yml`のアクションは対象外です
