@@ -163,3 +163,11 @@ func TestBook_SinceCountsFromTheRun(t *testing.T) {
 		t.Errorf("Since of a nil book = %d, want 0", got)
 	}
 }
+
+func TestBook_NamesStartEmpty(t *testing.T) {
+	b := NewBook("settings")
+	list, ok := b.Snapshot()["settings"].([]any)
+	if !ok || list == nil || len(list) != 0 {
+		t.Errorf("Snapshot()[settings] = %#v, want an empty list", b.Snapshot()["settings"])
+	}
+}

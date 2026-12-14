@@ -221,9 +221,15 @@ type Book struct {
 	entries map[string][]any
 }
 
-// NewBook returns an empty Book for a run that starts now.
-func NewBook() *Book {
-	return &Book{started: time.Now(), entries: map[string][]any{}}
+// NewBook returns a Book for a run that starts now, which holds an empty
+// history for each of names, the histories the steps of the run record in,
+// so that one none of them recorded in is read as empty rather than nil.
+func NewBook(names ...string) *Book {
+	entries := make(map[string][]any, len(names))
+	for _, name := range names {
+		entries[name] = []any{}
+	}
+	return &Book{started: time.Now(), entries: entries}
 }
 
 // Since returns t as the time of an entry: the nanoseconds since the run

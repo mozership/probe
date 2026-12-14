@@ -3,6 +3,7 @@ package engine
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/mozership/probe/internal/expr"
@@ -122,4 +123,18 @@ func evalHistoryValue(ev *expr.Expr, field string, v any, env any) (any, error) 
 		return nil, err
 	}
 	return out[field], nil
+}
+
+// historyNames returns the names of the histories the steps of w record
+// in.
+func (w *Workflow) historyNames() []string {
+	var names []string
+	for _, job := range w.Jobs {
+		for _, st := range job.Steps {
+			if st != nil && st.History != nil && !slices.Contains(names, st.History.Name) {
+				names = append(names, st.History.Name)
+			}
+		}
+	}
+	return names
 }

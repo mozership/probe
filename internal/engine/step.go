@@ -271,6 +271,9 @@ func (st *stepRun) executeSingleAction(runner ActionRunner, expW map[string]any,
 			return ActionResult{}, res.err
 		}
 		r := ReadActionResult(res.ret)
+		// A credential the response hands out is learned before the
+		// history, which other jobs can read and print, holds it.
+		jCtx.Printer.Masker().Learn(r.Res)
 		st.endHistory(jCtx, hist, end, true, r)
 		if err := jCtx.states.Set(st.Uses, res.state); err != nil {
 			return ActionResult{}, err

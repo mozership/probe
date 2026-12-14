@@ -257,6 +257,16 @@ func TestHistory_NoneRecordedIsAnEmptyMap(t *testing.T) {
 	}
 }
 
+// TestHistory_NoneRecordedInIsEmpty reads a history whose steps recorded
+// nothing, as its read was not done, as an empty list rather than nil.
+func TestHistory_NoneRecordedInIsEmpty(t *testing.T) {
+	steps := []*Step{{Name: "Rejected read", Uses: "store",
+		History: &StepHistory{Name: "settings", Op: history.Read, Value: "{{ res.body.name }}", OK: "res.code == 201"}}}
+	if entries := runHistories(t, "settings", Job{ID: "j", Name: "J", Steps: steps}); len(entries) != 0 {
+		t.Errorf("entries = %+v, want none", entries)
+	}
+}
+
 func TestReadJobFile_RefusesAHistory(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "job.yml")
 	content := "name: Embedded\nsteps:\n- name: Write\n  uses: http\n  history:\n    name: settings\n    op: write\n    value: x\n"

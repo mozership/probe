@@ -290,7 +290,7 @@ func (r *workflowRun) newJobContext(vars map[string]any, reporter outcome.Report
 			runID:      r.id,
 			actions:    r.w.named,
 			notes:      newNoteBook(r.jobIDs(), p.Masker),
-			histories:  history.NewBook(),
+			histories:  history.NewBook(r.w.historyNames()...),
 		},
 		Vars:    vars,
 		Outputs: r.outputs,
