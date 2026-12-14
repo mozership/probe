@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/mozership/probe/internal/expr"
+	"github.com/mozership/probe/internal/history"
 )
 
 // exprAt is an expression of a job or a step, or one of the templates of
@@ -18,8 +19,11 @@ type exprAt struct {
 	job, step int
 	// late is whether it is read once the step has published its outputs,
 	// as test and echo are.
-	late  bool
-	input string
+	late bool
+	// result is whether it is read once the step's action has returned,
+	// and can read what it returned under res and req.
+	result bool
+	input  string
 }
 
 // eachExpr calls f with each expression of the jobs and their steps, and
@@ -48,7 +52,7 @@ func (c *checker) eachExpr(f func(exprAt)) {
 			}
 			sp := fmt.Sprintf("%s.steps[%d]", jp, j)
 			field := func(key string, late bool) exprAt {
-				return exprAt{path: sp + "." + key, where: c.stepWhere(i, j), field: key, job: i, step: j, late: late}
+				return exprAt{path: sp + "." + key, where: c.stepWhere(i, j), field: key, job: i, step: j, late: late, result: readsResult(key)}
 			}
 			expression := func(key string, late bool, input string) {
 				e := field(key, late)
@@ -66,6 +70,18 @@ func (c *checker) eachExpr(f func(exprAt)) {
 			}
 			expression("test", true, st.Test)
 			templates(field("echo", true), st.Echo)
+			if h := st.History; h != nil {
+				// The key, and the value of an operation other than a read,
+				// are evaluated before the attempt; the value of a read and
+				// ok, from what the action returned.
+				templates(field("history.key", false), h.Key)
+				value := field("history.value", false)
+				value.result = h.Op == history.Read
+				templates(value, h.Value)
+				ok := field("history.ok", false)
+				ok.result, ok.input = true, h.OK
+				f(ok)
+			}
 		}
 	}
 }
