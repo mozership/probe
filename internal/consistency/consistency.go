@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"math/big"
 	"slices"
 	"strconv"
 	"strings"
@@ -129,7 +130,6 @@ func Check(entries []history.Entry, opts Options) (Result, error) {
 	// The operations by key, in the order of the keys as they first come.
 	var keys []string
 	byKey := map[string][]porcupine.Operation{}
-	bound := map[string]float64{}
 	unended := map[string]int{}
 	var last int64
 	for i, e := range entries {
@@ -159,16 +159,6 @@ func Check(entries []history.Entry, opts Options) (Result, error) {
 		}
 		if _, ok := byKey[key]; !ok {
 			keys = append(keys, key)
-			if n, ok := m.init.(float64); ok {
-				bound[key] = math.Abs(n)
-			}
-		}
-		// The adds of a counter are summed in a float64, which they must
-		// not overflow, or a sum would come to an infinity no read gives.
-		if m.name == Counter && e.Op == history.Add {
-			if bound[key] += math.Abs(in.num); math.IsInf(bound[key], 0) {
-				return Result{}, fmt.Errorf("operation %d (%s): the adds of the counter come to more than a float64 can hold", i, where(e))
-			}
 		}
 		// One that did not end may take effect at any moment after it
 		// started: it is given an end after every other has ended.
@@ -330,15 +320,22 @@ func conflict(entries []history.Entry, key string, partition []porcupine.Operati
 type input struct {
 	op    string
 	value string
-	num   float64
+	// num is the number a counter adds.
+	num *big.Rat
 	// unknown is whether the operation did not end, and so may not have
 	// taken effect.
 	unknown bool
 }
 
 // model is one of Models. Its states compare with ==: the canonical form
-// of a register's value, a counter's number, and the canonical forms of a
-// set's values, sorted and joined by setSep.
+// of a register's value, a counter's number, exactly, as big.Rat's
+// RatString gives it, and the canonical forms of a set's values, sorted and
+// joined by setSep.
+//
+// A counter sums its adds exactly, each number as the decimal JSON writes
+// it, 0.1 for the float64 nearest 0.1, so that no rounding hides an add
+// that was lost, as 1e16, 1 and -1e16 would in a float64, and a read gives
+// the sum exactly: 0.3 after 0.1 and 0.2.
 type model struct {
 	name string
 	init any
@@ -366,7 +363,7 @@ func newModel(name string, initial any) (*model, error) {
 				return nil, fmt.Errorf("initial must be a number for a counter, %w", err)
 			}
 		}
-		m.init = n
+		m.init = decimal(n).RatString()
 	case Set:
 		var values []any
 		if initial != nil {
@@ -396,7 +393,7 @@ func (m *model) io(e history.Entry) (input, any, error) {
 		if err != nil {
 			return input{}, nil, fmt.Errorf("a counter reads a number, %w", err)
 		}
-		return in, n, nil
+		return in, decimal(n).RatString(), nil
 	case e.Op == history.Read && m.name == Set:
 		values, ok := e.Value.([]any)
 		if !ok {
@@ -418,7 +415,7 @@ func (m *model) io(e history.Entry) (input, any, error) {
 		if err != nil {
 			return input{}, nil, fmt.Errorf("a counter adds a number, %w", err)
 		}
-		in.num = n
+		in.num = decimal(n)
 	default:
 		s, err := canonical(e.Value)
 		if err != nil {
@@ -444,7 +441,7 @@ func (m *model) step(state any, in any, out any) []any {
 		next = i.value
 	case history.Add:
 		if m.name == Counter {
-			next = state.(float64) + i.num
+			next = new(big.Rat).Add(counterOf(state), i.num).RatString()
 		} else {
 			next = setWith(state.(string), i.value, true)
 		}
@@ -455,6 +452,19 @@ func (m *model) step(state any, in any, out any) []any {
 		return []any{state, next}
 	}
 	return []any{next}
+}
+
+// decimal returns n as the number its shortest decimal form is, as JSON
+// writes it: 1/10 for the float64 nearest 0.1. n is finite.
+func decimal(n float64) *big.Rat {
+	r, _ := new(big.Rat).SetString(strconv.FormatFloat(n, 'g', -1, 64))
+	return r
+}
+
+// counterOf returns state, the state of a counter, as the number it is.
+func counterOf(state any) *big.Rat {
+	r, _ := new(big.Rat).SetString(state.(string))
+	return r
 }
 
 func (m *model) porcupine() porcupine.Model {

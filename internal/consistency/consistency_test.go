@@ -241,6 +241,44 @@ func TestCheck_Counter(t *testing.T) {
 			want: OK,
 		},
 		{
+			name: "an add a float64 would round away is lost all the same",
+			entries: []history.Entry{
+				op(history.Add, 1e16, 0, 10),
+				op(history.Add, 1, 20, 30),
+				op(history.Add, -1e16, 40, 50),
+				op(history.Read, 0, 60, 70),
+			},
+			want: Illegal,
+		},
+		{
+			name: "the sum is kept whole past what a float64 holds",
+			entries: []history.Entry{
+				op(history.Add, 1e308, 0, 10),
+				op(history.Add, 1e308, 20, 30),
+				op(history.Add, -1e308, 40, 50),
+				op(history.Read, 1e308, 60, 70),
+			},
+			want: OK,
+		},
+		{
+			name: "numbers are summed as the decimals they are written as",
+			entries: []history.Entry{
+				op(history.Add, 0.1, 0, 10),
+				op(history.Add, 0.2, 20, 30),
+				op(history.Read, 0.3, 40, 50),
+			},
+			want: OK,
+		},
+		{
+			name: "a sum a float64 rounds is not the sum",
+			entries: []history.Entry{
+				op(history.Add, 0.1, 0, 10),
+				op(history.Add, 0.2, 20, 30),
+				op(history.Read, 0.30000000000000004, 40, 50),
+			},
+			want: Illegal,
+		},
+		{
 			name: "an add that is lost",
 			entries: []history.Entry{
 				op(history.Add, 1, 0, 10),
@@ -364,10 +402,6 @@ func TestCheck_Errors(t *testing.T) {
 		{"infinity in a set", Options{Model: Set}, []history.Entry{op(history.Add, math.Inf(1), 0, 10)}, "cannot be compared as JSON"},
 		{"infinity as a key", Options{Model: Register}, []history.Entry{keyed(op(history.Write, "x", 0, 10), math.Inf(-1))}, "key:"},
 		{"a number too large", Options{Model: Register}, []history.Entry{op(history.Write, json.Number("1e400"), 0, 10)}, "not a number a float64 can hold"},
-		{"counter overflow", Options{Model: Counter}, []history.Entry{
-			op(history.Add, 1e308, 0, 10), op(history.Add, 1e308, 20, 30), op(history.Add, 1, 40, 50), op(history.Read, 1, 60, 70),
-		}, "the adds of the counter come to more than a float64 can hold"},
-		{"counter overflow from the initial", Options{Model: Counter, Initial: -1e308}, []history.Entry{op(history.Add, -1e308, 0, 10)}, "more than a float64 can hold"},
 		{"no time after the last", Options{Model: Register}, []history.Entry{op(history.Write, "x", 0, -1), op(history.Read, "x", 0, math.MaxInt64)}, "needs a time after the last"},
 		{"counter initial", Options{Model: Counter, Initial: "zero"}, nil, "initial must be a number"},
 		{"register initial", Options{Model: Register, Initial: math.NaN()}, nil, "initial:"},
