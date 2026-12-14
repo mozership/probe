@@ -100,7 +100,8 @@ func TestContracts(t *testing.T) {
 }
 
 // TestNeedsNoCheck checks that the actions whose steps need no test are
-// built in, and that hello, which does nothing that could fail, is one.
+// built in: hello, which does nothing that could fail, and consistency,
+// which fails by itself when the history it checks could not have happened.
 func TestNeedsNoCheck(t *testing.T) {
 	names := Names()
 	for _, name := range NeedsNoCheck() {
@@ -108,8 +109,8 @@ func TestNeedsNoCheck(t *testing.T) {
 			t.Errorf("%s needs no check but is not a built-in action", name)
 		}
 	}
-	if !slices.Equal(NeedsNoCheck(), []string{"hello"}) {
-		t.Errorf("NeedsNoCheck() = %v, want [hello]", NeedsNoCheck())
+	if !slices.Equal(NeedsNoCheck(), []string{"consistency", "hello"}) {
+		t.Errorf("NeedsNoCheck() = %v, want [consistency hello]", NeedsNoCheck())
 	}
 }
 

@@ -337,9 +337,10 @@ func (st *stepRun) executeActionWithRetry(runner ActionRunner, expW map[string]a
 
 		if err != nil {
 			// A step without a test is retried only once a contract has
-			// shown that something checks it. What the guard refused is
-			// refused again, so it is not retried.
-			if (st.Test == "" && attempt == 1) || sdk.IsRefused(err) {
+			// shown that something checks it, or the action has, by
+			// failing it as a check. What the guard refused is refused
+			// again, so it is not retried.
+			if (st.Test == "" && attempt == 1 && !sdk.IsCheckFailed(err)) || sdk.IsRefused(err) {
 				return result, err
 			}
 			// Action execution failed, retry
@@ -356,8 +357,12 @@ func (st *stepRun) executeActionWithRetry(runner ActionRunner, expW map[string]a
 		st.processActionResult(result, jCtx)
 
 		// A step that nothing checks runs once, as there is nothing a
-		// retry could wait for.
+		// retry could wait for. One whose action failed it as a check
+		// before has been retried, which is told of as a test's retry is.
 		if !st.checked() {
+			if attempt > 1 {
+				st.retryAttempt = attempt
+			}
 			return result, nil
 		}
 
@@ -412,7 +417,7 @@ func (st *stepRun) handleActionError(err error, name string, jCtx *JobContext) {
 		switch kind {
 		case outcome.FailureTemplate:
 			jCtx.Printer.PrintError("Template evaluation failed: %v", err)
-		case outcome.FailureRefused:
+		case outcome.FailureRefused, outcome.FailureCheck:
 			jCtx.Printer.PrintError("%v", err)
 		default:
 			jCtx.Printer.PrintError("Action execution failed: %v", err)
@@ -1052,6 +1057,9 @@ func (st *stepRun) updateCounter(jCtx *JobContext, name string, update func(*out
 func failureKindOf(err error) string {
 	if sdk.IsRefused(err) {
 		return outcome.FailureRefused
+	}
+	if sdk.IsCheckFailed(err) {
+		return outcome.FailureCheck
 	}
 	var tErr *expr.TemplateError
 	var fErr *expr.FieldError

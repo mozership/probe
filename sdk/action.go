@@ -367,13 +367,14 @@ func (e *actionError) GRPCStatus() *status.Status {
 var actionErrorInfo = &errdetails.ErrorInfo{Domain: "probe", Reason: "ACTION_ERROR"}
 
 // sentByAction returns err in the gRPC status it is sent in, marked as the
-// action's error. A refusal of the guard has a mark of its own.
+// action's error. A refusal of the guard and a failed check have marks of
+// their own.
 func sentByAction(err error) error {
 	s, ok := status.FromError(err)
 	if !ok {
 		s = status.New(codes.Unknown, err.Error())
 	}
-	if hasInfo(s, refusedInfo) {
+	if hasInfo(s, refusedInfo) || hasInfo(s, checkFailedInfo) {
 		return err
 	}
 	if d, detailErr := s.WithDetails(actionErrorInfo); detailErr == nil {
@@ -401,11 +402,12 @@ func hasInfo(s *status.Status, info *errdetails.ErrorInfo) bool {
 }
 
 // fromRPC returns err, the error of a call of an action, as the action's
-// own error: a refusal of the guard as one, and any other status as an
-// actionError. An error that is not a status is left as it is.
+// own error: a refusal of the guard as one, a failed check as one, and any
+// other status as an actionError. An error that is not a status is left as
+// it is.
 func fromRPC(err error) error {
 	err = fromStatus(err)
-	if IsRefused(err) {
+	if IsRefused(err) || IsCheckFailed(err) {
 		return err
 	}
 	if s, ok := status.FromError(err); ok {

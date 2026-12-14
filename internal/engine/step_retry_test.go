@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/hashicorp/go-hclog"
 	"github.com/mozership/probe/internal/expr"
+	"github.com/mozership/probe/sdk"
 )
 
 func TestStep_executeActionWithRetry_Timeout(t *testing.T) {
@@ -94,6 +96,54 @@ func TestStep_executeActionWithRetry_NoTest(t *testing.T) {
 	}
 	if callCount != 1 {
 		t.Errorf("Expected action to be called once (no test = no retry), got %d calls", callCount)
+	}
+}
+
+// TestStep_executeActionWithRetry_CheckFailedWithoutTest retries a step
+// without a test whose action failed it as a check, as the action checks
+// it as a test would.
+func TestStep_executeActionWithRetry_CheckFailedWithoutTest(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		err   error
+		calls int
+	}{
+		{"a check that holds on the second attempt", sdk.FailCheck("not yet"), 2},
+		{"an action error", errors.New("connection refused"), 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			callCount := 0
+			mock := &callCountingRunner{
+				result:    map[string]any{"status": 0},
+				callCount: &callCount,
+				errFunc: func(count int) error {
+					if count == 1 {
+						return tt.err
+					}
+					return nil
+				},
+			}
+			step := &stepRun{
+				Step: &Step{
+					Uses:  "test-action",
+					Retry: &StepRetry{MaxAttempts: 3, Interval: Interval{Duration: 10 * time.Millisecond}},
+				},
+				expr: &expr.Expr{},
+			}
+			jCtx := &JobContext{runEnv: &runEnv{Printer: newBufferPrinter()}}
+
+			_, err := step.executeActionWithRetry(mock, map[string]any{}, jCtx, "test")
+			if callCount != tt.calls {
+				t.Errorf("calls = %d, want %d", callCount, tt.calls)
+			}
+			if (err == nil) != (tt.calls == 2) {
+				t.Errorf("err = %v", err)
+			}
+			// The retry is told of in the report only when there was one.
+			if want := map[int]int{1: 0, 2: 2}[tt.calls]; step.retryAttempt != want {
+				t.Errorf("retryAttempt = %d, want %d", step.retryAttempt, want)
+			}
+		})
 	}
 }
 
