@@ -79,7 +79,7 @@ func exportBase(ctx context.Context, path, rev, dir string) (*probe.CheckBase, e
 	if len(files) == 0 {
 		return nil, nil
 	}
-	top, err := gittree.Top(ctx, filepath.Dir(resolve(files[0])))
+	top, err := gittree.Top(ctx, existingDir(files[0]))
 	if err != nil {
 		return nil, fmt.Errorf("--base: %w", err)
 	}
@@ -105,17 +105,41 @@ func exportBase(ctx context.Context, path, rev, dir string) (*probe.CheckBase, e
 }
 
 // resolve returns p, a file, a directory or a glob, as an absolute path
-// whose directory has its links resolved, as the top of a git work tree
-// has.
+// with the links of the directories that hold it resolved, as the top of a
+// git work tree has them. What does not exist is kept as it is written,
+// under the closest directory that does.
 func resolve(p string) string {
 	abs, err := filepath.Abs(p)
 	if err != nil {
 		return p
 	}
-	if dir, err := filepath.EvalSymlinks(filepath.Dir(abs)); err == nil {
-		return filepath.Join(dir, filepath.Base(abs))
+	rest := filepath.Base(abs)
+	for dir := filepath.Dir(abs); ; dir = filepath.Dir(dir) {
+		if r, err := filepath.EvalSymlinks(dir); err == nil {
+			return filepath.Join(r, rest)
+		}
+		if filepath.Dir(dir) == dir {
+			return abs
+		}
+		rest = filepath.Join(filepath.Base(dir), rest)
 	}
-	return abs
+}
+
+// existingDir returns the directory p, a file, a directory or a glob, is
+// in: p itself when it is a directory, and otherwise the closest directory
+// above it that exists.
+func existingDir(p string) string {
+	dir := resolve(p)
+	for {
+		if fi, err := os.Stat(dir); err == nil && fi.IsDir() {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return dir
+		}
+		dir = parent
+	}
 }
 
 func plural(n int, word string) string {

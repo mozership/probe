@@ -143,3 +143,28 @@ func TestCmd_checkBase(t *testing.T) {
 		})
 	}
 }
+
+func TestCmd_checkBaseOfADirectory(t *testing.T) {
+	// The workflow is at the top of the repository, where the directory
+	// that holds "." is out of it.
+	const committed = "name: w\njobs:\n- name: J\n  steps:\n  - name: Greet\n    uses: hello\n    test: res.status == 0 && res.status != 1\n"
+	dir := gitRepo(t, map[string]string{"a.yml": committed})
+	if err := os.WriteFile(filepath.Join(dir, "a.yml"), []byte(strings.Replace(committed, " && res.status != 1", "", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const want = "since HEAD, test loosened, no longer checking res.status != 1"
+	for _, arg := range []string{dir, filepath.Join(dir, "*.yml"), "."} {
+		t.Run(arg, func(t *testing.T) {
+			if arg == "." {
+				t.Chdir(dir)
+			}
+			c := newBufferCmd()
+			if code := c.start([]string{"probe", "check", "--base", "HEAD", arg}); code != 0 {
+				t.Fatalf("start() = %d; stdout: %s; stderr: %s", code, c.outWriter, c.errWriter)
+			}
+			if out := fmt.Sprintf("%s", c.outWriter); !strings.Contains(out, want) {
+				t.Errorf("output should contain %q, got: %s", want, out)
+			}
+		})
+	}
+}
