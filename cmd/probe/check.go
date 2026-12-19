@@ -50,9 +50,16 @@ func (c *Cmd) runCheck() int {
 		return c.fail(err)
 	}
 
+	// On GitHub Actions each finding is also an annotation, shown on its
+	// line of the pull request's diff.
+	annotate := os.Getenv("GITHUB_ACTIONS") == "true"
+	workspace := os.Getenv("GITHUB_WORKSPACE")
 	errs, warnings := 0, 0
 	for _, f := range findings {
 		_, _ = fmt.Fprintln(c.outWriter, f.String())
+		if annotate {
+			_, _ = fmt.Fprintln(c.outWriter, annotation(f, workspace))
+		}
 		if f.Severity == probe.SeverityError {
 			errs++
 		} else {
@@ -144,6 +151,48 @@ func existingDir(p string) string {
 		}
 		dir = parent
 	}
+}
+
+// annotation returns f as the workflow command of GitHub Actions that
+// annotates its line, its file named from workspace, the top of the
+// checked-out repository, as GitHub names it in the diff.
+func annotation(f probe.Finding, workspace string) string {
+	var props []string
+	if f.File != "" {
+		file := f.File
+		if workspace != "" {
+			// The workspace is resolved itself, as a file in it is
+			// through it.
+			ws, err := filepath.EvalSymlinks(workspace)
+			if err != nil {
+				ws = resolve(workspace)
+			}
+			if rel, err := filepath.Rel(ws, resolve(file)); err == nil && filepath.IsLocal(rel) {
+				file = rel
+			}
+		}
+		props = append(props, "file="+escapeProperty(filepath.ToSlash(file)))
+		if f.Line > 0 {
+			props = append(props, fmt.Sprintf("line=%d", f.Line))
+		}
+	}
+	props = append(props, "title="+escapeProperty("probe check"))
+	msg := f.Message
+	if f.Where != "" {
+		msg = f.Where + ": " + msg
+	}
+	return fmt.Sprintf("::%s %s::%s", f.Severity, strings.Join(props, ","), escapeData(msg))
+}
+
+// escapeData escapes s, the message of a workflow command, as GitHub
+// Actions reads it.
+func escapeData(s string) string {
+	return strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A").Replace(s)
+}
+
+// escapeProperty escapes s, a property of a workflow command.
+func escapeProperty(s string) string {
+	return strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A", ":", "%3A", ",", "%2C").Replace(s)
 }
 
 func plural(n int, word string) string {

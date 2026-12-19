@@ -173,3 +173,73 @@ func TestCmd_checkBaseOfADirectory(t *testing.T) {
 		})
 	}
 }
+
+func TestAnnotation(t *testing.T) {
+	workspace := t.TempDir()
+	file := filepath.Join(workspace, "e2e", "shop.yml")
+	tests := []struct {
+		name string
+		f    probe.Finding
+		want string
+	}{
+		{"a warning on a line", probe.Finding{Severity: probe.SeverityWarning, File: file, Line: 7, Where: `job 0 "J", step 0 "Greet"`, Message: "since origin/main, test removed, which was res.code == 200"},
+			`::warning file=e2e/shop.yml,line=7,title=probe check::job 0 "J", step 0 "Greet": since origin/main, test removed, which was res.code == 200`},
+		{"an error of a file", probe.Finding{Severity: probe.SeverityError, File: file, Message: "YAML: 100% wrong\nsecond line"},
+			"::error file=e2e/shop.yml,title=probe check::YAML: 100%25 wrong%0Asecond line"},
+		{"a file out of the workspace", probe.Finding{Severity: probe.SeverityWarning, File: "/elsewhere/a,b:c.yml", Line: 1, Message: "m"},
+			"::warning file=/elsewhere/a%2Cb%3Ac.yml,line=1,title=probe check::m"},
+		{"no file", probe.Finding{Severity: probe.SeverityWarning, Message: "m"},
+			"::warning title=probe check::m"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := annotation(tt.f, workspace); got != tt.want {
+				t.Errorf("annotation() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestCmd_checkAnnotations(t *testing.T) {
+	dir := t.TempDir()
+	weak := filepath.Join(dir, "weak.yml")
+	if err := os.WriteFile(weak, []byte("name: weak\njobs:\n- name: J\n  steps:\n  - uses: shell\n    with:\n      cmd: echo\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const want = "::warning file=weak.yml,line=5,title=probe check::"
+
+	t.Setenv("GITHUB_ACTIONS", "true")
+	t.Setenv("GITHUB_WORKSPACE", dir)
+	c := newBufferCmd()
+	if code := c.start([]string{"probe", "check", weak}); code != 0 {
+		t.Fatalf("start() = %d; stderr: %s", code, c.errWriter)
+	}
+	if out := fmt.Sprintf("%s", c.outWriter); !strings.Contains(out, weak+":5: warning:") || !strings.Contains(out, want) {
+		t.Errorf("output should hold the finding and its annotation, got: %s", out)
+	}
+
+	t.Setenv("GITHUB_ACTIONS", "")
+	c = newBufferCmd()
+	c.start([]string{"probe", "check", weak})
+	if out := fmt.Sprintf("%s", c.outWriter); strings.Contains(out, "::warning") {
+		t.Errorf("output off GitHub Actions should hold no annotation, got: %s", out)
+	}
+}
+
+func TestAnnotation_WorkspaceALink(t *testing.T) {
+	// The workspace is a link to the repository, and the file is named
+	// through it, from a directory under it.
+	real := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(real, "e2e"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	workspace := filepath.Join(t.TempDir(), "ws")
+	if err := os.Symlink(real, workspace); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(filepath.Join(workspace, "e2e"))
+	f := probe.Finding{Severity: probe.SeverityWarning, File: "shop.yml", Line: 3, Message: "m"}
+	if got, want := annotation(f, workspace), "::warning file=e2e/shop.yml,line=3,title=probe check::m"; got != want {
+		t.Errorf("annotation() = %q, want %q", got, want)
+	}
+}
