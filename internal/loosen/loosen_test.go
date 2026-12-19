@@ -55,6 +55,8 @@ func TestCompare_Tests(t *testing.T) {
 			[]string{"test changed to res.n >= 5 && res.n <= 15, from res.n >= 0 && res.n <= 10"}},
 		{"a bound of one thing removed and of another added", `res.n >= 1 && res.ok`, `res.m >= 1 && res.ok`,
 			[]string{"test changed to check res.m >= 1, no longer checking res.n >= 1"}},
+		{"an integer at 2^53 made a float", `res.n == 9007199254740992`, `res.n == 9007199254740992.0`,
+			[]string{"test changed to check res.n == 9007199254740992.0, no longer checking res.n == 9007199254740992"}},
 		{"numbers too large to tell apart", `res.n >= 9007199254740993`, `res.n >= 9007199254740992`,
 			[]string{"test changed to check res.n >= 9007199254740992, no longer checking res.n >= 9007199254740993"}},
 		{"an integer made a float", `type(res.code) != type(1)`, `type(res.code) != type(1.0)`,

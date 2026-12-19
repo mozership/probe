@@ -47,7 +47,10 @@ func TestBoundOf(t *testing.T) {
 		{`res.ok`, Bound{}, false},
 		{`res.code ==`, Bound{}, false},
 		{`count([res.code], type(#) != type(1.0)) == 0`, Bound{"count([res.code], type(#) != type(1.0))", "==", 0}, true},
-		{`res.n >= 9007199254740992`, Bound{"res.n", ">=", 9007199254740992}, true},
+		{`res.n >= 9007199254740991`, Bound{"res.n", ">=", 9007199254740991}, true},
+		{`res.n >= 9007199254740992`, Bound{}, false},
+		{`res.n == 9007199254740992.0`, Bound{}, false},
+		{`res.n < -9007199254740992`, Bound{}, false},
 		{`res.n >= 9007199254740993`, Bound{}, false},
 		{`res.n >= -9007199254740993`, Bound{}, false},
 	}
