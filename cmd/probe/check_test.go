@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -59,6 +60,115 @@ func TestCmd_check(t *testing.T) {
 			}
 			if errOut := fmt.Sprintf("%s", c.errWriter); !strings.Contains(errOut, tt.errContain) {
 				t.Errorf("error output should contain %q, got: %s", tt.errContain, errOut)
+			}
+		})
+	}
+}
+
+// gitRepo makes a git repository in a directory of its own with a commit of
+// files, and returns its directory.
+func gitRepo(t *testing.T, files map[string]string) string {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	dir := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init", "-q")
+	for name, content := range files {
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("add", "-A")
+	git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "first")
+	return dir
+}
+
+func TestCmd_checkBase(t *testing.T) {
+	const committed = "name: shop\njobs:\n- name: J\n  steps:\n  - name: Greet\n    uses: hello\n    test: res.status == 0 && res.status != 1\n"
+	dir := gitRepo(t, map[string]string{"e2e/shop.yml": committed})
+	shop := filepath.Join(dir, "e2e", "shop.yml")
+	if err := os.WriteFile(shop, []byte("name: shop\njobs:\n- name: J\n  steps:\n  - name: Greet\n    uses: hello\n    test: res.status == 0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	added := filepath.Join(dir, "e2e", "added.yml")
+	if err := os.WriteFile(added, []byte(committed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(t.TempDir(), "outside.yml")
+	if err := os.WriteFile(outside, []byte(committed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name       string
+		args       []string
+		expectCode int
+		contains   string
+		errContain string
+	}{
+		{"a test loosened", []string{"probe", "check", "--base", "HEAD", shop}, 0,
+			shop + `:7: warning: job 0 "J", step 0 "Greet": since HEAD, test loosened, no longer checking res.status != 1`, ""},
+		{"the flag after the file", []string{"probe", "check", shop, "--base=HEAD"}, 0, "0 errors, 1 warning", ""},
+		{"a workflow added since", []string{"probe", "check", "--base", "HEAD", added}, 0, "HEAD has none of the workflow's files, so nothing is compared with it", ""},
+		{"a commit that is not there", []string{"probe", "check", "--base", "no-such-branch", shop}, probe.ExitConfigError, "", "no-such-branch is not a commit"},
+		{"a workflow out of the repository", []string{"probe", "check", "--base", "HEAD", outside}, probe.ExitConfigError, "", "--base:"},
+		{"without check", []string{"probe", "--base", "HEAD", shop}, probe.ExitConfigError, "", "--base can only be used with the check subcommand"},
+		{"without a value", []string{"probe", "check", shop, "--base"}, probe.ExitConfigError, "", "flag needs an argument: --base"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := newBufferCmd()
+			if code := c.start(tt.args); code != tt.expectCode {
+				t.Errorf("start(%v) = %d, want %d; stdout: %s; stderr: %s", tt.args, code, tt.expectCode, c.outWriter, c.errWriter)
+			}
+			if out := fmt.Sprintf("%s", c.outWriter); !strings.Contains(out, tt.contains) {
+				t.Errorf("output should contain %q, got: %s", tt.contains, out)
+			}
+			if errOut := fmt.Sprintf("%s", c.errWriter); !strings.Contains(errOut, tt.errContain) {
+				t.Errorf("error output should contain %q, got: %s", tt.errContain, errOut)
+			}
+		})
+	}
+}
+
+func TestCmd_checkBaseOfADirectory(t *testing.T) {
+	// The workflow is at the top of the repository, where the directory
+	// that holds "." is out of it.
+	const committed = "name: w\njobs:\n- name: J\n  steps:\n  - name: Greet\n    uses: hello\n    test: res.status == 0 && res.status != 1\n"
+	dir := gitRepo(t, map[string]string{"a.yml": committed})
+	if err := os.WriteFile(filepath.Join(dir, "a.yml"), []byte(strings.Replace(committed, " && res.status != 1", "", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const want = "since HEAD, test loosened, no longer checking res.status != 1"
+	// A link to the top of the repository, from outside it.
+	link := filepath.Join(t.TempDir(), "flows")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, arg := range []string{dir, filepath.Join(dir, "*.yml"), ".", link} {
+		t.Run(arg, func(t *testing.T) {
+			if arg == "." {
+				t.Chdir(dir)
+			}
+			c := newBufferCmd()
+			if code := c.start([]string{"probe", "check", "--base", "HEAD", arg}); code != 0 {
+				t.Fatalf("start() = %d; stdout: %s; stderr: %s", code, c.outWriter, c.errWriter)
+			}
+			if out := fmt.Sprintf("%s", c.outWriter); !strings.Contains(out, want) {
+				t.Errorf("output should contain %q, got: %s", want, out)
 			}
 		})
 	}

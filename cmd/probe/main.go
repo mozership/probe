@@ -62,13 +62,16 @@ type Cmd struct {
 	Verbose        bool
 	Timing         bool
 	DagMermaid     bool
-	FmtCheck       bool
-	Output         string
-	Report         string
-	Baseline       string
-	ReadOnly       bool
-	AllowHosts     string
-	AllowActions   string
+	// Base is the git commit that check compares the workflow with, as
+	// --base gives it.
+	Base         string
+	FmtCheck     bool
+	Output       string
+	Report       string
+	Baseline     string
+	ReadOnly     bool
+	AllowHosts   string
+	AllowActions string
 	// Trace is -v given twice, as -vv: it also shows how each action's
 	// process is started, called and stopped.
 	Trace bool
@@ -131,7 +134,7 @@ https://github.com/mozership/probe (ver: %s, rev: %s)
 Usage: probe [options] <workflow-file>...
        probe gen <openapi-file>
        probe dag [--mermaid] [--job <job>] <workflow-file>...
-       probe check <workflow-file>...
+       probe check [--base <ref>] <workflow-file>...
        probe fmt [--check] <workflow-file>...
        probe coverage <openapi-file|proto-file> <report-file>
        probe guide [topic]
@@ -154,6 +157,8 @@ Subcommands:
                    Use --mermaid to output in Mermaid format, and --job to
                    show only the jobs a run with it runs
   check <file>...  Find what is wrong or weak in a workflow without running it
+                   Use --base to also warn of where it checks less than it
+                   did at a git commit, such as origin/main
   fmt <file>...    Format workflow files in place, and print those it changed
                    A directory is every YAML file under it, and - is the
                    standard input, formatted to the standard output
@@ -261,6 +266,10 @@ func (c *Cmd) start(args []string) int {
 
 	case mistyped != "":
 		c.usageError(tryHelp, "unknown command %q; did you mean %q?", c.firstFile, mistyped)
+		return probe.ExitConfigError
+
+	case c.Base != "" && c.SubCommand != "check":
+		c.usageError(checkUsage, "--base can only be used with the check subcommand")
 		return probe.ExitConfigError
 
 	case c.FmtCheck && c.SubCommand != "fmt":

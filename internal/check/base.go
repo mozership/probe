@@ -1,0 +1,175 @@
+package check
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"strings"
+
+	"github.com/mozership/probe/internal/actionref"
+	"github.com/mozership/probe/internal/engine"
+	"github.com/mozership/probe/internal/loosen"
+	"github.com/mozership/probe/internal/workflowfile"
+)
+
+// Base is an earlier version of a workflow, which Check compares the
+// workflow with to tell where it checks less than that version did.
+type Base struct {
+	// Path is the files of the earlier version, as Check takes path.
+	Path string
+	// Name is what the version is called in what Check tells, such as
+	// origin/main.
+	Name string
+}
+
+// checkBase warns of where the workflow checks less than base, the earlier
+// version of it, did: a test removed or eased, a skipif added, and more
+// retries or time given, each on the line of the workflow it is on. A
+// workflow that checks something else, as a test whose conditions were
+// replaced does, is warned of too, for a person to tell whether it checks
+// what it did. It is called once the workflow is loaded and the action.yml
+// of its external actions read, for the keys of with that ask for a
+// contract.
+func (c *checker) checkBase(base *Base) {
+	if base == nil {
+		return
+	}
+	prior, err := loadBase(base.Path, c.opts.Actions)
+	if err != nil {
+		c.add(SeverityWarning, 0, "", "%s: the workflow there could not be read, so it is not compared with: %s", base.Name, engine.FirstLine(err.Error()))
+		return
+	}
+	was, _ := loosenWorkflow(prior, c.baseContracts(prior))
+	now, places := loosenWorkflow(c.wf, c.contracts)
+	for _, ch := range loosen.Compare(was, now) {
+		msg := fmt.Sprintf("since %s, %s", base.Name, ch.Message)
+		switch {
+		case ch.Job < 0:
+			c.add(SeverityWarning, 0, "", "%s", msg)
+		case ch.Step < 0:
+			path := fmt.Sprintf("jobs[%d]", ch.Job)
+			c.add(SeverityWarning, c.line(join(path, ch.Key)), c.jobWhere(ch.Job), "%s", msg)
+		default:
+			j := places[ch.Job][ch.Step]
+			path := fmt.Sprintf("jobs[%d].steps[%d]", ch.Job, j)
+			c.add(SeverityWarning, c.line(join(path, ch.Key)), c.stepWhere(ch.Job, j), "%s", msg)
+		}
+	}
+}
+
+// loadBase loads the workflow at path as a run loads it.
+func loadBase(path string, actions []string) (*engine.Workflow, error) {
+	files, err := workflowfile.Paths(path)
+	if err != nil {
+		return nil, err
+	}
+	if len(files) == 0 {
+		return nil, fmt.Errorf("%s: no YAML file", path)
+	}
+	data, contents, err := workflowfile.Read(files, engine.ReadFile)
+	if err != nil {
+		return nil, err
+	}
+	src, err := engine.NewSource(files, contents, data)
+	if err != nil {
+		return nil, err
+	}
+	// A file that could not be included leaves out what it holds, which
+	// would be told as removed.
+	if len(src.Problems) > 0 {
+		return nil, errors.New(src.Problems[0].Msg)
+	}
+	wf, _, _, err := engine.LoadSource(path, actions, src)
+	return wf, err
+}
+
+// baseContracts returns the keys of with that ask each action of wf, the
+// earlier version, to check a step against a contract: those of the
+// built-in actions, and those the action.yml of each external action
+// declares as that version reads it, relative to its own files. An
+// action.yml that cannot be read declares none.
+func (c *checker) baseContracts(wf *engine.Workflow) map[string][]string {
+	contracts := maps.Clone(c.opts.Contracts)
+	if contracts == nil {
+		contracts = map[string][]string{}
+	}
+	if c.opts.Manifest == nil {
+		return contracts
+	}
+	read := map[string]bool{}
+	for _, job := range wf.Jobs {
+		for _, st := range job.Steps {
+			if st == nil || !actionref.IsExternal(st.Uses) || read[st.Uses] {
+				continue
+			}
+			read[st.Uses] = true
+			if m, err := c.opts.Manifest(st.Uses, wf.BaseDir()); err == nil && len(m.Contracts) > 0 {
+				contracts[st.Uses] = m.Contracts
+			}
+		}
+	}
+	return contracts
+}
+
+// loosenWorkflow returns what wf checks, as loosen compares it, with the
+// keys of with that ask each action for a contract. places holds, for each
+// job, the index in wf of each step compared, as a step that is not
+// written is left out.
+func loosenWorkflow(wf *engine.Workflow, contracts map[string][]string) (out loosen.Workflow, places [][]int) {
+	for _, job := range wf.Jobs {
+		// The ID loading gives a job by its place is not matched by, as a
+		// job moved or removed before it would take another's.
+		j := loosen.Job{Name: job.Name, ID: job.GivenID(), SkipIf: strings.TrimSpace(job.SkipIf)}
+		if job.Repeat != nil {
+			j.Repeat = &loosen.Repeat{Count: job.Repeat.Count, Test: job.Repeat.Test, BaselineTest: job.Repeat.BaselineTest}
+		}
+		var place []int
+		for k, st := range job.Steps {
+			if st == nil {
+				// A step that is not written holds no place to compare,
+				// and is told of by the rest of the check.
+				continue
+			}
+			j.Steps = append(j.Steps, loosenStep(st, contracts))
+			place = append(place, k)
+		}
+		out.Jobs = append(out.Jobs, j)
+		places = append(places, place)
+	}
+	return out, places
+}
+
+func loosenStep(st *engine.Step, contracts map[string][]string) loosen.Step {
+	s := loosen.Step{
+		Name:    st.Name,
+		ID:      st.ID,
+		Uses:    st.Uses,
+		Test:    st.Test,
+		SkipIf:  strings.TrimSpace(st.SkipIf),
+		Timeout: st.Timeout.Duration,
+		Wait:    strings.TrimSpace(st.Wait),
+	}
+	if s.Timeout <= 0 {
+		s.Timeout = engine.DefaultStepTimeout
+	}
+	if st.Retry != nil {
+		s.Retry = &loosen.Retry{MaxAttempts: st.Retry.MaxAttempts, Interval: st.Retry.Interval.Duration}
+	}
+	switch {
+	case st.Iteration.Expr != "":
+		s.Iteration = &loosen.Iteration{Expr: st.Iteration.Expr}
+	case len(st.Iteration.Entries) > 0:
+		// A written list with no entry runs the step once, as no
+		// iteration does.
+		s.Iteration = &loosen.Iteration{Entries: len(st.Iteration.Entries)}
+	}
+	if st.History != nil {
+		s.History = st.History.Name
+	}
+	for _, key := range contracts[st.Uses] {
+		if _, ok := st.With[key].(map[string]any); ok {
+			s.Contracts = append(s.Contracts, key)
+		}
+	}
+	return s
+}

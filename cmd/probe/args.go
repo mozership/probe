@@ -90,6 +90,11 @@ func (c *Cmd) parseArgs(args []string) error {
 				c.DagMermaid = true
 			case "check":
 				c.FmtCheck = true
+			case "base":
+				if strings.TrimSpace(flagValue) == "" {
+					return fmt.Errorf("flag needs an argument: %s", arg)
+				}
+				c.Base = flagValue
 			case "output":
 				if _, err := probe.ParseOutputMode(flagValue); err != nil {
 					return err
@@ -173,8 +178,8 @@ func (c *Cmd) parseArgs(args []string) error {
 }
 
 // flagSpec is a flag of probe. One without a description is not listed
-// under Options: -vv is told of with -v, and --mermaid and --check with
-// their subcommands.
+// under Options: -vv is told of with -v, and --mermaid, --check and --base
+// with their subcommands.
 type flagSpec struct {
 	long, short string
 	takesValue  bool
@@ -189,6 +194,7 @@ var flagSpecs = []flagSpec{
 	{"vv", "", false, ""},
 	{"mermaid", "", false, ""},
 	{"check", "", false, ""},
+	{"base", "", true, ""},
 	{"output", "", true, "Report output: auto, spinner or stream (env: PROBE_OUTPUT)"},
 	{"report", "", true, "Write reports: json, junit, markdown, github-summary as format[=path],... (env: PROBE_REPORT)"},
 	{"baseline", "", true, "Compare the response times to those of a --report json file (env: PROBE_BASELINE)"},

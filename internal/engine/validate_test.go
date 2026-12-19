@@ -332,3 +332,19 @@ func TestWorkflow_validateIDs_ErrorMessages(t *testing.T) {
 		}
 	})
 }
+
+func TestJob_GivenID(t *testing.T) {
+	w := &Workflow{Jobs: []Job{{Name: "A", ID: "job_1"}, {Name: "B"}, {Name: "C", ID: "c"}}}
+	if err := w.assignJobIDs(); err == nil {
+		t.Fatal("assignJobIDs() = nil, want the error of job_1 taken")
+	}
+	w = &Workflow{Jobs: []Job{{Name: "A", ID: "job_0"}, {Name: "B"}, {Name: "C", ID: "c"}}}
+	if err := w.assignJobIDs(); err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []string{"job_0", "", "c"} {
+		if got := w.Jobs[i].GivenID(); got != want {
+			t.Errorf("job %d: GivenID() = %q, want %q (ID %q)", i, got, want, w.Jobs[i].ID)
+		}
+	}
+}
