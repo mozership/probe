@@ -11,6 +11,7 @@ package loosen
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -122,17 +123,28 @@ func compareJob(i int, base, head Job) []Change {
 		add(-1, "skipif", "%s", c)
 	}
 	switch {
-	case base.Repeat == nil:
+	case base.Repeat == nil && head.Repeat == nil:
 	case head.Repeat == nil:
 		add(-1, "repeat", "repeat removed, which ran the job %s", times(base.Repeat.Count))
 	default:
-		if head.Repeat.Count < base.Repeat.Count {
-			add(-1, "repeat.count", "repeat.count lowered to %d, from %d", head.Repeat.Count, base.Repeat.Count)
+		// A job without repeat runs once.
+		was := Repeat{Count: 1}
+		if base.Repeat != nil {
+			was = *base.Repeat
 		}
-		for _, c := range compareTest("repeat.test", base.Repeat.Test, head.Repeat.Test) {
+		now := *head.Repeat
+		if now.Count < was.Count {
+			add(-1, "repeat.count", "repeat.count lowered to %d, from %d", now.Count, was.Count)
+		}
+		// With repeat.test, the job passes by it, whatever the tests of
+		// its steps say.
+		if strings.TrimSpace(was.Test) == "" && strings.TrimSpace(now.Test) != "" {
+			add(-1, "repeat.test", "repeat.test added, which decides whether the job passes in place of the tests of its steps: %s", now.Test)
+		}
+		for _, c := range compareTest("repeat.test", was.Test, now.Test) {
 			add(-1, "repeat.test", "%s", c)
 		}
-		for _, c := range compareTest("repeat.baseline_test", base.Repeat.BaselineTest, head.Repeat.BaselineTest) {
+		for _, c := range compareTest("repeat.baseline_test", was.BaselineTest, now.BaselineTest) {
 			add(-1, "repeat.baseline_test", "%s", c)
 		}
 	}
@@ -260,7 +272,17 @@ func compareWait(base, head string) (string, bool) {
 
 func compareIteration(base, head *Iteration) (string, bool) {
 	switch {
+	case base == nil && head == nil:
+		return "", false
 	case base == nil:
+		// A step without iteration runs once, and one with an iteration
+		// that has no entry does not run.
+		if head.Expr != "" {
+			return fmt.Sprintf("iteration added: %s, so the step runs once for each entry it gives, and not at all for none", head.Expr), true
+		}
+		if head.Entries == 0 {
+			return "iteration added with no entries, so the step does not run", true
+		}
 		return "", false
 	case head == nil:
 		if base.Expr != "" {

@@ -67,10 +67,19 @@ func BoundOf(cond string) (b Bound, ok bool) {
 	return Bound{}, false
 }
 
-// number returns the number n is written as, a negative one included.
+// maxExact is the largest whole number a float64 holds exactly, with every
+// whole number below it.
+const maxExact = 1 << 53
+
+// number returns the number n is written as, a negative one included. A
+// whole number too large for a float64 to tell from the next one is not
+// returned, so that bounds of two such numbers are not taken as the same.
 func number(n ast.Node) (float64, bool) {
 	switch v := n.(type) {
 	case *ast.IntegerNode:
+		if v.Value > maxExact || v.Value < -maxExact {
+			return 0, false
+		}
 		return float64(v.Value), true
 	case *ast.FloatNode:
 		return v.Value, true

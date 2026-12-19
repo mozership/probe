@@ -48,30 +48,20 @@ func compareTest(key, base, head string) []string {
 	removed := without(bc, hc)
 	added := without(hc, bc)
 	var out []string
-	// A bound of what is compared is weighed against one of the same
-	// thing, as res.code == 201 against res.code < 500.
-	for i := 0; i < len(removed); {
-		was, ok := expr.BoundOf(removed[i])
-		j := -1
-		if ok {
-			j = slices.IndexFunc(added, func(c string) bool {
-				b, ok := expr.BoundOf(c)
-				return ok && b.Subject == was.Subject
-			})
-		}
-		if j < 0 {
-			i++
-			continue
-		}
-		now, _ := expr.BoundOf(added[j])
+	// The bounds of a thing compared are weighed together, all that each
+	// version sets, whatever their order: res.code >= 200 && res.code < 300
+	// against res.code < 500.
+	for _, subject := range boundSubjects(removed, added) {
+		was, wasConds := boundsOf(bc, subject)
+		now, nowConds := boundsOf(hc, subject)
 		switch weigh(was, now) {
 		case looser:
-			out = append(out, fmt.Sprintf("%s loosened to %s, from %s", key, added[j], removed[i]))
+			out = append(out, fmt.Sprintf("%s loosened to %s, from %s", key, strings.Join(nowConds, " && "), strings.Join(wasConds, " && ")))
 		case other:
-			out = append(out, fmt.Sprintf("%s changed to %s, from %s", key, added[j], removed[i]))
+			out = append(out, fmt.Sprintf("%s changed to %s, from %s", key, strings.Join(nowConds, " && "), strings.Join(wasConds, " && ")))
 		}
-		removed = slices.Delete(removed, i, i+1)
-		added = slices.Delete(added, j, j+1)
+		removed = withoutBounds(removed, subject)
+		added = withoutBounds(added, subject)
 	}
 
 	switch {
@@ -101,23 +91,70 @@ func without(a, b []string) []string {
 	return out
 }
 
-// weight is how a bound compares with what it was.
+// boundSubjects returns what the bounds of removed compare, in their order,
+// that a bound of added compares too.
+func boundSubjects(removed, added []string) []string {
+	var out []string
+	for _, c := range removed {
+		b, ok := expr.BoundOf(c)
+		if !ok || slices.Contains(out, b.Subject) {
+			continue
+		}
+		if slices.ContainsFunc(added, func(c string) bool {
+			a, ok := expr.BoundOf(c)
+			return ok && a.Subject == b.Subject
+		}) {
+			out = append(out, b.Subject)
+		}
+	}
+	return out
+}
+
+// boundsOf returns the numbers that the conditions of conds that bound
+// subject pass together, with those conditions.
+func boundsOf(conds []string, subject string) (numbers, []string) {
+	n := numbers{span: span{lo: math.Inf(-1), hi: math.Inf(1), loOpen: true, hiOpen: true}}
+	var of []string
+	for _, c := range conds {
+		b, ok := expr.BoundOf(c)
+		if !ok || b.Subject != subject {
+			continue
+		}
+		of = append(of, c)
+		if b.Op == "!=" {
+			n.out = append(n.out, b.Value)
+			continue
+		}
+		n.span = n.span.intersect(rangeOf(b))
+	}
+	return n, of
+}
+
+// withoutBounds returns conds without those that bound subject.
+func withoutBounds(conds []string, subject string) []string {
+	return slices.DeleteFunc(conds, func(c string) bool {
+		b, ok := expr.BoundOf(c)
+		return ok && b.Subject == subject
+	})
+}
+
+// weight is how the bounds of a thing compare with what they were.
 type weight int
 
 const (
-	// tighter passes nothing that the bound it was did not, and is the
-	// same bound when it passes all that it did.
+	// tighter pass nothing that the bounds they were did not, and are the
+	// same when they pass all that those did.
 	tighter weight = iota
-	// looser passes all that the bound it was did, and more.
+	// looser pass all that the bounds they were did, and more.
 	looser
-	// other passes some that the bound it was did not, and fails some
-	// that it passed.
+	// other pass some that the bounds they were did not, and fail some
+	// that those passed.
 	other
 )
 
-// weigh compares now, a bound, with was, one of the same subject, by the
-// numbers each passes.
-func weigh(was, now expr.Bound) weight {
+// weigh compares now, the numbers bounds pass, with was, those the bounds
+// of the same thing passed.
+func weigh(was, now numbers) weight {
 	wider, narrower := holds(now, was), holds(was, now)
 	switch {
 	case wider && !narrower:
@@ -128,19 +165,33 @@ func weigh(was, now expr.Bound) weight {
 	return other
 }
 
+// numbers are the numbers in a span but those left out of it, as bounds
+// joined by && pass them.
+type numbers struct {
+	span span
+	out  []float64
+}
+
+func (n numbers) has(v float64) bool {
+	return n.span.has(v) && !slices.Contains(n.out, v)
+}
+
 // holds reports whether every number that inner passes, outer passes too.
-func holds(outer, inner expr.Bound) bool {
-	if outer.Op == "!=" {
-		if inner.Op == "!=" {
-			return inner.Value == outer.Value
-		}
-		return !rangeOf(inner).has(outer.Value)
+// A number left out of inner's span at its end is not looked for, so such
+// bounds may be told as changed where they only checked more.
+func holds(outer, inner numbers) bool {
+	if inner.span.empty() {
+		return true
 	}
-	if inner.Op == "!=" {
+	if !outer.span.below(inner.span) || !outer.span.above(inner.span) {
 		return false
 	}
-	o, i := rangeOf(outer), rangeOf(inner)
-	return o.below(i) && o.above(i)
+	for _, v := range outer.out {
+		if inner.has(v) {
+			return false
+		}
+	}
+	return true
 }
 
 // span is the numbers between lo and hi, each one in it unless open.
@@ -164,6 +215,21 @@ func rangeOf(b expr.Bound) span {
 		return span{lo: -inf, hi: b.Value, loOpen: true, hiOpen: true}
 	}
 	return span{lo: b.Value, hi: b.Value}
+}
+
+// intersect returns the numbers both s and t hold.
+func (s span) intersect(t span) span {
+	if t.lo > s.lo || t.lo == s.lo && t.loOpen {
+		s.lo, s.loOpen = t.lo, t.loOpen
+	}
+	if t.hi < s.hi || t.hi == s.hi && t.hiOpen {
+		s.hi, s.hiOpen = t.hi, t.hiOpen
+	}
+	return s
+}
+
+func (s span) empty() bool {
+	return s.lo > s.hi || s.lo == s.hi && (s.loOpen || s.hiOpen)
 }
 
 // below reports whether s starts where t does or before.

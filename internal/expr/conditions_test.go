@@ -44,6 +44,9 @@ func TestBoundOf(t *testing.T) {
 		{`res.code in [200, 201]`, Bound{}, false},
 		{`res.ok`, Bound{}, false},
 		{`res.code ==`, Bound{}, false},
+		{`res.n >= 9007199254740992`, Bound{"res.n", ">=", 9007199254740992}, true},
+		{`res.n >= 9007199254740993`, Bound{}, false},
+		{`res.n >= -9007199254740993`, Bound{}, false},
 	}
 	for _, tt := range tests {
 		got, ok := BoundOf(tt.cond)
