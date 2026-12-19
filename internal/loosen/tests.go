@@ -186,12 +186,7 @@ func holds(outer, inner numbers) bool {
 	if !outer.span.below(inner.span) || !outer.span.above(inner.span) {
 		return false
 	}
-	for _, v := range outer.out {
-		if inner.has(v) {
-			return false
-		}
-	}
-	return true
+	return !slices.ContainsFunc(outer.out, inner.has)
 }
 
 // span is the numbers between lo and hi, each one in it unless open.
