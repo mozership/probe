@@ -100,6 +100,7 @@ probe --env-file .env workflow.yml    # variables for vars to read, where the en
 probe --var url=http://localhost:8080 workflow.yml  # give a var in place of the one written
 probe --job tests workflow.yml        # run one job, with the jobs it needs
 probe check workflow.yml              # find what is wrong or weak without running
+probe check --base origin/main workflow.yml  # also where it checks less than at that commit
 probe fmt workflow.yml                # lay the file out the one way, in place
 probe dag workflow.yml                # check the job graph without running
 probe -v workflow.yml                 # also print every request and response
@@ -108,6 +109,8 @@ probe coverage openapi.yml probe.json # what of the OpenAPI document, or a .prot
 ```
 
 After writing or changing a workflow, run `probe fmt` on it, which lays it out the one way every workflow is: it changes blank lines, indentation and comments, never a value. Then run `probe check` before running it, and fix every error it reports: a key it calls unknown is one a run ignores without a word, such as a misspelled `test`, or `bdoy` for an action's `body`; a name it calls not defined is one an expression cannot read, such as `steps.login` for `outputs.login`, or `null` for `nil`; a method it says expressions do not have, such as `res.body.contains("x")`, is written as it says; a field it says the action does not return, such as `res.status_code` of an http step, reads nil, so read the one it suggests or that the action's reference lists, such as `res.code`; a key it says the action cannot run without, such as `host` of an ssh step, goes in `with` or `defaults`. A comparison it says is never true, such as `res.code == "200 OK"`, compares values of two kinds, so compare with a value of the field's kind, such as `res.code == 200`; an operator it says fails, such as `"id-" + 1`, is given a value it does not take, so convert the value as it says, as `"id-" + string(1)`; and a `test` it says is not true or false is a value to compare, as `res.code == 200` compares `res.code`. Each warning is a step that checks less than it seems to: give a step that nothing checks a `test`, and replace a `test` that reads nothing with one that reads `res`. A var it calls not defined reads nil: define it under `vars`, reading the environment there as `api_url: "{{API_URL}}"`, unless it is meant to be given with `--var`.
+
+When the workflow is already in the repository, also run `probe check --base <branch>` with the branch the change merges into. Each warning that starts with `since <branch>` is a place where the workflow checks less than it did there, such as a test or a condition removed, a bound eased, a `skipif` added, or more retries or time given. Do not make a failing step pass this way: fix the service, or the test where it was wrong. When checking less is meant, as when the service's behaviour was changed on purpose, say why in the pull request, as a reviewer reads these warnings.
 
 The exit code says what to look at:
 

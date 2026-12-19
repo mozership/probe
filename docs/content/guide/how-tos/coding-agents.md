@@ -117,3 +117,25 @@ jobs:
 ```
 
 A reviewer then reads what the service did, step by step, beside the diff of the code.
+
+## Catch a Test the Agent Loosened
+
+An agent that writes both the code and the workflow can make a failing step pass by checking less: dropping a condition, easing a bound, adding a `skipif`, or retrying until it passes. `probe check --base` compares the workflow with the one the pull request merges into, and warns of each such change on its line of the diff:
+
+```yaml
+name: E2E check
+on: [pull_request]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - uses: mozership/probe-action@<commit SHA>
+      with:
+        install-only: true
+    - run: probe check --base origin/${{ github.base_ref }} probe/signup.yml
+```
+
+A reviewer then reads only the lines it marks to know whether the test still checks what it did. The skill tells the agent to run the same command before it finishes, and to say in the pull request why a test checks less when that is meant. [`--base`](/reference/cli-reference#--base) lists what it warns of.

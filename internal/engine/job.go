@@ -26,6 +26,18 @@ type Job struct {
 	Repeat   *Repeat `yaml:"repeat"`
 	Defaults any     `yaml:"defaults"`
 	SkipIf   string  `yaml:"skipif,omitempty"`
+	// idAssigned is set when ID is not written in the workflow, and
+	// loading gave the job the ID of its place.
+	idAssigned bool
+}
+
+// GivenID returns the ID the workflow gives the job, empty when the job is
+// known by the ID of its place, which loading gives it.
+func (j *Job) GivenID() string {
+	if j.idAssigned {
+		return ""
+	}
+	return j.ID
 }
 
 // run runs the job. It reports whether a step failed separately from the

@@ -137,3 +137,25 @@ jobs:
 ```
 
 レビューする人は、コードの差分と並べて、サービスが何をしたかをステップごとに読めます。
+
+## AIエージェントが緩めたテストを見つける
+
+コードとワークフローを両方書くAIエージェントは、失敗するステップを、検証を減らして通すことがあります。条件を削る、範囲を緩める、`skipif`を足す、通るまでリトライする、といったやり方です。`probe check --base`は、ワークフローをプルリクエストのマージ先のものと比べ、そうした変更を差分の該当行に警告します。
+
+```yaml
+name: E2E check
+on: [pull_request]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - uses: mozership/probe-action@<commit SHA>
+      with:
+        install-only: true
+    - run: probe check --base origin/${{ github.base_ref }} probe/signup.yml
+```
+
+レビューする人は、警告された行だけを読めば、テストが以前と同じものを検証しているかを判断できます。スキルは、作業を終える前に同じコマンドを実行すること、意図して検証を減らした場合はその理由をプルリクエストに書くことを、AIエージェントに指示します。警告の対象は[`--base`](/ja/reference/cli-reference#--base)を参照してください。

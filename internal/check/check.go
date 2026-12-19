@@ -57,6 +57,10 @@ func (f Finding) String() string {
 // CheckOptions tunes Check. The probe command gives it what it is to know of
 // the built-in actions.
 type CheckOptions struct {
+	// Base is an earlier version of the workflow, such as the one a pull
+	// request changes, so that where the workflow checks less than it did
+	// is warned of. When it is nil, nothing is compared.
+	Base *Base
 	// Actions are the names of the actions a step may use, besides the
 	// external ones it names by a path or a repository. When it is empty,
 	// the names are not checked.
@@ -128,7 +132,9 @@ type Choices struct {
 // parse, that read a name that is not there to read, or that do with a
 // value what its kind does not allow, and outputs read before or without
 // being published, as errors; and steps that nothing checks, tests that
-// read nothing, and vars that nothing defines, as warnings.
+// read nothing, and vars that nothing defines, as warnings. With
+// opts.Base, where the workflow checks less than that earlier version of
+// it did is warned of too.
 //
 // The error it returns is for a workflow that cannot be read at all, such
 // as a file that does not exist.
@@ -201,6 +207,7 @@ func Check(path string, opts CheckOptions) ([]Finding, error) {
 	c.checkTypes()
 	c.checkTests()
 	c.checkRepeatTests()
+	c.checkBase(c.opts.Base)
 	return c.sorted(), nil
 }
 

@@ -117,6 +117,7 @@ func (w *Workflow) assignJobIDs() error {
 					i, id, k, i), nil)
 		}
 		job.ID = id
+		job.idAssigned = true
 		taken[id] = i
 	}
 	return nil

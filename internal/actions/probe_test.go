@@ -46,11 +46,12 @@ func TestCheckOptions(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("CheckOptions() = %+v, want %+v", got, want)
 	}
-	// Every field but Manifest is set, so that one added to CheckOptions is
-	// not left out here unseen.
+	// Every field but Manifest and Base is set, so that one added to
+	// CheckOptions is not left out here unseen. Base is the workflow's
+	// own, which the command gives.
 	v := reflect.ValueOf(got)
 	for i := range v.NumField() {
-		if name := v.Type().Field(i).Name; name != "Manifest" && v.Field(i).IsZero() {
+		if name := v.Type().Field(i).Name; name != "Manifest" && name != "Base" && v.Field(i).IsZero() {
 			t.Errorf("CheckOptions().%s is not set", name)
 		}
 	}

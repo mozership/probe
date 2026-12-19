@@ -19,6 +19,7 @@ type (
 	PluginActionRunner = engine.PluginActionRunner
 	Terminal           = engine.Terminal
 	CheckOptions       = check.CheckOptions
+	CheckBase          = check.Base
 	Choices            = check.Choices
 	Finding            = check.Finding
 )
