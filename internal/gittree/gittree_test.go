@@ -43,10 +43,17 @@ func repo(t *testing.T, files map[string]string) string {
 }
 
 func TestExport(t *testing.T) {
-	dir := repo(t, map[string]string{
+	// The files of the commit are written whatever the attributes that
+	// git archive reads say, and in full: one that is empty, and one that
+	// ends without a newline.
+	files := map[string]string{
+		".gitattributes":     "e2e/shop.yml export-ignore\ne2e/jobs/* export-subst\n",
 		"e2e/shop.yml":       "name: shop\n",
-		"e2e/jobs/login.yml": "steps: []\n",
-	})
+		"e2e/jobs/login.yml": "steps: [] # $Format:%H$\n",
+		"e2e/empty.yml":      "",
+		"e2e/last.yml":       "name: last",
+	}
+	dir := repo(t, files)
 	// The work tree changes after the commit, and the commit is written.
 	if err := os.WriteFile(filepath.Join(dir, "e2e", "shop.yml"), []byte("name: changed\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -65,7 +72,7 @@ func TestExport(t *testing.T) {
 	if err := Export(t.Context(), top, "HEAD", to); err != nil {
 		t.Fatal(err)
 	}
-	for name, content := range map[string]string{"e2e/shop.yml": "name: shop\n", "e2e/jobs/login.yml": "steps: []\n"} {
+	for name, content := range files {
 		got, err := os.ReadFile(filepath.Join(to, filepath.FromSlash(name)))
 		if err != nil {
 			t.Fatal(err)
