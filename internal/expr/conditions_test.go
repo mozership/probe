@@ -16,6 +16,8 @@ func TestConditions(t *testing.T) {
 		{`(res.code==200) and (res.body.ok)`, []string{`res.code == 200`, `res.body.ok`}, true},
 		{`a && (b && c)`, []string{`a`, `b`, `c`}, true},
 		{`a || b && c`, []string{`a || (b && c)`}, true},
+		{`type(res.code) != type(1.0) && res.n >= 2.0 && res.m < 0.5`, []string{`type(res.code) != type(1.0)`, `res.n >= 2.0`, `res.m < 0.5`}, true},
+		{`type(res.code) != type(1)`, []string{`type(res.code) != type(1)`}, true},
 		{`res.code ==`, nil, false},
 	}
 	for _, tt := range tests {

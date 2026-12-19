@@ -1,6 +1,9 @@
 package expr
 
 import (
+	"math"
+	"strconv"
+
 	"github.com/expr-lang/expr/ast"
 	"github.com/expr-lang/expr/parser"
 )
@@ -14,10 +17,26 @@ func Conditions(input string) (conds []string, ok bool) {
 	if err != nil {
 		return nil, false
 	}
+	ast.Walk(&tree.Node, wholeFloats{})
 	for _, n := range conjuncts(tree.Node) {
 		conds = append(conds, n.String())
 	}
 	return conds, true
+}
+
+// wholeFloats has a float written as a whole number, as 1.0, printed with
+// its fraction: the parser prints it as 1, the integer, which a condition
+// may tell apart from it, as type(1.0) does.
+type wholeFloats struct{}
+
+func (wholeFloats) Visit(node *ast.Node) {
+	f, ok := (*node).(*ast.FloatNode)
+	if !ok || f.Value != math.Trunc(f.Value) || math.IsInf(f.Value, 0) {
+		return
+	}
+	// The node is only printed, never evaluated, so a name that reads as
+	// the number does.
+	ast.Patch(node, &ast.IdentifierNode{Value: strconv.FormatFloat(f.Value, 'f', 1, 64)})
 }
 
 // A Bound is a condition that compares what an expression evaluates to
