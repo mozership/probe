@@ -464,6 +464,7 @@ flowchart LR
 ```bash
 probe check workflow.yml
 probe check base.yml staging.yml
+probe check --base origin/main workflow.yml
 ```
 
 **出力例:**
@@ -511,6 +512,41 @@ workflow.yml:40: warning: job 1 "Other", step 0 "Reads users": with: vars.api_ur
 - `vars.<name>`として読むvarのうち、ワークフローの`vars`、ステップの`vars`、ステップに書いた`iteration`の項目のどれも定義していないもの。[`--var`](#--var)で与えない限りnilになります。ステップの`vars`が読めるのはワークフローのvarだけなので、ステップの他のvarや`iteration`のキーを読むものも報告します。`vars[k]`のように実行時に決まるキーで読むvarと、`iteration`がテンプレートのステップで、そのステップの`vars`と`iteration`以外のフィールドが読むvarは確かめません。読み合わせるファイルは1つのワークフローとして確かめるので、実行時に読むファイルを`probe check`にも渡します
 
 エラーが見つかれば終了ステータスは2、警告だけか何も見つからなければ0です。
+
+#### `--base`
+
+`--base <ref>`を付けると、gitのコミット（プルリクエストのマージ先のブランチなど）にあるワークフローとも比べ、そこより検証が弱くなった箇所を警告します。コードとそのテストを両方書くAIエージェントは、検証を減らしてテストを通すことがあります。そうした変更を、検証する内容を変えただけの変更と区別して、レビューで目に留まるようにします。
+
+```bash
+probe check --base origin/main probe/signup.yml
+```
+
+```
+probe/signup.yml:25: warning: job 0 "Sign up", step 0 "Create the account": since origin/main, retry added, with 3 attempts
+probe/signup.yml:35: warning: job 0 "Sign up", step 1 "Read it back": since origin/main, test loosened, no longer checking res.body.email == vars.email
+probe/signup.yml:41: warning: job 0 "Sign up", step 2 "Welcome mail": since origin/main, test loosened to res.code < 500, from res.code == 200
+probe/signup.yml: warning: since origin/main, job "Cancel" removed, with 3 steps and 3 tests
+```
+
+比べるワークフローは、最初に指定したファイルを含むgitリポジトリから、そのコミットの時点の内容で読みます。読み込むファイルもそのコミットのものです。比較は、実行時と同じく`defaults`を反映して読み込んだワークフロー同士で行います。そのコミットのワークフローを読み込めない場合や、読み込むファイルを読めない場合は、警告して比較しません。読めなかった部分が削除として警告されるのを避けるためです。警告するのは次の場合です。
+
+- ジョブ、ステップ、`test`、`repeat.test`、`repeat.baseline_test`を削除した
+- テストの条件（`&&`でつないだもの）を削除した。条件は式のパーサーが読んだ形で比べるため、空白や括弧の違いは変更とみなしません
+- 数値の範囲を緩めた。同じものを数値と比べる条件を、順序にかかわらずまとめて比べ、以前の条件が通す数値をすべて通し、さらに多くを通す場合です。たとえば`res.code >= 200 && res.code < 300`を`res.code < 500`にした場合です。`rate >= 0.9`を`rate >= 0.99`にするように通す数値を減らした場合は検証が強くなるので、警告しません。2^53を超える整数は隣の整数と区別できないため、範囲ではなく条件として比べます
+- テストの条件をほかの条件に置き換えた場合や、以前の条件が通さない数値を通しつつ通した数値を通さなくなった場合（`res.code == 201`を`res.code == 200`にするなど）は、変更として警告します。同じものを検証しているかは人が判断します
+- ジョブやステップに`skipif`を追加した、または変更した
+- `retry`を追加した、`max_attempts`や`interval`を増やした、`timeout`や`wait`を延ばした、`wait`を追加した。競合や遅い応答が通りやすくなります
+- テンプレートから読む`iteration`を追加した。ステップが1度も実行されないことがあります。`iteration`の要素を減らした、`iteration`を削除した、別のテンプレートから読むようにした
+- `history`を削除した。`with`のキー（`openapi`など）が、ステップを契約で検証させなくなった。キーを削除した場合と、外部アクションの`action.yml`がそのキーを契約として宣言しなくなった場合です。`action.yml`は、それぞれの版が指すものを読みます
+- `repeat`を削除した、`count`を減らした（`repeat`のないジョブは1回実行するものとして比べます）。`repeat.test`を追加した。ジョブの合否は、ステップの`test`ではなく`repeat.test`で決まるようになります
+
+条件の追加、`skipif`の削除、`retry`の縮小は検証を強めるので、警告しません。ジョブは、ワークフローで指定した`id`、次に`name`で対応づけます。ステップは`id`、次に`name`、どちらもないものは使うアクションで、それぞれ順に対応づけます。そのため、`id`のないステップの名前を変えると、削除として警告します。指定したファイルがそのコミットに1つもない場合（その後に追加したワークフローなど）は、その旨を表示して何も比べません。見つけたものは警告なので、終了ステータスは変わりません。
+
+CIでは、そのコミットを取得しておく必要があります。`actions/checkout`は、`fetch-depth: 0`を指定しない限り、チェックアウトするコミットしか取得しません。
+
+#### GitHub Actionsでの表示
+
+`GITHUB_ACTIONS`が`true`のときは、見つけたものをそれぞれもう一度、errorまたはwarningの[ワークフローコマンド](https://docs.github.com/ja/actions/reference/workflows-and-actions/workflow-commands)として出力します。GitHubはそれを、プルリクエストの差分の該当行に表示します。ファイルは、差分と同じく、チェックアウトしたリポジトリの最上位である`GITHUB_WORKSPACE`からのパスで示します。
 
 ### `fmt`
 
