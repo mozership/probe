@@ -243,3 +243,43 @@ func TestAnnotation_WorkspaceALink(t *testing.T) {
 		t.Errorf("annotation() = %q, want %q", got, want)
 	}
 }
+
+func TestCmd_checkBaseThroughLinks(t *testing.T) {
+	const strict = "name: w\njobs:\n- name: J\n  steps:\n  - name: Greet\n    uses: hello\n    test: res.status == 0 && res.status != 1\n"
+	relaxed := strings.Replace(strict, " && res.status != 1", "", 1)
+	dir := gitRepo(t, map[string]string{"workflow.yml": strict, "relaxed.yml": relaxed, "sub/deep/x.txt": "", "sub/flows.yml": strict})
+	const want = "since HEAD, test loosened, no longer checking res.status != 1"
+
+	t.Run("a workflow put in place as a link to another", func(t *testing.T) {
+		// The workflow is compared with the earlier version of its own
+		// name, not of the file the link leads to.
+		w := filepath.Join(dir, "workflow.yml")
+		if err := os.Remove(w); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("relaxed.yml", w); err != nil {
+			t.Fatal(err)
+		}
+		c := newBufferCmd()
+		c.start([]string{"probe", "check", "--base", "HEAD", w})
+		if out := fmt.Sprintf("%s", c.outWriter); !strings.Contains(out, want) {
+			t.Errorf("output should contain %q, got: %s; stderr: %s", want, out, c.errWriter)
+		}
+	})
+
+	t.Run("a link to a directory, and ..", func(t *testing.T) {
+		// link/../flows.yml is sub/flows.yml, as the link is followed
+		// before .. is.
+		if err := os.Symlink(filepath.Join("sub", "deep"), filepath.Join(dir, "link")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "sub", "flows.yml"), []byte(relaxed), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		c := newBufferCmd()
+		c.start([]string{"probe", "check", "--base", "HEAD", dir + "/link/../flows.yml"})
+		if out := fmt.Sprintf("%s", c.outWriter); !strings.Contains(out, want) {
+			t.Errorf("output should contain %q, got: %s; stderr: %s", want, out, c.errWriter)
+		}
+	})
+}

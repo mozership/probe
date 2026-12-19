@@ -96,7 +96,35 @@ func loadBase(base *Base, actions []string) (*engine.Workflow, error) {
 		}
 	}
 	wf, _, _, err := engine.LoadSource(path, actions, src)
-	return wf, err
+	if err != nil {
+		return nil, err
+	}
+	// The action.yml of a local action named by an absolute path is read
+	// from the work tree too, and with it the contracts the action asks for.
+	if base.Tree != "" && base.Repository != "" {
+		for _, job := range wf.Jobs {
+			for _, st := range job.Steps {
+				if st == nil || !actionref.IsExternal(st.Uses) {
+					continue
+				}
+				ref, err := actionref.Parse(st.Uses)
+				if err != nil || ref.Local == "" {
+					continue
+				}
+				// The directory is cleaned as the action is read from it,
+				// and its action.yml may be a link of its own.
+				dir := ref.Local
+				if !filepath.IsAbs(dir) {
+					dir = filepath.Join(wf.BaseDir(), dir)
+				}
+				dir = filepath.Clean(dir)
+				if inWorkTree(dir, base.Tree, base.Repository) || inWorkTree(filepath.Join(dir, "action.yml"), base.Tree, base.Repository) {
+					return nil, fmt.Errorf("it uses the action %s, whose action.yml is read as it is now, not as it was", st.Uses)
+				}
+			}
+		}
+	}
+	return wf, nil
 }
 
 // baseContracts returns the keys of with that ask each action of wf, the
