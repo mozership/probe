@@ -464,6 +464,7 @@ Find what is wrong or weak in a workflow without running it, so that a workflow 
 ```bash
 probe check workflow.yml
 probe check base.yml staging.yml
+probe check --base origin/main workflow.yml
 ```
 
 **Output Example:**
@@ -511,6 +512,41 @@ It reports as a **warning**:
 - a var read as `vars.<name>` that neither the workflow's `vars`, nor the step's `vars`, nor the entries of an `iteration` written in the step define, which reads nil unless [`--var`](#--var) gives it. A step's own `vars` read only those of the workflow, so one that reads another var of the step, or a key of its `iteration`, is reported too. A var read by a key known only when it runs, such as `vars[k]`, and, in a step whose `iteration` is a template, the vars its other fields read, are not checked. Files read together are checked as one workflow, so give `probe check` the files the run reads
 
 It exits with status 2 when it finds an error, and with 0 when it finds only warnings or nothing.
+
+#### `--base`
+
+`--base <ref>` also compares the workflow with the one at a git commit, such as the branch a pull request merges into, and warns of where it checks less than it did there. A change that makes a test pass by checking less, as an agent that wrote the code and its test may make, then stands out in review from one that changes what is checked:
+
+```bash
+probe check --base origin/main probe/signup.yml
+```
+
+```
+probe/signup.yml:25: warning: job 0 "Sign up", step 0 "Create the account": since origin/main, retry added, with 3 attempts
+probe/signup.yml:35: warning: job 0 "Sign up", step 1 "Read it back": since origin/main, test loosened, no longer checking res.body.email == vars.email
+probe/signup.yml:41: warning: job 0 "Sign up", step 2 "Welcome mail": since origin/main, test loosened to res.code < 500, from res.code == 200
+probe/signup.yml: warning: since origin/main, job "Cancel" removed, with 3 steps and 3 tests
+```
+
+The workflow is read as it was at the commit, with the files it includes, from the git repository that holds the first file given, and is compared as a run loads it, the `defaults` set. It warns of:
+
+- a job, a step, a `test`, a `repeat.test` or a `repeat.baseline_test` removed
+- a condition of a test, one of those it joins with `&&`, removed. Conditions are compared as the expression parser reads them, so spacing and parentheses do not count
+- a bound of a number eased: of two conditions that compare the same thing with a number, as `res.code == 201` and `res.code < 500`, the new one passing every number the old one passed, and more. One that passes fewer, as `rate >= 0.99` for `rate >= 0.9`, checks more and is not warned of
+- a test whose conditions were replaced by others, or a bound that passes some numbers the old one did not and fails some it passed, as `res.code == 200` for `res.code == 201`, as changed, for a person to tell whether it checks what it did
+- a `skipif` added to a job or a step, or changed
+- a `retry` added, or its `max_attempts` or `interval` raised; a `timeout` or a `wait` raised, or a `wait` added, which give a race or a slow response more time to pass
+- an `iteration` with fewer entries, removed, or read from another template
+- a `history` removed, and a key of `with` that asks the action to check the step against a contract, such as `openapi`, removed
+- a `repeat` removed, or its `count` lowered
+
+A condition added, a `skipif` removed and a smaller `retry` check more, and are not warned of. Jobs are matched by `id` and then by `name`, and steps by `id`, then by `name`, and then, for those with neither, by the action they use, each in order, so a step renamed without an `id` is told as removed. When the commit has none of the files given, as for a workflow added since, it says so and compares nothing. What it finds are warnings, so they do not change the exit status.
+
+In CI, the commit must be fetched: `actions/checkout` fetches only the commit it checks out unless `fetch-depth: 0` is given.
+
+#### On GitHub Actions
+
+When `GITHUB_ACTIONS` is `true`, each finding is printed a second time as a [workflow command](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands) of an error or a warning, so GitHub shows it on its line of the pull request's diff. The file is named from `GITHUB_WORKSPACE`, the top of the checked-out repository, as the diff names it.
 
 ### `fmt`
 
