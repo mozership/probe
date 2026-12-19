@@ -528,7 +528,7 @@ probe/signup.yml:41: warning: job 0 "Sign up", step 2 "Welcome mail": since orig
 probe/signup.yml: warning: since origin/main, job "Cancel" removed, with 3 steps and 3 tests
 ```
 
-The workflow is read as it was at the commit, with the files it includes, from the git repository that holds the first file given, and is compared as a run loads it, the `defaults` set. It warns of:
+The workflow is read as it was at the commit, with the files it includes, from the git repository that holds the first file given, and is compared as a run loads it, the `defaults` set. A workflow there that does not load, or that includes a file it cannot read, is warned of and not compared, as what it leaves out would be told as removed. It warns of:
 
 - a job, a step, a `test`, a `repeat.test` or a `repeat.baseline_test` removed
 - a condition of a test, one of those it joins with `&&`, removed. Conditions are compared as the expression parser reads them, so spacing and parentheses do not count
@@ -537,10 +537,10 @@ The workflow is read as it was at the commit, with the files it includes, from t
 - a `skipif` added to a job or a step, or changed
 - a `retry` added, or its `max_attempts` or `interval` raised; a `timeout` or a `wait` raised, or a `wait` added, which give a race or a slow response more time to pass
 - an `iteration` added from a template or with no entries, which may run the step not at all; one with fewer entries, removed, or read from another template
-- a `history` removed, and a key of `with` that asks the action to check the step against a contract, such as `openapi`, removed
+- a `history` removed, and a key of `with` that no longer asks the action to check the step against a contract, such as `openapi`: the key removed, or the `action.yml` of an external action no longer declaring it as a contract. The `action.yml` of each version is read as that version names it
 - a `repeat` removed, or its `count` lowered, a job without `repeat` running once; a `repeat.test` added, as the job then passes by it, whatever the tests of its steps say
 
-A condition added, a `skipif` removed and a smaller `retry` check more, and are not warned of. Jobs are matched by `id` and then by `name`, and steps by `id`, then by `name`, and then, for those with neither, by the action they use, each in order, so a step renamed without an `id` is told as removed. When the commit has none of the files given, as for a workflow added since, it says so and compares nothing. What it finds are warnings, so they do not change the exit status.
+A condition added, a `skipif` removed and a smaller `retry` check more, and are not warned of. Jobs are matched by the `id` the workflow gives them and then by `name`, and steps by `id`, then by `name`, and then, for those with neither, by the action they use, each in order, so a step renamed without an `id` is told as removed. When the commit has none of the files given, as for a workflow added since, it says so and compares nothing. What it finds are warnings, so they do not change the exit status.
 
 In CI, the commit must be fetched: `actions/checkout` fetches only the commit it checks out unless `fetch-depth: 0` is given.
 
