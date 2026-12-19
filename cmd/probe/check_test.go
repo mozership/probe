@@ -153,7 +153,12 @@ func TestCmd_checkBaseOfADirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	const want = "since HEAD, test loosened, no longer checking res.status != 1"
-	for _, arg := range []string{dir, filepath.Join(dir, "*.yml"), "."} {
+	// A link to the top of the repository, from outside it.
+	link := filepath.Join(t.TempDir(), "flows")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, arg := range []string{dir, filepath.Join(dir, "*.yml"), ".", link} {
 		t.Run(arg, func(t *testing.T) {
 			if arg == "." {
 				t.Chdir(dir)

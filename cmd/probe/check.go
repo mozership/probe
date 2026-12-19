@@ -105,13 +105,17 @@ func exportBase(ctx context.Context, path, rev, dir string) (*probe.CheckBase, e
 }
 
 // resolve returns p, a file, a directory or a glob, as an absolute path
-// with the links of the directories that hold it resolved, as the top of a
-// git work tree has them. What does not exist is kept as it is written,
-// under the closest directory that does.
+// with its links resolved, as the top of a git work tree has them: p
+// itself when it exists, as a link to a directory of the repository does.
+// What does not exist is kept as it is written, under the closest
+// directory that does.
 func resolve(p string) string {
 	abs, err := filepath.Abs(p)
 	if err != nil {
 		return p
+	}
+	if r, err := filepath.EvalSymlinks(abs); err == nil {
+		return r
 	}
 	rest := filepath.Base(abs)
 	for dir := filepath.Dir(abs); ; dir = filepath.Dir(dir) {
