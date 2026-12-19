@@ -193,14 +193,15 @@ func loosenStep(st *engine.Step, contracts map[string][]string) loosen.Step {
 // inWorkTree reports whether name, a file read, is one of the work tree at
 // repository rather than one of tree, where the earlier version was written.
 // Both the path as it is written and the one its links lead to are looked
-// at, so that a file of the repository that is a link to one outside it is
-// one of the work tree too.
+// at for the repository, so that a file of the repository that is a link to
+// one outside it is one of the work tree too; only the one its links lead
+// to for tree.
 func inWorkTree(name, tree, repository string) bool {
 	paths := resolvedToo(name)
 	if len(paths) == 0 {
 		return false
 	}
-	within := func(dir string) bool {
+	within := func(dir string, paths []string) bool {
 		for _, d := range resolvedToo(dir) {
 			for _, p := range paths {
 				if rel, err := filepath.Rel(d, p); err == nil && filepath.IsLocal(rel) {
@@ -210,7 +211,9 @@ func inWorkTree(name, tree, repository string) bool {
 		}
 		return false
 	}
-	return !within(tree) && within(repository)
+	// A file is of tree by where it is read from, the path its links lead
+	// to, which is the last: written, it may name tree but lead elsewhere.
+	return !within(tree, paths[len(paths)-1:]) && within(repository, paths)
 }
 
 // resolvedToo returns p as an absolute path, and as the one its links lead

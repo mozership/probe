@@ -310,7 +310,16 @@ func TestCheck_BaseIncludesTheWorkTreeTold(t *testing.T) {
 	// A file of the repository read through a link to one out of it, and
 	// a repository given relative to the directory the check runs in, are
 	// of the work tree too.
-	repository, tree, elsewhere := t.TempDir(), t.TempDir(), t.TempDir()
+	repository, elsewhere := t.TempDir(), t.TempDir()
+	// The tree is beside the link, and the repository has a directory of
+	// its name, which a path through the link reads.
+	tree := filepath.Join(elsewhere, "base")
+	if err := os.MkdirAll(tree, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(repository, "base"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	const step = "- name: S\n  uses: http\n  with:\n    url: http://localhost\n    get: /\n  test: res.code == 200\n"
 	outside := writeWorkflow(t, elsewhere, "steps.yml", step)
 	link := filepath.Join(repository, "link.yml")
@@ -328,12 +337,14 @@ func TestCheck_BaseIncludesTheWorkTreeTold(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeWorkflow(t, elsewhere, "steps.yml", step)
+	writeWorkflow(t, filepath.Join(repository, "base"), "steps.yml", step)
 
 	for _, tt := range []struct {
 		name, include, repository string
 	}{
 		{"a link to a file out of it", link, repository},
 		{"a link to a directory of it, and ..", dirLink + "/../steps.yml", repository},
+		{"a path that names the tree but leads to the repository", dirLink + "/../" + filepath.Base(tree) + "/steps.yml", repository},
 		{"a repository given as .", inRepo, "."},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
