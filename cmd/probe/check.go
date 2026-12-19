@@ -116,14 +116,20 @@ func exportBase(ctx context.Context, path, rev, dir string) (*probe.CheckBase, e
 // work tree has them. A directory is followed through its own link too, as
 // one to a directory of the repository is; a file is not, as a link put in
 // its place would have the earlier version of the file it leads to compared.
-// The links are resolved in p as it is written, before its .. are taken
-// away, as a link followed by .. leads out of where the link is. What does
+// The links of a file's directories are resolved in p as it is written,
+// before its .. are taken away, as a link followed by .. leads out of where
+// the link is when the file is read. What does
 // not exist is kept as it is written, under the closest directory that
 // does.
 func resolve(p string) string {
 	if fi, err := os.Stat(p); err == nil && fi.IsDir() {
-		if r, err := filepath.EvalSymlinks(p); err == nil {
-			return absolute(r)
+		// The files of a directory are read by joining their names to it,
+		// which takes its .. away first, so it is resolved as they are.
+		abs, err := filepath.Abs(p)
+		if err == nil {
+			if r, err := filepath.EvalSymlinks(abs); err == nil {
+				return absolute(r)
+			}
 		}
 	}
 	rest := ""

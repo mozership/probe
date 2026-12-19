@@ -111,11 +111,14 @@ func loadBase(base *Base, actions []string) (*engine.Workflow, error) {
 				if err != nil || ref.Local == "" {
 					continue
 				}
+				// The directory is cleaned as the action is read from it,
+				// and its action.yml may be a link of its own.
 				dir := ref.Local
 				if !filepath.IsAbs(dir) {
 					dir = filepath.Join(wf.BaseDir(), dir)
 				}
-				if inWorkTree(dir, base.Tree, base.Repository) {
+				dir = filepath.Clean(dir)
+				if inWorkTree(dir, base.Tree, base.Repository) || inWorkTree(filepath.Join(dir, "action.yml"), base.Tree, base.Repository) {
 					return nil, fmt.Errorf("it uses the action %s, whose action.yml is read as it is now, not as it was", st.Uses)
 				}
 			}

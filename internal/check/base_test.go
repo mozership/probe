@@ -400,3 +400,46 @@ func TestCheck_BaseUsesAnActionOfTheWorkTree(t *testing.T) {
 		checkFindings(t, findings, tt.want)
 	}
 }
+
+func TestCheck_BaseUsesAnActionThroughLinks(t *testing.T) {
+	// An action out of the repository whose action.yml is a link to one of
+	// it reads the work tree; one named through a link and .. is read from
+	// the directory that cleaning the path gives, out of it.
+	repository, tree, elsewhere := t.TempDir(), t.TempDir(), t.TempDir()
+	const manifest = "params: [addr]\nruns:\n  using: binary\n  path: rpc\n"
+	for _, dir := range []string{filepath.Join(repository, "rpc"), filepath.Join(repository, "sub"), filepath.Join(elsewhere, "rpc"), filepath.Join(elsewhere, "linked")} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range []string{filepath.Join(repository, "rpc", "action.yml"), filepath.Join(elsewhere, "rpc", "action.yml")} {
+		if err := os.WriteFile(f, []byte(manifest), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Join(repository, "rpc", "action.yml"), filepath.Join(elsewhere, "linked", "action.yml")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(repository, "sub"), filepath.Join(elsewhere, "link")); err != nil {
+		t.Fatal(err)
+	}
+	workflow := func(uses string) string {
+		return "name: a\njobs:\n- name: J\n  steps:\n  - name: Call\n    uses: " + uses + "\n    with:\n      addr: localhost:1\n    test: res.ok\n"
+	}
+	for _, tt := range []struct {
+		uses string
+		want []want
+	}{
+		{filepath.Join(elsewhere, "linked"), []want{{SeverityWarning, 0, "it uses the action " + filepath.Join(elsewhere, "linked")}}},
+		{elsewhere + "/link/../rpc", nil},
+	} {
+		head := writeWorkflow(t, repository, "w.yml", workflow(tt.uses))
+		base := writeWorkflow(t, tree, "w.yml", workflow(tt.uses))
+		opts := CheckOptions{Actions: []string{"http"}, Manifest: actionref.ReadManifest, Base: &Base{Path: base, Name: "main", Tree: tree, Repository: repository}}
+		findings, err := Check(head, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkFindings(t, findings, tt.want)
+	}
+}
