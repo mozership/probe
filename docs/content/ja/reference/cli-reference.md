@@ -536,7 +536,7 @@ probe/signup.yml: warning: since origin/main, job "Cancel" removed, with 3 steps
 - テストの条件をほかの条件に置き換えた場合や、以前の条件が通さない数値を通しつつ通した数値を通さなくなった場合（`res.code == 201`を`res.code == 200`にするなど）は、変更として警告します。同じものを検証しているかは人が判断します
 - ジョブやステップに`skipif`を追加した、または変更した
 - `retry`を追加した、`max_attempts`や`interval`を増やした、`timeout`や`wait`を延ばした、`wait`を追加した。競合や遅い応答が通りやすくなります
-- テンプレートから読む`iteration`や要素のない`iteration`を追加した。ステップが1度も実行されないことがあります。`iteration`の要素を減らした、`iteration`を削除した、別のテンプレートから読むようにした
+- テンプレートから読む`iteration`を追加した。ステップが1度も実行されないことがあります。`iteration`の要素を減らした、`iteration`を削除した、別のテンプレートから読むようにした
 - `history`を削除した。`with`のキー（`openapi`など）が、ステップを契約で検証させなくなった。キーを削除した場合と、外部アクションの`action.yml`がそのキーを契約として宣言しなくなった場合です。`action.yml`は、それぞれの版が指すものを読みます
 - `repeat`を削除した、`count`を減らした（`repeat`のないジョブは1回実行するものとして比べます）。`repeat.test`を追加した。ジョブの合否は、ステップの`test`ではなく`repeat.test`で決まるようになります
 

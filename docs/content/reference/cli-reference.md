@@ -536,7 +536,7 @@ The workflow is read as it was at the commit, with the files it includes, from t
 - a test whose conditions were replaced by others, or bounds that pass some numbers the old ones did not and fail some they passed, as `res.code == 200` for `res.code == 201`, as changed, for a person to tell whether it checks what it did
 - a `skipif` added to a job or a step, or changed
 - a `retry` added, or its `max_attempts` or `interval` raised; a `timeout` or a `wait` raised, or a `wait` added, which give a race or a slow response more time to pass
-- an `iteration` added from a template or with no entries, which may run the step not at all; one with fewer entries, removed, or read from another template
+- an `iteration` added from a template, which may run the step not at all; one with fewer entries, removed, or read from another template
 - a `history` removed, and a key of `with` that no longer asks the action to check the step against a contract, such as `openapi`: the key removed, or the `action.yml` of an external action no longer declaring it as a contract. The `action.yml` of each version is read as that version names it
 - a `repeat` removed, or its `count` lowered, a job without `repeat` running once; a `repeat.test` added, as the job then passes by it, whatever the tests of its steps say
 
