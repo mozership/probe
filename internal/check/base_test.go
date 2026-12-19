@@ -3,6 +3,7 @@ package check
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/mozership/probe/internal/actionref"
@@ -225,5 +226,45 @@ func TestCheck_BaseIncludeProblem(t *testing.T) {
 	}
 	checkFindings(t, findings, []want{
 		{SeverityWarning, 0, "main: the workflow there could not be read, so it is not compared with"},
+	})
+}
+
+func TestCheck_BaseAfterAStepNotWritten(t *testing.T) {
+	// A step that is not written is left out of the comparison, and the
+	// warning is told on the step that changed.
+	dir := t.TempDir()
+	const steps = "name: w\njobs:\n- name: J\n  steps:\n  -\n  - name: Read\n    uses: http\n    with:\n      url: http://localhost\n      get: /\n"
+	base := writeWorkflow(t, dir, "base.yml", steps+"    test: res.code == 200 && res.body.ok\n")
+	head := writeWorkflow(t, dir, "head.yml", steps+"    test: res.code == 200\n")
+	opts := checkActions
+	opts.Base = &Base{Path: base, Name: "main"}
+	findings, err := Check(head, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []Finding
+	for _, f := range findings {
+		if strings.Contains(f.Message, "since main") {
+			got = append(got, f)
+		}
+	}
+	if len(got) != 1 || got[0].Line != 11 || got[0].Where != `job 0 "J", step 1 "Read"` {
+		t.Errorf("findings = %v, want one on line 11 of step 1 \"Read\"", findings)
+	}
+}
+
+func TestCheck_BaseIterationEmptied(t *testing.T) {
+	dir := t.TempDir()
+	const step = "name: w\njobs:\n- name: J\n  steps:\n  - name: Read\n    uses: http\n    with:\n      url: http://localhost\n      get: /\n    test: res.code == 200\n"
+	base := writeWorkflow(t, dir, "base.yml", step+"    iteration:\n    - id: 1\n    - id: 2\n")
+	head := writeWorkflow(t, dir, "head.yml", step+"    iteration: []\n")
+	opts := checkActions
+	opts.Base = &Base{Path: base, Name: "main"}
+	findings, err := Check(head, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkFindings(t, findings, []want{
+		{SeverityWarning, 11, "since main, iteration removed, which had 2 entries"},
 	})
 }

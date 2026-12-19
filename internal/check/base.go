@@ -39,8 +39,8 @@ func (c *checker) checkBase(base *Base) {
 		c.add(SeverityWarning, 0, "", "%s: the workflow there could not be read, so it is not compared with: %s", base.Name, engine.FirstLine(err.Error()))
 		return
 	}
-	was := loosenWorkflow(prior, c.baseContracts(prior))
-	now := loosenWorkflow(c.wf, c.contracts)
+	was, _ := loosenWorkflow(prior, c.baseContracts(prior))
+	now, places := loosenWorkflow(c.wf, c.contracts)
 	for _, ch := range loosen.Compare(was, now) {
 		msg := fmt.Sprintf("since %s, %s", base.Name, ch.Message)
 		switch {
@@ -50,8 +50,9 @@ func (c *checker) checkBase(base *Base) {
 			path := fmt.Sprintf("jobs[%d]", ch.Job)
 			c.add(SeverityWarning, c.line(join(path, ch.Key)), c.jobWhere(ch.Job), "%s", msg)
 		default:
-			path := fmt.Sprintf("jobs[%d].steps[%d]", ch.Job, ch.Step)
-			c.add(SeverityWarning, c.line(join(path, ch.Key)), c.stepWhere(ch.Job, ch.Step), "%s", msg)
+			j := places[ch.Job][ch.Step]
+			path := fmt.Sprintf("jobs[%d].steps[%d]", ch.Job, j)
+			c.add(SeverityWarning, c.line(join(path, ch.Key)), c.stepWhere(ch.Job, j), "%s", msg)
 		}
 	}
 }
@@ -111,9 +112,10 @@ func (c *checker) baseContracts(wf *engine.Workflow) map[string][]string {
 }
 
 // loosenWorkflow returns what wf checks, as loosen compares it, with the
-// keys of with that ask each action for a contract.
-func loosenWorkflow(wf *engine.Workflow, contracts map[string][]string) loosen.Workflow {
-	var out loosen.Workflow
+// keys of with that ask each action for a contract. places holds, for each
+// job, the index in wf of each step compared, as a step that is not
+// written is left out.
+func loosenWorkflow(wf *engine.Workflow, contracts map[string][]string) (out loosen.Workflow, places [][]int) {
 	for _, job := range wf.Jobs {
 		// The ID loading gives a job by its place is not matched by, as a
 		// job moved or removed before it would take another's.
@@ -121,17 +123,20 @@ func loosenWorkflow(wf *engine.Workflow, contracts map[string][]string) loosen.W
 		if job.Repeat != nil {
 			j.Repeat = &loosen.Repeat{Count: job.Repeat.Count, Test: job.Repeat.Test, BaselineTest: job.Repeat.BaselineTest}
 		}
-		for _, st := range job.Steps {
+		var place []int
+		for k, st := range job.Steps {
 			if st == nil {
 				// A step that is not written holds no place to compare,
 				// and is told of by the rest of the check.
 				continue
 			}
 			j.Steps = append(j.Steps, loosenStep(st, contracts))
+			place = append(place, k)
 		}
 		out.Jobs = append(out.Jobs, j)
+		places = append(places, place)
 	}
-	return out
+	return out, places
 }
 
 func loosenStep(st *engine.Step, contracts map[string][]string) loosen.Step {
@@ -153,7 +158,9 @@ func loosenStep(st *engine.Step, contracts map[string][]string) loosen.Step {
 	switch {
 	case st.Iteration.Expr != "":
 		s.Iteration = &loosen.Iteration{Expr: st.Iteration.Expr}
-	case st.Iteration.Entries != nil:
+	case len(st.Iteration.Entries) > 0:
+		// A written list with no entry runs the step once, as no
+		// iteration does.
 		s.Iteration = &loosen.Iteration{Entries: len(st.Iteration.Entries)}
 	}
 	if st.History != nil {
