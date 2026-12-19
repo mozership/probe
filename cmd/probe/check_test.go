@@ -268,16 +268,23 @@ func TestCmd_checkBaseThroughLinks(t *testing.T) {
 	})
 
 	t.Run("a link to a directory, and ..", func(t *testing.T) {
-		// link/../flows.yml is sub/flows.yml, as the link is followed
-		// before .. is.
+		// link/../flows.yml is opened as sub/flows.yml, but a glob or an
+		// include reads it as flows.yml: it is refused.
 		if err := os.Symlink(filepath.Join("sub", "deep"), filepath.Join(dir, "link")); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dir, "sub", "flows.yml"), []byte(relaxed), 0o600); err != nil {
-			t.Fatal(err)
+		for _, arg := range []string{dir + "/link/../flows.yml", dir + "/link/../*.yml"} {
+			c := newBufferCmd()
+			if code := c.start([]string{"probe", "check", "--base", "HEAD", arg}); code != probe.ExitConfigError {
+				t.Errorf("start(%s) = %d, want %d", arg, code, probe.ExitConfigError)
+			}
+			if errOut, want := fmt.Sprintf("%s", c.errWriter), "goes through a link and then .., which is read in two ways"; !strings.Contains(errOut, want) {
+				t.Errorf("error output should contain %q, got: %s", want, errOut)
+			}
 		}
+		// .. that goes through no link is read one way.
 		c := newBufferCmd()
-		c.start([]string{"probe", "check", "--base", "HEAD", dir + "/link/../flows.yml"})
+		c.start([]string{"probe", "check", "--base", "HEAD", dir + "/sub/../workflow.yml"})
 		if out := fmt.Sprintf("%s", c.outWriter); !strings.Contains(out, want) {
 			t.Errorf("output should contain %q, got: %s; stderr: %s", want, out, c.errWriter)
 		}

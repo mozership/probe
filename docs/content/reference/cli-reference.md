@@ -532,7 +532,7 @@ The workflow is read as it was at the commit, with the files it includes, from t
 
 - a job, a step, a `test`, a `repeat.test` or a `repeat.baseline_test` removed
 - a condition of a test, one of those it joins with `&&`, removed. Conditions are compared as the expression parser reads them, so spacing and parentheses do not count
-- the bounds of a number eased: the conditions that compare the same thing with a number, taken together whatever their order, passing every number they passed, and more, as `res.code < 500` does for `res.code >= 200 && res.code < 300`. Bounds that pass fewer, as `rate >= 0.99` for `rate >= 0.9`, check more and are not warned of. A whole number past 2^53, which a bound cannot tell from the next one, is compared as a condition
+- the bounds of a number eased: the conditions that compare the same thing with a number, taken together whatever their order, passing every number they passed, and more, as `res.code < 500` does for `res.code >= 200 && res.code < 300`. Bounds that pass fewer, as `rate >= 0.99` for `rate >= 0.9`, check more and are not warned of. A number as large as 2^53 or more, which a float64 cannot tell from the next whole number, is compared as a condition
 - a test whose conditions were replaced by others, or bounds that pass some numbers the old ones did not and fail some they passed, as `res.code == 200` for `res.code == 201`, as changed, for a person to tell whether it checks what it did
 - a `skipif` added to a job or a step, or changed
 - a `retry` added, or its `max_attempts` or `interval` raised; a `timeout` or a `wait` raised, or a `wait` added, which give a race or a slow response more time to pass

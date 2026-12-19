@@ -96,6 +96,13 @@ func exportBase(ctx context.Context, path, rev, dir string) (*probe.CheckBase, e
 
 	var there []string
 	for _, f := range files {
+		// A path through a link and then .. is read in two ways: a file
+		// opened follows the link before .., and a glob, a directory's
+		// files and what a workflow includes take .. away first. Which
+		// earlier version it is cannot be told for sure.
+		if abs, err := filepath.Abs(f); err == nil && resolve(abs) != resolve(f) {
+			return nil, fmt.Errorf("--base: %s goes through a link and then .., which is read in two ways; give it with no .. after a link", f)
+		}
 		rel, err := filepath.Rel(top, resolve(f))
 		if err != nil || !filepath.IsLocal(rel) {
 			return nil, fmt.Errorf("--base: %s is not in the git repository at %s", f, top)
