@@ -78,12 +78,19 @@ func BoundOf(cond string) (b Bound, ok bool) {
 		return Bound{}, false
 	}
 	if v, isNumber := number(n.Right); isNumber && !isLiteral(n.Left) {
-		return Bound{Subject: n.Left.String(), Op: n.Operator, Value: v}, true
+		return Bound{Subject: subject(&n.Left), Op: n.Operator, Value: v}, true
 	}
 	if v, isNumber := number(n.Left); isNumber && !isLiteral(n.Right) {
-		return Bound{Subject: n.Right.String(), Op: op, Value: v}, true
+		return Bound{Subject: subject(&n.Right), Op: op, Value: v}, true
 	}
 	return Bound{}, false
+}
+
+// subject returns what a bound compares, written as Conditions writes it,
+// a float that is a whole number with its fraction.
+func subject(n *ast.Node) string {
+	ast.Walk(n, wholeFloats{})
+	return (*n).String()
 }
 
 // maxExact is the largest whole number a float64 holds exactly, with every
