@@ -112,28 +112,58 @@ func exportBase(ctx context.Context, path, rev, dir string) (*probe.CheckBase, e
 }
 
 // resolve returns p, a file, a directory or a glob, as an absolute path
-// with its links resolved, as the top of a git work tree has them: p
-// itself when it exists, as a link to a directory of the repository does.
-// What does not exist is kept as it is written, under the closest
-// directory that does.
+// with the links of the directories it is in resolved, as the top of a git
+// work tree has them. A directory is followed through its own link too, as
+// one to a directory of the repository is; a file is not, as a link put in
+// its place would have the earlier version of the file it leads to compared.
+// The links are resolved in p as it is written, before its .. are taken
+// away, as a link followed by .. leads out of where the link is. What does
+// not exist is kept as it is written, under the closest directory that
+// does.
 func resolve(p string) string {
-	abs, err := filepath.Abs(p)
-	if err != nil {
-		return p
-	}
-	if r, err := filepath.EvalSymlinks(abs); err == nil {
-		return r
-	}
-	rest := filepath.Base(abs)
-	for dir := filepath.Dir(abs); ; dir = filepath.Dir(dir) {
-		if r, err := filepath.EvalSymlinks(dir); err == nil {
-			return filepath.Join(r, rest)
+	if fi, err := os.Stat(p); err == nil && fi.IsDir() {
+		if r, err := filepath.EvalSymlinks(p); err == nil {
+			return absolute(r)
 		}
-		if filepath.Dir(dir) == dir {
+	}
+	rest := ""
+	for cur := p; ; {
+		dir, name := filepath.Split(cur)
+		rest = filepath.Join(name, rest)
+		if dir == "" {
+			dir = "."
+		}
+		if r, err := filepath.EvalSymlinks(dir); err == nil {
+			return filepath.Join(absolute(r), rest)
+		}
+		next := strings.TrimRight(dir, string(filepath.Separator))
+		if next == "" || next == cur {
+			abs, err := filepath.Abs(p)
+			if err != nil {
+				return p
+			}
 			return abs
 		}
-		rest = filepath.Join(filepath.Base(dir), rest)
+		cur = next
 	}
+}
+
+// absolute returns r, a path with its links resolved, as an absolute one:
+// one relative to the working directory is joined to the working directory
+// with its links resolved too, as the directory it names may be reached
+// through a link.
+func absolute(r string) string {
+	if filepath.IsAbs(r) {
+		return r
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		return r
+	}
+	if w, err := filepath.EvalSymlinks(wd); err == nil {
+		wd = w
+	}
+	return filepath.Join(wd, r)
 }
 
 // existingDir returns the directory p, a file, a directory or a glob, is
