@@ -214,15 +214,19 @@ func inWorkTree(name, tree, repository string) bool {
 }
 
 // resolvedToo returns p as an absolute path, and as the one its links lead
-// to when that is another.
+// to when that is another. The links are resolved in p as it is written,
+// before its .. are taken away, as a link followed by .. leads out of
+// where the link is.
 func resolvedToo(p string) []string {
 	abs, err := filepath.Abs(p)
 	if err != nil {
 		return nil
 	}
 	out := []string{abs}
-	if r, err := filepath.EvalSymlinks(abs); err == nil && r != abs {
-		out = append(out, r)
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		if r, err = filepath.Abs(r); err == nil && r != abs {
+			out = append(out, r)
+		}
 	}
 	return out
 }

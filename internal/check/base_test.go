@@ -319,11 +319,21 @@ func TestCheck_BaseIncludesTheWorkTreeTold(t *testing.T) {
 	}
 	inRepo := writeWorkflow(t, repository, "steps.yml", step)
 	head := writeWorkflow(t, repository, "w.yml", baseWorkflow)
+	// A link out of the repository to a directory in it, and .. after it.
+	if err := os.MkdirAll(filepath.Join(repository, "sub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dirLink := filepath.Join(elsewhere, "sub")
+	if err := os.Symlink(filepath.Join(repository, "sub"), dirLink); err != nil {
+		t.Fatal(err)
+	}
+	writeWorkflow(t, elsewhere, "steps.yml", step)
 
 	for _, tt := range []struct {
 		name, include, repository string
 	}{
 		{"a link to a file out of it", link, repository},
+		{"a link to a directory of it, and ..", dirLink + "/../steps.yml", repository},
 		{"a repository given as .", inRepo, "."},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
