@@ -532,13 +532,13 @@ The workflow is read as it was at the commit, with the files it includes, from t
 
 - a job, a step, a `test`, a `repeat.test` or a `repeat.baseline_test` removed
 - a condition of a test, one of those it joins with `&&`, removed. Conditions are compared as the expression parser reads them, so spacing and parentheses do not count
-- a bound of a number eased: of two conditions that compare the same thing with a number, as `res.code == 201` and `res.code < 500`, the new one passing every number the old one passed, and more. One that passes fewer, as `rate >= 0.99` for `rate >= 0.9`, checks more and is not warned of
-- a test whose conditions were replaced by others, or a bound that passes some numbers the old one did not and fails some it passed, as `res.code == 200` for `res.code == 201`, as changed, for a person to tell whether it checks what it did
+- the bounds of a number eased: the conditions that compare the same thing with a number, taken together whatever their order, passing every number they passed, and more, as `res.code < 500` does for `res.code >= 200 && res.code < 300`. Bounds that pass fewer, as `rate >= 0.99` for `rate >= 0.9`, check more and are not warned of. A whole number past 2^53, which a bound cannot tell from the next one, is compared as a condition
+- a test whose conditions were replaced by others, or bounds that pass some numbers the old ones did not and fail some they passed, as `res.code == 200` for `res.code == 201`, as changed, for a person to tell whether it checks what it did
 - a `skipif` added to a job or a step, or changed
 - a `retry` added, or its `max_attempts` or `interval` raised; a `timeout` or a `wait` raised, or a `wait` added, which give a race or a slow response more time to pass
-- an `iteration` with fewer entries, removed, or read from another template
+- an `iteration` added from a template or with no entries, which may run the step not at all; one with fewer entries, removed, or read from another template
 - a `history` removed, and a key of `with` that asks the action to check the step against a contract, such as `openapi`, removed
-- a `repeat` removed, or its `count` lowered
+- a `repeat` removed, or its `count` lowered, a job without `repeat` running once; a `repeat.test` added, as the job then passes by it, whatever the tests of its steps say
 
 A condition added, a `skipif` removed and a smaller `retry` check more, and are not warned of. Jobs are matched by `id` and then by `name`, and steps by `id`, then by `name`, and then, for those with neither, by the action they use, each in order, so a step renamed without an `id` is told as removed. When the commit has none of the files given, as for a workflow added since, it says so and compares nothing. What it finds are warnings, so they do not change the exit status.
 
