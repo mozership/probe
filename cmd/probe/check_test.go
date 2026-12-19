@@ -282,8 +282,16 @@ func TestCmd_checkBaseThroughLinks(t *testing.T) {
 				t.Errorf("error output should contain %q, got: %s", want, errOut)
 			}
 		}
-		// .. that goes through no link is read one way.
+		// .. out of a working directory given as a link is read one way:
+		// the working directory is where its links lead.
+		t.Chdir(filepath.Join(dir, "link"))
+		t.Setenv("PWD", filepath.Join(dir, "link"))
 		c := newBufferCmd()
+		if code := c.start([]string{"probe", "check", "--base", "HEAD", "../flows.yml"}); code == probe.ExitConfigError {
+			t.Errorf("../flows.yml from a linked working directory is refused: %s", c.errWriter)
+		}
+		// .. that goes through no link is read one way.
+		c = newBufferCmd()
 		c.start([]string{"probe", "check", "--base", "HEAD", dir + "/sub/../workflow.yml"})
 		if out := fmt.Sprintf("%s", c.outWriter); !strings.Contains(out, want) {
 			t.Errorf("output should contain %q, got: %s; stderr: %s", want, out, c.errWriter)
