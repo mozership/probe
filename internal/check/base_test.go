@@ -366,3 +366,37 @@ func TestCheck_BaseIncludesTheWorkTreeTold(t *testing.T) {
 		})
 	}
 }
+
+func TestCheck_BaseUsesAnActionOfTheWorkTree(t *testing.T) {
+	// A local action named by an absolute path in the repository has its
+	// action.yml read as it is now, so the versions are not compared. One
+	// named relative to the workflow is read from the tree.
+	repository, tree := t.TempDir(), t.TempDir()
+	for _, dir := range []string{repository, tree} {
+		if err := os.MkdirAll(filepath.Join(dir, "rpc"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "rpc", "action.yml"), []byte("params: [addr]\nruns:\n  using: binary\n  path: rpc\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	workflow := func(uses string) string {
+		return "name: a\njobs:\n- name: J\n  steps:\n  - name: Call\n    uses: " + uses + "\n    with:\n      addr: localhost:1\n    test: res.ok\n"
+	}
+	for _, tt := range []struct {
+		uses string
+		want []want
+	}{
+		{filepath.Join(repository, "rpc"), []want{{SeverityWarning, 0, "main: the workflow there could not be read, so it is not compared with: it uses the action " + filepath.Join(repository, "rpc")}}},
+		{"./rpc", nil},
+	} {
+		head := writeWorkflow(t, repository, "w.yml", workflow(tt.uses))
+		base := writeWorkflow(t, tree, "w.yml", workflow(tt.uses))
+		opts := CheckOptions{Actions: []string{"http"}, Manifest: actionref.ReadManifest, Base: &Base{Path: base, Name: "main", Tree: tree, Repository: repository}}
+		findings, err := Check(head, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkFindings(t, findings, tt.want)
+	}
+}
