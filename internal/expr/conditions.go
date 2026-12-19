@@ -1,0 +1,85 @@
+package expr
+
+import (
+	"github.com/expr-lang/expr/ast"
+	"github.com/expr-lang/expr/parser"
+)
+
+// Conditions returns the conditions input joins with && at its top, in
+// their order, each written as the parser reads it, so that two written
+// apart only in spacing or in parentheses are the same. An || is one
+// condition, whatever it holds. ok is false when input does not parse.
+func Conditions(input string) (conds []string, ok bool) {
+	tree, err := parser.Parse(input)
+	if err != nil {
+		return nil, false
+	}
+	for _, n := range conjuncts(tree.Node) {
+		conds = append(conds, n.String())
+	}
+	return conds, true
+}
+
+// A Bound is a condition that compares what an expression evaluates to
+// with a number written in it, as res.code == 200 does, read with the
+// number on the right: 0.99 <= rate is rate >= 0.99.
+type Bound struct {
+	// Subject is what is compared, written as the parser reads it.
+	Subject string
+	// Op is the comparison: ==, !=, <, <=, > or >=.
+	Op string
+	// Value is the number it is compared with.
+	Value float64
+}
+
+// flipped are the comparisons that hold with their sides swapped.
+var flipped = map[string]string{
+	"==": "==",
+	"!=": "!=",
+	"<":  ">",
+	"<=": ">=",
+	">":  "<",
+	">=": "<=",
+}
+
+// BoundOf returns cond, one condition, as a Bound when it compares an
+// expression with a number written in it; ok is false otherwise, and when
+// cond does not parse.
+func BoundOf(cond string) (b Bound, ok bool) {
+	tree, err := parser.Parse(cond)
+	if err != nil {
+		return Bound{}, false
+	}
+	n, isBinary := tree.Node.(*ast.BinaryNode)
+	if !isBinary {
+		return Bound{}, false
+	}
+	op, known := flipped[n.Operator]
+	if !known {
+		return Bound{}, false
+	}
+	if v, isNumber := number(n.Right); isNumber && !isLiteral(n.Left) {
+		return Bound{Subject: n.Left.String(), Op: n.Operator, Value: v}, true
+	}
+	if v, isNumber := number(n.Left); isNumber && !isLiteral(n.Right) {
+		return Bound{Subject: n.Right.String(), Op: op, Value: v}, true
+	}
+	return Bound{}, false
+}
+
+// number returns the number n is written as, a negative one included.
+func number(n ast.Node) (float64, bool) {
+	switch v := n.(type) {
+	case *ast.IntegerNode:
+		return float64(v.Value), true
+	case *ast.FloatNode:
+		return v.Value, true
+	case *ast.UnaryNode:
+		if v.Operator == "-" {
+			if x, ok := number(v.Node); ok {
+				return -x, true
+			}
+		}
+	}
+	return 0, false
+}
