@@ -273,7 +273,7 @@ func TestCmd_checkBaseThroughLinks(t *testing.T) {
 		if err := os.Symlink(filepath.Join("sub", "deep"), filepath.Join(dir, "link")); err != nil {
 			t.Fatal(err)
 		}
-		for _, arg := range []string{dir + "/link/../flows.yml", dir + "/link/../*.yml"} {
+		for _, arg := range []string{dir + "/link/../flows.yml", dir + "/link/../*.yml", dir + "/link/.."} {
 			c := newBufferCmd()
 			if code := c.start([]string{"probe", "check", "--base", "HEAD", arg}); code != probe.ExitConfigError {
 				t.Errorf("start(%s) = %d, want %d", arg, code, probe.ExitConfigError)

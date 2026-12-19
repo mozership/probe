@@ -100,7 +100,7 @@ func exportBase(ctx context.Context, path, rev, dir string) (*probe.CheckBase, e
 		// opened follows the link before .., and a glob, a directory's
 		// files and what a workflow includes take .. away first. Which
 		// earlier version it is cannot be told for sure.
-		if abs, err := filepath.Abs(f); err == nil && resolve(abs) != resolve(f) {
+		if twoWays(f) {
 			return nil, fmt.Errorf("--base: %s goes through a link and then .., which is read in two ways; give it with no .. after a link", f)
 		}
 		rel, err := filepath.Rel(top, resolve(f))
@@ -159,6 +159,26 @@ func resolve(p string) string {
 		}
 		cur = next
 	}
+}
+
+// twoWays reports whether p goes through a link and then .., so that it
+// leads to one place as its links are followed and to another with its ..
+// taken away first.
+func twoWays(p string) bool {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return false
+	}
+	if resolve(abs) != resolve(p) {
+		return true
+	}
+	// A directory is resolved with its .. taken away first, as its files
+	// are joined to it, but opened as its links lead.
+	if fi, err := os.Stat(p); err == nil && fi.IsDir() {
+		followed, err := filepath.EvalSymlinks(p)
+		return err == nil && absolute(followed) != resolve(p)
+	}
+	return false
 }
 
 // absolute returns r, a path with its links resolved, as an absolute one:
