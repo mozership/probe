@@ -268,3 +268,40 @@ func TestCheck_BaseIterationEmptied(t *testing.T) {
 		{SeverityWarning, 11, "since main, iteration removed, which had 2 entries"},
 	})
 }
+
+func TestCheck_BaseIncludesTheWorkTree(t *testing.T) {
+	// The earlier version includes a file of the work tree by its absolute
+	// path, which is read as it is now: it is not compared. A file out of
+	// the repository is the same for both versions, and is read.
+	repository, tree, elsewhere := t.TempDir(), t.TempDir(), t.TempDir()
+	const step = "- name: S\n  uses: http\n  with:\n    url: http://localhost\n    get: /\n  test: res.code == 200\n"
+	inRepo := writeWorkflow(t, repository, "steps.yml", step)
+	outside := writeWorkflow(t, elsewhere, "steps.yml", step)
+	head := writeWorkflow(t, repository, "w.yml", baseWorkflow)
+
+	for _, tt := range []struct {
+		include string
+		want    []want
+	}{
+		{inRepo, []want{{SeverityWarning, 0, "main: the workflow there could not be read, so it is not compared with: it includes " + inRepo + ", which is read as it is now"}}},
+		{outside, []want{
+			{SeverityWarning, 3, `since main, step "S" removed, which tested res.code == 200`},
+			{SeverityWarning, 19, `since main, step "S" removed, which tested res.code == 200`},
+		}},
+	} {
+		base := writeWorkflow(t, tree, "w.yml", "name: shop\njobs:\n- name: Checkout\n  steps:\n  - include: "+tt.include+"\n- name: Refund\n  steps:\n  - include: "+tt.include+"\n")
+		opts := checkActions
+		opts.Base = &Base{Path: base, Name: "main", Tree: tree, Repository: repository}
+		findings, err := Check(head, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []Finding
+		for _, f := range findings {
+			if strings.Contains(f.Message, "main") {
+				got = append(got, f)
+			}
+		}
+		checkFindings(t, got, tt.want)
+	}
+}

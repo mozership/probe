@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"strings"
 
 	"github.com/mozership/probe/internal/actionref"
@@ -20,6 +21,13 @@ type Base struct {
 	// Name is what the version is called in what Check tells, such as
 	// origin/main.
 	Name string
+	// Tree is the directory the files of the earlier version were written
+	// to, and Repository the top of the work tree they were taken from. A
+	// file of the work tree that the earlier version reads, as an include
+	// by an absolute path does, is read as it is now rather than as it was,
+	// so the versions are not compared. When either is empty, nothing is
+	// looked for.
+	Tree, Repository string
 }
 
 // checkBase warns of where the workflow checks less than base, the earlier
@@ -34,7 +42,7 @@ func (c *checker) checkBase(base *Base) {
 	if base == nil {
 		return
 	}
-	prior, err := loadBase(base.Path, c.opts.Actions)
+	prior, err := loadBase(base, c.opts.Actions)
 	if err != nil {
 		c.add(SeverityWarning, 0, "", "%s: the workflow there could not be read, so it is not compared with: %s", base.Name, engine.FirstLine(err.Error()))
 		return
@@ -58,7 +66,8 @@ func (c *checker) checkBase(base *Base) {
 }
 
 // loadBase loads the workflow at path as a run loads it.
-func loadBase(path string, actions []string) (*engine.Workflow, error) {
+func loadBase(base *Base, actions []string) (*engine.Workflow, error) {
+	path := base.Path
 	files, err := workflowfile.Paths(path)
 	if err != nil {
 		return nil, err
@@ -78,6 +87,13 @@ func loadBase(path string, actions []string) (*engine.Workflow, error) {
 	// would be told as removed.
 	if len(src.Problems) > 0 {
 		return nil, errors.New(src.Problems[0].Msg)
+	}
+	if base.Tree != "" && base.Repository != "" {
+		for _, f := range src.Files {
+			if inWorkTree(f.Name, base.Tree, base.Repository) {
+				return nil, fmt.Errorf("it includes %s, which is read as it is now, not as it was", f.Name)
+			}
+		}
 	}
 	wf, _, _, err := engine.LoadSource(path, actions, src)
 	return wf, err
@@ -172,4 +188,24 @@ func loosenStep(st *engine.Step, contracts map[string][]string) loosen.Step {
 		}
 	}
 	return s
+}
+
+// inWorkTree reports whether name, a file read, is one of the work tree at
+// repository rather than one of tree, where the earlier version was written.
+func inWorkTree(name, tree, repository string) bool {
+	p, err := filepath.Abs(name)
+	if err != nil {
+		return false
+	}
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		p = r
+	}
+	within := func(dir string) bool {
+		if r, err := filepath.EvalSymlinks(dir); err == nil {
+			dir = r
+		}
+		rel, err := filepath.Rel(dir, p)
+		return err == nil && filepath.IsLocal(rel)
+	}
+	return !within(tree) && within(repository)
 }

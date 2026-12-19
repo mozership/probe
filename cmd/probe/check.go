@@ -108,7 +108,7 @@ func exportBase(ctx context.Context, path, rev, dir string) (*probe.CheckBase, e
 	if len(there) == 0 {
 		return nil, nil
 	}
-	return &probe.CheckBase{Path: strings.Join(there, ","), Name: rev}, nil
+	return &probe.CheckBase{Path: strings.Join(there, ","), Name: rev, Tree: dir, Repository: top}, nil
 }
 
 // resolve returns p, a file, a directory or a glob, as an absolute path
