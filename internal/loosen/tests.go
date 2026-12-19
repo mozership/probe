@@ -127,7 +127,27 @@ func boundsOf(conds []string, subject string) (numbers, []string) {
 		}
 		n.span = n.span.intersect(rangeOf(b))
 	}
-	return n, of
+	return n.normal(), of
+}
+
+// normal returns n with the numbers left out at the ends of its span made
+// open ends, and those out of its span dropped, so that res.n >= 0 &&
+// res.n != 0 is the same as res.n > 0.
+func (n numbers) normal() numbers {
+	var out []float64
+	for _, v := range n.out {
+		if v == n.span.lo {
+			n.span.loOpen = true
+		}
+		if v == n.span.hi {
+			n.span.hiOpen = true
+		}
+		if v != n.span.lo && v != n.span.hi && n.span.has(v) {
+			out = append(out, v)
+		}
+	}
+	n.out = out
+	return n
 }
 
 // withoutBounds returns conds without those that bound subject.

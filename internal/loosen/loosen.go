@@ -67,7 +67,9 @@ type Retry struct {
 
 // Iteration is what a step is run for each of.
 type Iteration struct {
-	// Entries is how many entries the list written in the workflow has.
+	// Entries is how many entries the list written in the workflow has,
+	// one at least: a step whose list has none runs once, as one without
+	// iteration does, and is given no Iteration.
 	Entries int
 	// Expr is the template the list is read from, empty for a list
 	// written in the workflow.
@@ -275,13 +277,10 @@ func compareIteration(base, head *Iteration) (string, bool) {
 	case base == nil && head == nil:
 		return "", false
 	case base == nil:
-		// A step without iteration runs once, and one with an iteration
-		// that has no entry does not run.
+		// A step without iteration runs once, and one whose template gives
+		// no entry does not run.
 		if head.Expr != "" {
 			return fmt.Sprintf("iteration added: %s, so the step runs once for each entry it gives, and not at all for none", head.Expr), true
-		}
-		if head.Entries == 0 {
-			return "iteration added with no entries, so the step does not run", true
 		}
 		return "", false
 	case head == nil:
