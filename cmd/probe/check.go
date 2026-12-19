@@ -96,6 +96,13 @@ func exportBase(ctx context.Context, path, rev, dir string) (*probe.CheckBase, e
 
 	var there []string
 	for _, f := range files {
+		// A path through a link and then .. is read in two ways: a file
+		// opened follows the link before .., and a glob, a directory's
+		// files and what a workflow includes take .. away first. Which
+		// earlier version it is cannot be told for sure.
+		if twoWays(f) {
+			return nil, fmt.Errorf("--base: %s goes through a link and then .., which is read in two ways; give it with no .. after a link", f)
+		}
 		rel, err := filepath.Rel(top, resolve(f))
 		if err != nil || !filepath.IsLocal(rel) {
 			return nil, fmt.Errorf("--base: %s is not in the git repository at %s", f, top)
@@ -125,11 +132,10 @@ func resolve(p string) string {
 	if fi, err := os.Stat(p); err == nil && fi.IsDir() {
 		// The files of a directory are read by joining their names to it,
 		// which takes its .. away first, so it is resolved as they are.
-		abs, err := filepath.Abs(p)
-		if err == nil {
-			if r, err := filepath.EvalSymlinks(abs); err == nil {
-				return absolute(r)
-			}
+		// A relative path is kept relative, as the working directory may be
+		// given as a link that Abs would clean.
+		if r, err := filepath.EvalSymlinks(filepath.Clean(p)); err == nil {
+			return absolute(r)
 		}
 	}
 	rest := ""
@@ -152,6 +158,24 @@ func resolve(p string) string {
 		}
 		cur = next
 	}
+}
+
+// twoWays reports whether p goes through a link and then .., so that it
+// leads to one place as its links are followed and to another with its ..
+// taken away first.
+func twoWays(p string) bool {
+	// Clean keeps a relative path relative, so the .. of the working
+	// directory, which is read as it leads, are left as they are.
+	if resolve(filepath.Clean(p)) != resolve(p) {
+		return true
+	}
+	// A directory is resolved with its .. taken away first, as its files
+	// are joined to it, but opened as its links lead.
+	if fi, err := os.Stat(p); err == nil && fi.IsDir() {
+		followed, err := filepath.EvalSymlinks(p)
+		return err == nil && absolute(followed) != resolve(p)
+	}
+	return false
 }
 
 // absolute returns r, a path with its links resolved, as an absolute one:

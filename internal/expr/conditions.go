@@ -93,21 +93,27 @@ func subject(n *ast.Node) string {
 	return (*n).String()
 }
 
-// maxExact is the largest whole number a float64 holds exactly, with every
-// whole number below it.
+// maxExact is 2^53, past which a float64 does not hold every whole number:
+// 2^53 + 1 is read as 2^53.
 const maxExact = 1 << 53
 
 // number returns the number n is written as, a negative one included. A
-// whole number too large for a float64 to tell from the next one is not
-// returned, so that bounds of two such numbers are not taken as the same.
+// number as large as 2^53 or more is not returned: a float64 cannot tell
+// it from the next whole number, and an integer compared with a float is
+// compared as a float64, so bounds of such numbers that differ, or that
+// are written as an integer in one version and a float in the other, would
+// be taken as the same.
 func number(n ast.Node) (float64, bool) {
 	switch v := n.(type) {
 	case *ast.IntegerNode:
-		if v.Value > maxExact || v.Value < -maxExact {
+		if v.Value >= maxExact || v.Value <= -maxExact {
 			return 0, false
 		}
 		return float64(v.Value), true
 	case *ast.FloatNode:
+		if math.Abs(v.Value) >= maxExact {
+			return 0, false
+		}
 		return v.Value, true
 	case *ast.UnaryNode:
 		if v.Operator == "-" {
