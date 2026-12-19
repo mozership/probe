@@ -1,6 +1,9 @@
 package expr
 
 import (
+	"math"
+	"strconv"
+
 	"github.com/expr-lang/expr/ast"
 	"github.com/expr-lang/expr/parser"
 )
@@ -14,10 +17,26 @@ func Conditions(input string) (conds []string, ok bool) {
 	if err != nil {
 		return nil, false
 	}
+	ast.Walk(&tree.Node, wholeFloats{})
 	for _, n := range conjuncts(tree.Node) {
 		conds = append(conds, n.String())
 	}
 	return conds, true
+}
+
+// wholeFloats has a float written as a whole number, as 1.0, printed with
+// its fraction: the parser prints it as 1, the integer, which a condition
+// may tell apart from it, as type(1.0) does.
+type wholeFloats struct{}
+
+func (wholeFloats) Visit(node *ast.Node) {
+	f, ok := (*node).(*ast.FloatNode)
+	if !ok || f.Value != math.Trunc(f.Value) || math.IsInf(f.Value, 0) {
+		return
+	}
+	// The node is only printed, never evaluated, so a name that reads as
+	// the number does.
+	ast.Patch(node, &ast.IdentifierNode{Value: strconv.FormatFloat(f.Value, 'f', 1, 64)})
 }
 
 // A Bound is a condition that compares what an expression evaluates to
@@ -59,12 +78,19 @@ func BoundOf(cond string) (b Bound, ok bool) {
 		return Bound{}, false
 	}
 	if v, isNumber := number(n.Right); isNumber && !isLiteral(n.Left) {
-		return Bound{Subject: n.Left.String(), Op: n.Operator, Value: v}, true
+		return Bound{Subject: subject(&n.Left), Op: n.Operator, Value: v}, true
 	}
 	if v, isNumber := number(n.Left); isNumber && !isLiteral(n.Right) {
-		return Bound{Subject: n.Right.String(), Op: op, Value: v}, true
+		return Bound{Subject: subject(&n.Right), Op: op, Value: v}, true
 	}
 	return Bound{}, false
+}
+
+// subject returns what a bound compares, written as Conditions writes it,
+// a float that is a whole number with its fraction.
+func subject(n *ast.Node) string {
+	ast.Walk(n, wholeFloats{})
+	return (*n).String()
 }
 
 // maxExact is the largest whole number a float64 holds exactly, with every

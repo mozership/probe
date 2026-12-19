@@ -57,6 +57,11 @@ func TestCompare_Tests(t *testing.T) {
 			[]string{"test changed to check res.m >= 1, no longer checking res.n >= 1"}},
 		{"numbers too large to tell apart", `res.n >= 9007199254740993`, `res.n >= 9007199254740992`,
 			[]string{"test changed to check res.n >= 9007199254740992, no longer checking res.n >= 9007199254740993"}},
+		{"an integer made a float", `type(res.code) != type(1)`, `type(res.code) != type(1.0)`,
+			[]string{"test changed to check type(res.code) != type(1.0), no longer checking type(res.code) != type(1)"}},
+		{"a bound written as a float", `res.n >= 2`, `res.n >= 2.0`, nil},
+		{"an integer made a float in what a bound compares", `count([res.code], type(#) != type(1)) == 0`, `count([res.code], type(#) != type(1.0)) == 0`,
+			[]string{"test changed to check count([res.code], type(#) != type(1.0)) == 0, no longer checking count([res.code], type(#) != type(1)) == 0"}},
 		{"does not parse", `res.code == 201`, `res.code ==`,
 			[]string{"test changed to res.code ==, from res.code == 201"}},
 	}

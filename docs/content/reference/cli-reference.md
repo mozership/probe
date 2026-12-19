@@ -528,7 +528,7 @@ probe/signup.yml:41: warning: job 0 "Sign up", step 2 "Welcome mail": since orig
 probe/signup.yml: warning: since origin/main, job "Cancel" removed, with 3 steps and 3 tests
 ```
 
-The workflow is read as it was at the commit, with the files it includes, from the git repository that holds the first file given, and is compared as a run loads it, the `defaults` set. A workflow there that does not load, or that includes a file it cannot read, is warned of and not compared, as what it leaves out would be told as removed. It warns of:
+The workflow is read as it was at the commit, with the files it includes, from the git repository that holds the first file given, and is compared as a run loads it, the `defaults` set. A workflow there that does not load, or that includes a file it cannot read, is warned of and not compared, as what it leaves out would be told as removed; so is one that includes a file of the repository by an absolute path, which is read as it is now rather than as it was. It warns of:
 
 - a job, a step, a `test`, a `repeat.test` or a `repeat.baseline_test` removed
 - a condition of a test, one of those it joins with `&&`, removed. Conditions are compared as the expression parser reads them, so spacing and parentheses do not count

@@ -268,3 +268,101 @@ func TestCheck_BaseIterationEmptied(t *testing.T) {
 		{SeverityWarning, 11, "since main, iteration removed, which had 2 entries"},
 	})
 }
+
+func TestCheck_BaseIncludesTheWorkTree(t *testing.T) {
+	// The earlier version includes a file of the work tree by its absolute
+	// path, which is read as it is now: it is not compared. A file out of
+	// the repository is the same for both versions, and is read.
+	repository, tree, elsewhere := t.TempDir(), t.TempDir(), t.TempDir()
+	const step = "- name: S\n  uses: http\n  with:\n    url: http://localhost\n    get: /\n  test: res.code == 200\n"
+	inRepo := writeWorkflow(t, repository, "steps.yml", step)
+	outside := writeWorkflow(t, elsewhere, "steps.yml", step)
+	head := writeWorkflow(t, repository, "w.yml", baseWorkflow)
+
+	for _, tt := range []struct {
+		include string
+		want    []want
+	}{
+		{inRepo, []want{{SeverityWarning, 0, "main: the workflow there could not be read, so it is not compared with: it includes " + inRepo + ", which is read as it is now"}}},
+		{outside, []want{
+			{SeverityWarning, 3, `since main, step "S" removed, which tested res.code == 200`},
+			{SeverityWarning, 19, `since main, step "S" removed, which tested res.code == 200`},
+		}},
+	} {
+		base := writeWorkflow(t, tree, "w.yml", "name: shop\njobs:\n- name: Checkout\n  steps:\n  - include: "+tt.include+"\n- name: Refund\n  steps:\n  - include: "+tt.include+"\n")
+		opts := checkActions
+		opts.Base = &Base{Path: base, Name: "main", Tree: tree, Repository: repository}
+		findings, err := Check(head, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []Finding
+		for _, f := range findings {
+			if strings.Contains(f.Message, "main") {
+				got = append(got, f)
+			}
+		}
+		checkFindings(t, got, tt.want)
+	}
+}
+
+func TestCheck_BaseIncludesTheWorkTreeTold(t *testing.T) {
+	// A file of the repository read through a link to one out of it, and
+	// a repository given relative to the directory the check runs in, are
+	// of the work tree too.
+	repository, elsewhere := t.TempDir(), t.TempDir()
+	// The tree is beside the link, and the repository has a directory of
+	// its name, which a path through the link reads.
+	tree := filepath.Join(elsewhere, "base")
+	if err := os.MkdirAll(tree, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(repository, "base"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const step = "- name: S\n  uses: http\n  with:\n    url: http://localhost\n    get: /\n  test: res.code == 200\n"
+	outside := writeWorkflow(t, elsewhere, "steps.yml", step)
+	link := filepath.Join(repository, "link.yml")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Fatal(err)
+	}
+	inRepo := writeWorkflow(t, repository, "steps.yml", step)
+	head := writeWorkflow(t, repository, "w.yml", baseWorkflow)
+	// A link out of the repository to a directory in it, and .. after it.
+	if err := os.MkdirAll(filepath.Join(repository, "sub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dirLink := filepath.Join(elsewhere, "sub")
+	if err := os.Symlink(filepath.Join(repository, "sub"), dirLink); err != nil {
+		t.Fatal(err)
+	}
+	writeWorkflow(t, elsewhere, "steps.yml", step)
+	writeWorkflow(t, filepath.Join(repository, "base"), "steps.yml", step)
+
+	for _, tt := range []struct {
+		name, include, repository string
+	}{
+		{"a link to a file out of it", link, repository},
+		{"a link to a directory of it, and ..", dirLink + "/../steps.yml", repository},
+		{"a path that names the tree but leads to the repository", dirLink + "/../" + filepath.Base(tree) + "/steps.yml", repository},
+		{"a repository given as .", inRepo, "."},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Chdir(repository)
+			base := writeWorkflow(t, tree, "w.yml", "name: shop\njobs:\n- name: Checkout\n  steps:\n  - include: "+tt.include+"\n")
+			opts := checkActions
+			opts.Base = &Base{Path: base, Name: "main", Tree: tree, Repository: tt.repository}
+			findings, err := Check(head, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []Finding
+			for _, f := range findings {
+				if strings.Contains(f.Message, "main") {
+					got = append(got, f)
+				}
+			}
+			checkFindings(t, got, []want{{SeverityWarning, 0, "main: the workflow there could not be read, so it is not compared with: it includes"}})
+		})
+	}
+}
