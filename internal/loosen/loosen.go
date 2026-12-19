@@ -220,7 +220,7 @@ func compareStep(base, head Step) []keyed {
 	}
 	for _, key := range base.Contracts {
 		if !slices.Contains(head.Contracts, key) {
-			add("with."+key, "with.%s removed, which checked the step against a contract", key)
+			add("with."+key, "with.%s no longer checks the step against a contract", key)
 		}
 	}
 	return out

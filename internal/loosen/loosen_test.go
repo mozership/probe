@@ -127,7 +127,7 @@ func TestCompare_Step(t *testing.T) {
 		{"contract removed", func(b, h *Step) { b.Contracts = []string{"openapi"}; h.Test = "" },
 			[]Change{
 				{0, 0, "test", "test removed, which was res.code == 200"},
-				{0, 0, "with.openapi", "with.openapi removed, which checked the step against a contract"},
+				{0, 0, "with.openapi", "with.openapi no longer checks the step against a contract"},
 			}},
 	}
 	for _, tt := range tests {
