@@ -25,8 +25,8 @@ func TestStep_mutate(t *testing.T) {
 		t.Fatal("mutate() = nil")
 	}
 	want := []mutation.Survivor{
-		{Path: "res.code", Change: "changed to 201"},
-		{Path: "res.code", Change: "changed to 199"},
+		{Path: "res.code", Change: "increased by 1"},
+		{Path: "res.code", Change: "decreased by 1"},
 		{Path: "res.code", Change: "changed to 0"},
 		{Path: "res.code", Change: "changed to 404"},
 	}
@@ -92,8 +92,9 @@ func TestStep_handleRepeatExecution_Mutate(t *testing.T) {
 	if m == nil {
 		t.Fatal("counter.Mutation = nil")
 	}
-	// 200 made 201 is let through: the run of 200 was the one changed.
-	if !slices.Contains(m.Survivors, mutation.Survivor{Path: "res.code", Change: "changed to 201"}) {
+	// 200 made 404 is let through: the run of 200 was the one changed, as
+	// 201 made 404 would be too, but 503 made 404 is not a run that held.
+	if !slices.Contains(m.Survivors, mutation.Survivor{Path: "res.code", Change: "changed to 404"}) {
 		t.Errorf("survivors = %v, want those of 200", m.Survivors)
 	}
 }

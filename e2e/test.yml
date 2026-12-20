@@ -77,7 +77,7 @@ jobs:
     test: |
       res.code == 0 &&
       res.stdout contains "The test lets through 2 of 3 changes of the fields it reads" &&
-      res.stdout contains "res.code changed to 1, changed to -1" &&
+      res.stdout contains "res.code increased by 1, decreased by 1" &&
       res.stdout contains "The test notices each of"
     echo: "{{res.stdout}}"
   - name: file.yml

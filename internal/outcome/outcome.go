@@ -53,7 +53,10 @@ type RepeatCounter struct {
 	Echoes []string
 	// Mutation is what the test let through of changes to the response of
 	// the first counted run it held for, in a run with --mutate.
-	Mutation *mutation.Result
+	// MutationClaimed is whether a run has taken it on, so that the runs
+	// after it, which run at the same time, leave it.
+	Mutation        *mutation.Result
+	MutationClaimed bool
 	// RTs is the time in seconds the action took in each run that it
 	// returned one in, whether or not the step's test held.
 	RTs []float64

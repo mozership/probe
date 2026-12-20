@@ -585,7 +585,7 @@ func (st *stepRun) handleRepeatExecution(jCtx *JobContext, name string, hasError
 		echoRaw, echoErr = st.expr.EvalTemplate(st.Echo, st.ctx)
 	}
 
-	var warnOfNotes bool
+	var warnOfNotes, mutate bool
 	st.updateCounter(jCtx, name, func(counter *outcome.RepeatCounter) {
 		if hasError || (hasTest && !testResult) {
 			counter.FailureCount++
@@ -604,8 +604,12 @@ func (st *stepRun) handleRepeatExecution(jCtx *JobContext, name string, hasError
 		if counter.Contract == nil {
 			counter.Contract = st.contractMatched()
 		}
-		if jCtx.Mutate && hasTest && testResult && !hasError && counter.Mutation == nil {
-			counter.Mutation = st.mutate()
+		// The run that changes the response is chosen here, and the
+		// response changed once the lock is let go: the test is evaluated
+		// hundreds of times, which the other runs are not to wait on.
+		if jCtx.Mutate && hasTest && testResult && !hasError && !counter.MutationClaimed {
+			counter.MutationClaimed = true
+			mutate = true
 		}
 		if counter.Failure == nil {
 			counter.KeepNotes(runNotes, jCtx.RepeatCurrent-jCtx.repeat.warmup+1, failure != nil)
@@ -619,6 +623,13 @@ func (st *stepRun) handleRepeatExecution(jCtx *JobContext, name string, hasError
 			counter.Echoes = append(counter.Echoes, echoText(echoRaw, echoErr))
 		}
 	})
+
+	if mutate {
+		m := st.mutate()
+		st.updateCounter(jCtx, name, func(counter *outcome.RepeatCounter) {
+			counter.Mutation = m
+		})
+	}
 
 	if warnOfNotes {
 		warnNotes(jCtx.Printer, st.idx, name, notesErrs)
