@@ -154,14 +154,14 @@ Nothing is sent again: only the test is evaluated, against copies of what the ac
 ⏺ Account (Completed in 0.06s)
   ⎿ 0. ✓  Loose status
            △ The test lets through 4 of 6 changes of the fields it reads:
-             res.code changed to 201, changed to 199, changed to 0, changed to 404
+             res.code increased by 1, decreased by 1, changed to 0, changed to 404
              It does not read res.body, res.headers, res.rawbody, res.status
      1. ✓  Exact
            ✓ The test notices each of 14 changes of the fields it reads
              It does not read res.headers, res.rawbody, res.status
 ```
 
-A number is changed to one more, one less and 0, and one that may be an HTTP status to 201, 404 and 500; a string to `""`, another string and `nil`; a boolean flipped; a list emptied or without its last item; an object emptied; a field removed. Fields inside are changed too, down to 8 levels and at most 500 changes of a response. A change is told without the value that was there, so a secret of the response is not printed.
+A number is changed to one more, one less and 0, and one that may be an HTTP status to 201, 404 and 500; a string to `""`, another string and `nil`; a boolean flipped; a list emptied or without its last item; an object emptied; a field removed. Fields inside are changed too, down to 8 levels and at most 500 changes of a response. A change is told without the value that was there, as `increased by 1` rather than the number it came to, so a secret of the response is not printed.
 
 The changes let through are those of the fields the test reads, or of those in them: changing `res.body` counts for a test that reads `res.body.email`. The fields the test does not read are listed apart, and fields that hold nothing are left out. A step without a test, or whose test reads nothing of `res`, is not changed; a repeated step is changed in the first counted run its test held in. `--mutate` changes neither what the run sends nor how it ends, and `--report json` and `markdown` carry what it found under each step.
 
