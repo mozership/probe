@@ -2,6 +2,7 @@ package report
 
 import (
 	"fmt"
+	"html"
 	"io"
 	"strings"
 )
@@ -122,7 +123,9 @@ func (r *Report) markdownWithCuts(payloads bool) (string, []int) {
 			}
 			var changes []string
 			for _, s := range mu.Survivors {
-				changes = append(changes, codeSpan(s.Path)+" "+s.Change)
+				// A change masked holds <redacted>, which Markdown would
+				// take for a tag and leave out.
+				changes = append(changes, codeSpan(s.Path)+" "+html.EscapeString(s.Change))
 			}
 			// When not every change was made, the count says so: a test
 			// that let none through has not been shown to notice them all.

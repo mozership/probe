@@ -111,3 +111,16 @@ func TestReport_WriteMarkdown_MutationUntried(t *testing.T) {
 		t.Errorf("markdown = %s, want the changes not tried", b.String())
 	}
 }
+
+func TestReport_WriteMarkdown_MutationMasked(t *testing.T) {
+	r := &Report{Jobs: []Job{{Name: "j", Steps: []Step{{Index: 0, Name: "s", Mutation: &Mutation{
+		Read: 2, Survivors: []Survivor{{Path: "res.ok", Change: "changed to <redacted>"}},
+	}}}}}}
+	var b bytes.Buffer
+	if err := r.WriteMarkdown(&b); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(b.String(), "`res.ok` changed to &lt;redacted&gt;") {
+		t.Errorf("markdown = %s, want the mask shown", b.String())
+	}
+}
