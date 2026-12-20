@@ -167,3 +167,58 @@ func Names(input string) []string {
 	}
 	return names
 }
+
+// ReadChains returns, for each place input, an expression, reads the
+// object name, the constant keys it reads there, as one chain: in
+// res.body.email == "a" && len(res.body) == 2, res is read as [body email]
+// and as [body]. A place that reads name whole, as len(res) does, or by a
+// key that cannot be known before it runs, as res[k] does, is the chain of
+// the keys before it, [] for name itself. An expression that does not parse
+// reads nothing here.
+func ReadChains(input, name string) [][]string {
+	tree, err := parser.Parse(input)
+	if err != nil {
+		return nil
+	}
+	c := &placeCollector{name: name, inner: map[ast.Node]bool{}}
+	ast.Walk(&tree.Node, c)
+	var out [][]string
+	for _, n := range c.nodes {
+		if c.inner[n] {
+			continue
+		}
+		chain, _ := memberChain(n, name)
+		out = append(out, append([]string{}, chain...))
+	}
+	return out
+}
+
+// placeCollector collects the nodes that read name, and those of them that
+// a constant key of another reads further: those are not places of their
+// own.
+type placeCollector struct {
+	name  string
+	nodes []ast.Node
+	inner map[ast.Node]bool
+}
+
+func (c *placeCollector) Visit(node *ast.Node) {
+	n := *node
+	if _, ok := memberChain(n, c.name); !ok {
+		return
+	}
+	if _, chained := n.(*ast.ChainNode); chained {
+		// The chain wraps the member it reads, which is visited too.
+		return
+	}
+	c.nodes = append(c.nodes, n)
+	if m, ok := n.(*ast.MemberNode); ok {
+		if _, constant := m.Property.(*ast.StringNode); constant {
+			inner := m.Node
+			if ch, ok := inner.(*ast.ChainNode); ok {
+				inner = ch.Node
+			}
+			c.inner[inner] = true
+		}
+	}
+}

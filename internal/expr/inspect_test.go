@@ -2,6 +2,7 @@ package expr
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -96,6 +97,36 @@ func TestNames(t *testing.T) {
 	for _, tt := range tests {
 		if got := Names(tt.input); !reflect.DeepEqual(got, tt.want) {
 			t.Errorf("Names(%q) = %q, want %q", tt.input, got, tt.want)
+		}
+	}
+}
+
+func TestReadChains(t *testing.T) {
+	for _, tt := range []struct {
+		input string
+		want  [][]string
+	}{
+		{`res.code == 200`, [][]string{{"code"}}},
+		{`res.body.email == "a" && len(res.body) == 2`, [][]string{{"body", "email"}, {"body"}}},
+		{`len(res) > 0`, [][]string{{}}},
+		{`res[vars.k] == 1`, [][]string{{}}},
+		{`res.body[vars.k] == 1`, [][]string{{"body"}}},
+		{`res?.body?.email != nil`, [][]string{{"body", "email"}}},
+		{`all(res.body.items, .id > 0)`, [][]string{{"body", "items"}}},
+		{`res.body.items[0].id == 1`, [][]string{{"body", "items"}}},
+		{`vars.x == 1`, nil},
+		{`res.`, nil},
+	} {
+		got := ReadChains(tt.input, "res")
+		if len(got) != len(tt.want) {
+			t.Errorf("ReadChains(%q) = %v, want %v", tt.input, got, tt.want)
+			continue
+		}
+		for i := range got {
+			if strings.Join(got[i], ".") != strings.Join(tt.want[i], ".") {
+				t.Errorf("ReadChains(%q) = %v, want %v", tt.input, got, tt.want)
+				break
+			}
 		}
 	}
 }

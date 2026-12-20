@@ -12,6 +12,7 @@ package mutation
 import (
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -31,6 +32,14 @@ const maxDepth = 8
 // itself reads of it, which a test does not check.
 var skipped = map[string]bool{"report": true, "notes": true, "dump": true}
 
+// part is a step of the way to a field: a key of an object, or an index of
+// a list.
+type part struct {
+	key   string
+	index int
+	list  bool
+}
+
 // Mutant is a response changed in one place.
 type Mutant struct {
 	// Path is where it is changed, as a test reads it: res.body.items[0].id.
@@ -41,7 +50,7 @@ type Mutant struct {
 	// Res is the whole response, changed.
 	Res map[string]any
 
-	keys []string
+	parts []part
 }
 
 // Survivor is a change the test held for.
@@ -80,8 +89,7 @@ type Eval func(res map[string]any) (bool, error)
 // reads nothing of res is not checked, and gives nil: no change to res could
 // matter to it.
 func Check(test string, res map[string]any, eval Eval) *Result {
-	reads := outermost(expr.Reads(test, "res"))
-	reads = append(reads, expr.ReadsByVariableKey(test, "res")...)
+	reads := expr.ReadChains(test, "res")
 	if len(reads) == 0 {
 		return nil
 	}
@@ -90,8 +98,8 @@ func Check(test string, res map[string]any, eval Eval) *Result {
 	out.Untried = untried
 	for _, m := range mutants {
 		out.Mutants++
-		reads := read(reads, m.keys)
-		if reads {
+		isRead := read(reads, m.parts)
+		if isRead {
 			out.Read++
 		}
 		held, err := eval(m.Res)
@@ -99,43 +107,31 @@ func Check(test string, res map[string]any, eval Eval) *Result {
 			out.Killed++
 			continue
 		}
-		if reads {
+		if isRead {
 			out.Survivors = append(out.Survivors, Survivor{Path: m.Path, Change: m.Change})
 		}
 	}
 	for _, k := range sortedKeys(res) {
-		if skipped[k] || empty(res[k]) || read(reads, []string{k}) {
+		if skipped[k] || empty(res[k]) || read(reads, []part{{key: k}}) {
 			continue
 		}
-		out.Unread = append(out.Unread, "res."+k)
+		out.Unread = append(out.Unread, path([]part{{key: k}}))
 	}
 	return out
 }
 
-// outermost returns the chains that are not the start of another: a test
-// that reads res.body.email reads res.body on the way, which is not to read
-// the whole of res.body.
-func outermost(chains [][]string) [][]string {
-	var out [][]string
-	for i, c := range chains {
-		longer := slices.ContainsFunc(chains, func(d []string) bool {
-			return len(d) > len(c) && slices.Equal(d[:len(c)], c)
-		})
-		if !longer && !slices.ContainsFunc(chains[:i], func(d []string) bool { return slices.Equal(d, c) }) {
-			out = append(out, c)
+// read reports whether a test that reads the chains, the constant keys it
+// reads at each place it reads res, reads the field at parts, or one in it
+// or around it: res.body is read by res.body.email, and res.body.email by
+// res.body. The parts from an index of a list on are left out, as a test
+// reads the items of a list as a whole, as all(res.body.items, ...) does.
+func read(chains [][]string, parts []part) bool {
+	var keys []string
+	for _, p := range parts {
+		if p.list {
+			break
 		}
-	}
-	return out
-}
-
-// read reports whether a test that reads the chains reads the field at
-// keys, or one in it or around it: res.body is read by res.body.email, and
-// res.body.email by res.body. Keys past an index of a list are left out, as
-// a test reads the items of a list as a whole, as all(res.body.items, ...)
-// does.
-func read(chains [][]string, keys []string) bool {
-	if i := slices.IndexFunc(keys, isIndex); i >= 0 {
-		keys = keys[:i]
+		keys = append(keys, p.key)
 	}
 	for _, c := range chains {
 		n := min(len(c), len(keys))
@@ -162,8 +158,6 @@ func empty(v any) bool {
 	return false
 }
 
-func isIndex(k string) bool { return strings.HasPrefix(k, "[") }
-
 // Mutants returns the changes made of res, at most MaxMutants of them, and
 // how many more there would have been. They are in the order of the keys of
 // res, and each change of a field comes before those of the fields in it.
@@ -173,7 +167,7 @@ func Mutants(res map[string]any) (mutants []Mutant, untried int) {
 		if skipped[k] {
 			continue
 		}
-		g.value([]string{k}, res[k], 1)
+		g.value([]part{{key: k}}, res[k], 1)
 	}
 	return g.mutants, g.untried
 }
@@ -184,153 +178,191 @@ type generator struct {
 	untried int
 }
 
-func (g *generator) add(keys []string, change string, v any, remove bool) {
+func (g *generator) add(parts []part, change string, v any, remove bool) {
 	if len(g.mutants) >= MaxMutants {
 		g.untried++
 		return
 	}
 	g.mutants = append(g.mutants, Mutant{
-		Path:   path(keys),
+		Path:   path(parts),
 		Change: change,
-		Res:    replaced(g.root, keys, v, remove),
-		keys:   slices.Clone(keys),
+		Res:    replace(g.root, parts, v, remove).(map[string]any),
+		parts:  slices.Clone(parts),
 	})
 }
 
-// value adds the changes of v, found at keys, and of what is in it.
-func (g *generator) value(keys []string, v any, depth int) {
-	parentIsMap := !isIndex(keys[len(keys)-1])
+// value adds the changes of v, found at parts, and of what is in it.
+func (g *generator) value(parts []part, v any, depth int) {
 	switch v := v.(type) {
 	case nil:
-		g.add(keys, `changed to "x"`, "x", false)
+		g.add(parts, `changed to "x"`, "x", false)
 	case bool:
-		g.add(keys, fmt.Sprintf("changed to %t", !v), !v, false)
+		g.add(parts, fmt.Sprintf("changed to %t", !v), !v, false)
 	case string:
 		if v == "" {
-			g.add(keys, `changed to "x"`, "x", false)
+			g.add(parts, `changed to "x"`, "x", false)
 		} else {
-			g.add(keys, `changed to ""`, "", false)
-			g.add(keys, "changed to another string", v+"-changed", false)
+			g.add(parts, `changed to ""`, "", false)
+			g.add(parts, "changed to another string", v+"-changed", false)
 		}
-		g.add(keys, "changed to nil", nil, false)
+		g.add(parts, "changed to nil", nil, false)
 	case map[string]any:
 		if len(v) > 0 {
-			g.add(keys, "emptied", map[string]any{}, false)
+			g.add(parts, "emptied", map[string]any{}, false)
 		}
 		if depth < maxDepth {
 			for _, k := range sortedKeys(v) {
-				g.value(append(slices.Clone(keys), k), v[k], depth+1)
+				g.value(append(slices.Clone(parts), part{key: k}), v[k], depth+1)
 			}
 		}
 	case []any:
 		if len(v) > 0 {
-			g.add(keys, "emptied", []any{}, false)
-			g.add(keys, "without its last item", slices.Clone(v[:len(v)-1]), false)
+			g.add(parts, "emptied", []any{}, false)
+			g.add(parts, "without its last item", slices.Clone(v[:len(v)-1]), false)
 			if depth < maxDepth {
 				for i, item := range v {
-					g.value(append(slices.Clone(keys), "["+strconv.Itoa(i)+"]"), item, depth+1)
+					g.value(append(slices.Clone(parts), part{index: i, list: true}), item, depth+1)
 				}
 			}
 		} else {
-			g.add(keys, `given one item, "x"`, []any{"x"}, false)
+			g.add(parts, `given one item, "x"`, []any{"x"}, false)
 		}
 	default:
 		for _, n := range numbers(v) {
-			g.add(keys, fmt.Sprintf("changed to %v", n), n, false)
+			g.add(parts, fmt.Sprintf("changed to %v", n), n, false)
 		}
 	}
 	// A field of an object can be missing too.
-	if parentIsMap {
-		g.add(keys, "removed", nil, true)
+	if !parts[len(parts)-1].list {
+		g.add(parts, "removed", nil, true)
 	}
 }
 
+// statuses are what a number that may be an HTTP status is changed to: the
+// status of another success, of a client error and of a server error.
+var statuses = []int64{201, 404, 500}
+
 // numbers returns what a number n is changed to, of the same type: one
-// more, one less and 0, and for one that may be an HTTP status, the statuses
-// of a client error, a server error and another success.
+// more, one less and 0, and for one that may be an HTTP status, the
+// statuses. A whole number is changed as one, so that no change is lost to
+// the precision of a float64, and none past the range of its type is made.
 func numbers(n any) []any {
-	var f float64
-	var from func(float64) any
 	switch v := n.(type) {
 	case int:
-		f, from = float64(v), func(x float64) any { return int(x) }
+		return integers(int64(v), math.MinInt, math.MaxInt, func(x int64) any { return int(x) })
 	case int64:
-		f, from = float64(v), func(x float64) any { return int64(x) }
-	case float64:
-		f, from = v, func(x float64) any { return x }
+		return integers(v, math.MinInt64, math.MaxInt64, func(x int64) any { return x })
 	case uint64:
-		f, from = float64(v), func(x float64) any { return uint64(x) }
-	default:
-		return nil
+		var out []any
+		seen := map[uint64]bool{v: true}
+		var cands []uint64
+		if v < math.MaxUint64 {
+			cands = append(cands, v+1)
+		}
+		if v > 0 {
+			cands = append(cands, v-1)
+		}
+		cands = append(cands, 0)
+		if v >= 100 && v < 600 {
+			for _, s := range statuses {
+				cands = append(cands, uint64(s))
+			}
+		}
+		for _, c := range cands {
+			if !seen[c] {
+				seen[c] = true
+				out = append(out, c)
+			}
+		}
+		return out
+	case float64:
+		var out []any
+		seen := map[float64]bool{v: true}
+		cands := []float64{v + 1, v - 1, 0}
+		if v >= 100 && v < 600 && v == math.Trunc(v) {
+			for _, s := range statuses {
+				cands = append(cands, float64(s))
+			}
+		}
+		for _, c := range cands {
+			if !seen[c] {
+				seen[c] = true
+				out = append(out, c)
+			}
+		}
+		return out
 	}
-	cands := []float64{f + 1, f - 1, 0}
-	if f >= 100 && f < 600 && f == float64(int(f)) {
-		cands = append(cands, 201, 404, 500)
+	return nil
+}
+
+// integers returns the changes of v, a whole number of a type that holds
+// lo to hi, made by from.
+func integers(v, lo, hi int64, from func(int64) any) []any {
+	var cands []int64
+	if v < hi {
+		cands = append(cands, v+1)
+	}
+	if v > lo {
+		cands = append(cands, v-1)
+	}
+	cands = append(cands, 0)
+	if v >= 100 && v < 600 {
+		cands = append(cands, statuses...)
 	}
 	var out []any
-	seen := map[float64]bool{f: true}
+	seen := map[int64]bool{v: true}
 	for _, c := range cands {
-		if seen[c] || (c < 0 && isUnsigned(n)) {
-			continue
+		if !seen[c] {
+			seen[c] = true
+			out = append(out, from(c))
 		}
-		seen[c] = true
-		out = append(out, from(c))
 	}
 	return out
 }
 
-func isUnsigned(n any) bool {
-	_, ok := n.(uint64)
-	return ok
-}
-
-// replaced returns a copy of root with the value at keys replaced by v, or
-// removed. Only what is on the way to keys is copied; the rest is shared,
+// replace returns a copy of node with the value at parts replaced by v, or
+// removed. Only what is on the way to parts is copied; the rest is shared,
 // as nothing changes it.
-func replaced(root map[string]any, keys []string, v any, remove bool) map[string]any {
-	return replace(root, keys, v, remove).(map[string]any)
-}
-
-func replace(node any, keys []string, v any, remove bool) any {
+func replace(node any, parts []part, v any, remove bool) any {
+	p := parts[0]
 	switch n := node.(type) {
 	case map[string]any:
 		out := maps.Clone(n)
-		if len(keys) == 1 {
+		if len(parts) == 1 {
 			if remove {
-				delete(out, keys[0])
+				delete(out, p.key)
 			} else {
-				out[keys[0]] = v
+				out[p.key] = v
 			}
 			return out
 		}
-		out[keys[0]] = replace(n[keys[0]], keys[1:], v, remove)
+		out[p.key] = replace(n[p.key], parts[1:], v, remove)
 		return out
 	case []any:
-		i, _ := strconv.Atoi(strings.Trim(keys[0], "[]"))
 		out := slices.Clone(n)
-		if len(keys) == 1 {
-			out[i] = v
+		if len(parts) == 1 {
+			out[p.index] = v
 			return out
 		}
-		out[i] = replace(n[i], keys[1:], v, remove)
+		out[p.index] = replace(n[p.index], parts[1:], v, remove)
 		return out
 	}
 	return node
 }
 
-// path writes keys as a test reads them: res.body.items[0].id, and a key
+// path writes parts as a test reads them: res.body.items[0].id, and a key
 // that is not a name as res.headers["content-type"].
-func path(keys []string) string {
+func path(parts []part) string {
 	var b strings.Builder
 	b.WriteString("res")
-	for _, k := range keys {
+	for _, p := range parts {
 		switch {
-		case isIndex(k):
-			b.WriteString(k)
-		case isName(k):
-			b.WriteString("." + k)
+		case p.list:
+			b.WriteString("[" + strconv.Itoa(p.index) + "]")
+		case isName(p.key):
+			b.WriteString("." + p.key)
 		default:
-			b.WriteString("[" + strconv.Quote(k) + "]")
+			b.WriteString("[" + strconv.Quote(p.key) + "]")
 		}
 	}
 	return b.String()

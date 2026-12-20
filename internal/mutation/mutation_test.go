@@ -1,6 +1,7 @@
 package mutation
 
 import (
+	"math"
 	"slices"
 	"testing"
 
@@ -179,26 +180,72 @@ func TestMutants_Capped(t *testing.T) {
 }
 
 func TestPath(t *testing.T) {
-	for keys, want := range map[string]string{
-		"body,items,[0],id":    "res.body.items[0].id",
-		"headers,content-type": `res.headers["content-type"]`,
-		"_a1":                  "res._a1",
-		"1a":                   `res["1a"]`,
+	for _, tt := range []struct {
+		parts []part
+		want  string
+	}{
+		{[]part{{key: "body"}, {key: "items"}, {index: 0, list: true}, {key: "id"}}, "res.body.items[0].id"},
+		{[]part{{key: "headers"}, {key: "content-type"}}, `res.headers["content-type"]`},
+		{[]part{{key: "_a1"}}, "res._a1"},
+		{[]part{{key: "1a"}}, `res["1a"]`},
+		{[]part{{key: "body"}, {key: "[0]"}}, `res.body["[0]"]`},
 	} {
-		if got := path(splitKeys(keys)); got != want {
-			t.Errorf("path(%s) = %s, want %s", keys, got, want)
+		if got := path(tt.parts); got != tt.want {
+			t.Errorf("path(%v) = %s, want %s", tt.parts, got, tt.want)
 		}
 	}
 }
 
-func splitKeys(s string) []string {
-	var out []string
-	start := 0
-	for i := range len(s) + 1 {
-		if i == len(s) || s[i] == ',' {
-			out = append(out, s[start:i])
-			start = i + 1
+func TestCheck_WholeResponse(t *testing.T) {
+	// len(res) reads the response whole, so a change of any field counts.
+	test := "len(res) > 0"
+	got := Check(test, response(), evalWith(t, test))
+	if got == nil || got.Read != got.Mutants || len(got.Unread) != 0 {
+		t.Errorf("Check() = %+v, want every change read", got)
+	}
+}
+
+func TestCheck_ObjectReadWholeAndAField(t *testing.T) {
+	// len(res.body) reads the body whole, though res.body.email reads a
+	// field of it elsewhere, so a change of res.body.admin counts.
+	test := `len(res.body) == 3 && res.body.email != nil`
+	got := Check(test, response(), evalWith(t, test))
+	if got == nil || !slices.Contains(got.Survivors, Survivor{"res.body.admin", "changed to true"}) {
+		t.Errorf("Check() = %+v, want res.body.admin let through", got)
+	}
+}
+
+func TestCheck_AKeyLikeAnIndex(t *testing.T) {
+	// A key that looks like an index is a key: it can be removed, and a
+	// test that reads it reads it.
+	res := map[string]any{"body": map[string]any{"[0]": "a"}}
+	test := `res.body["[0]"] != nil`
+	got := Check(test, res, evalWith(t, test))
+	if got == nil || !slices.Contains(got.Survivors, Survivor{`res.body["[0]"]`, `changed to ""`}) {
+		t.Errorf("Check() = %+v, want the key read", got)
+	}
+	mutants, _ := Mutants(res)
+	if !slices.ContainsFunc(mutants, func(m Mutant) bool { return m.Path == `res.body["[0]"]` && m.Change == "removed" }) {
+		t.Errorf("the key is never removed: %v", mutants)
+	}
+}
+
+func TestNumbers(t *testing.T) {
+	for _, tt := range []struct {
+		n    any
+		want []any
+	}{
+		{200, []any{201, 199, 0, 404, 500}},
+		{0, []any{1, -1}},
+		{int64(9007199254740992), []any{int64(9007199254740993), int64(9007199254740991), int64(0)}},
+		{int64(math.MaxInt64), []any{int64(math.MaxInt64 - 1), int64(0)}},
+		{uint64(0), []any{uint64(1)}},
+		{200.0, []any{201.0, 199.0, 0.0, 404.0, 500.0}},
+		{1.5, []any{2.5, 0.5, 0.0}},
+		{"x", nil},
+	} {
+		if got := numbers(tt.n); !slices.Equal(got, tt.want) {
+			t.Errorf("numbers(%v) = %v, want %v", tt.n, got, tt.want)
 		}
 	}
-	return out
 }
