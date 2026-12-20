@@ -124,9 +124,15 @@ func (r *Report) markdownWithCuts(payloads bool) (string, []int) {
 			for _, s := range mu.Survivors {
 				changes = append(changes, codeSpan(s.Path)+" "+s.Change)
 			}
-			fmt.Fprintf(&b, "| %s | %d. %s | %d of %d | %s | %s |\n",
+			// When not every change was made, the count says so: a test
+			// that let none through has not been shown to notice them all.
+			count := fmt.Sprintf("%d of %d", len(mu.Survivors), mu.Read)
+			if mu.Untried > 0 {
+				count += fmt.Sprintf(" (%d more not tried)", mu.Untried)
+			}
+			fmt.Fprintf(&b, "| %s | %d. %s | %s | %s | %s |\n",
 				markdownCell(job.Name), st.Index, markdownCell(st.Name),
-				len(mu.Survivors), mu.Read, markdownCell(strings.Join(changes, ", ")),
+				count, markdownCell(strings.Join(changes, ", ")),
 				markdownCell(strings.Join(codeSpans(mu.Unread), ", ")))
 		}
 	}

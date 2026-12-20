@@ -98,3 +98,16 @@ func TestReport_Mask_Mutation(t *testing.T) {
 		}
 	}
 }
+
+func TestReport_WriteMarkdown_MutationUntried(t *testing.T) {
+	r := &Report{Jobs: []Job{{Name: "j", Steps: []Step{{Index: 0, Name: "s", Mutation: &Mutation{
+		Mutants: 500, Read: 500, Killed: 500, Untried: 20,
+	}}}}}}
+	var b bytes.Buffer
+	if err := r.WriteMarkdown(&b); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(b.String(), "| 0 of 500 (20 more not tried) |") {
+		t.Errorf("markdown = %s, want the changes not tried", b.String())
+	}
+}
