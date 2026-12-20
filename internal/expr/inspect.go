@@ -167,3 +167,125 @@ func Names(input string) []string {
 	}
 	return names
 }
+
+// ReadChains returns, for each place input, an expression, reads the
+// object name, the constant keys it reads there, as one chain: in
+// res.body.email == "a" && len(res.body) == 2, res is read as [body email]
+// and as [body]. A place that reads name whole, as len(res) does, or by a
+// key that cannot be known before it runs, as res[k] does, is the chain of
+// the keys before it, [] for name itself. An expression that does not parse
+// reads nothing here.
+//
+// What the templates in the argument of template() read is read too; an
+// argument that is not a string literal may read anything, and so reads
+// name whole.
+func ReadChains(input, name string) [][]string {
+	return readChains(input, name, 0)
+}
+
+func readChains(input, name string, depth int) [][]string {
+	tree, err := parser.Parse(input)
+	if err != nil {
+		return nil
+	}
+	c := &placeCollector{name: name, inner: map[ast.Node]bool{}}
+	ast.Walk(&tree.Node, c)
+	var out [][]string
+	for _, n := range c.nodes {
+		if c.inner[n] {
+			continue
+		}
+		chain, _ := readChain(n, name)
+		out = append(out, append([]string{}, chain...))
+	}
+	for _, arg := range c.templates {
+		lit, ok := arg.(*ast.StringNode)
+		if !ok || depth >= maxTemplateDepth {
+			out = append(out, []string{})
+			continue
+		}
+		for _, span := range findTemplates(lit.Value) {
+			out = append(out, readChains(span.expr, name, depth+1)...)
+		}
+	}
+	return out
+}
+
+// placeCollector collects the nodes that read name, and those of them that
+// a constant key of another reads further: those are not places of their
+// own.
+type placeCollector struct {
+	name      string
+	nodes     []ast.Node
+	inner     map[ast.Node]bool
+	templates []ast.Node
+}
+
+func (c *placeCollector) Visit(node *ast.Node) {
+	n := *node
+	if call, ok := n.(*ast.CallNode); ok {
+		if id, ok := call.Callee.(*ast.IdentifierNode); ok && id.Value == "template" {
+			// The argument is evaluated as templates against the same
+			// environment; one that is not given is read as nothing.
+			if len(call.Arguments) > 0 {
+				c.templates = append(c.templates, call.Arguments[0])
+			}
+		}
+	}
+	if m, ok := n.(*ast.MemberNode); ok {
+		if _, constant := m.Property.(*ast.StringNode); constant {
+			if id, ok := m.Node.(*ast.IdentifierNode); ok && id.Value == envName {
+				// $env.res reads res, and $env.other does not: neither
+				// reads the whole environment.
+				c.inner[id] = true
+			}
+		}
+	}
+	if _, ok := readChain(n, c.name); !ok {
+		return
+	}
+	if _, chained := n.(*ast.ChainNode); chained {
+		// The chain wraps the member it reads, which is visited too.
+		return
+	}
+	c.nodes = append(c.nodes, n)
+	if m, ok := n.(*ast.MemberNode); ok {
+		if _, constant := m.Property.(*ast.StringNode); constant {
+			inner := m.Node
+			if ch, ok := inner.(*ast.ChainNode); ok {
+				inner = ch.Node
+			}
+			c.inner[inner] = true
+		}
+	}
+}
+
+// envName is the variable an expression reads the whole environment by,
+// as $env.res or $env["res"] reads res.
+const envName = "$env"
+
+// readChain is memberChain, with name read by way of $env too: $env.name
+// is name, and $env itself, as len($env) or $env[k] reads it, may be name
+// read whole.
+func readChain(n ast.Node, name string) ([]string, bool) {
+	switch v := n.(type) {
+	case *ast.IdentifierNode:
+		return nil, v.Value == name || v.Value == envName
+	case *ast.MemberNode:
+		key, ok := v.Property.(*ast.StringNode)
+		if !ok {
+			return nil, false
+		}
+		if id, ok := v.Node.(*ast.IdentifierNode); ok && id.Value == envName {
+			return nil, key.Value == name
+		}
+		chain, ok := readChain(v.Node, name)
+		if !ok {
+			return nil, false
+		}
+		return append(chain, key.Value), true
+	case *ast.ChainNode:
+		return readChain(v.Node, name)
+	}
+	return nil, false
+}

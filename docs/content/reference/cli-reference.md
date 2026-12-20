@@ -138,6 +138,33 @@ Probe Version 1.2.3 (commit: abc1234)
 probe --timing workflow.yml
 ```
 
+### `--mutate`
+
+**Type:** Boolean flag  
+**Default:** `false`  
+**Description:** For each step whose test held, change its response one place at a time and evaluate the test again on each change, and show the changes the test lets through
+
+```bash
+probe --mutate workflow.yml
+```
+
+Nothing is sent again: only the test is evaluated, against copies of what the action returned, in the context it held in. A test that passes whatever a field it reads holds checks less than it seems to, as `res.code < 500` lets a `404` through:
+
+```
+⏺ Account (Completed in 0.06s)
+  ⎿ 0. ✓  Loose status
+           △ The test lets through 4 of 6 changes of the fields it reads:
+             res.code increased by 1, decreased by 1, changed to 0, changed to 404
+             It does not read res.body, res.headers, res.rawbody, res.status
+     1. ✓  Exact
+           ✓ The test notices each of 14 changes of the fields it reads
+             It does not read res.headers, res.rawbody, res.status
+```
+
+A number is changed to one more, one less and 0, and one that may be an HTTP status to 201, 404 and 500; a string to `""`, another string and `nil`; a boolean flipped; a list emptied or without its last item; an object emptied; a field removed. Fields inside are changed too, down to 8 levels and at most 500 changes of a response. A change is told without the value that was there, as `increased by 1` rather than the number it came to, so a secret of the response is not printed.
+
+The changes let through are those of the fields the test reads, or of those in them: changing `res.body` counts for a test that reads `res.body.email`. The fields the test does not read are listed apart, and fields that hold nothing are left out. A step without a test, or whose test reads nothing of `res`, is not changed, and neither is one whose test does not hold again for the response itself, as one that reads the time may not, nor one whose action keeps its response out of the output with `dump: false`, as the paths would tell its keys; a repeated step is changed in the first counted run its test held in. `--mutate` changes neither what the run sends nor how it ends, and `--report json` and `markdown` carry what it found under each step.
+
 ### `--output`
 
 **Type:** String  
@@ -175,7 +202,7 @@ A format without a path is written to its default file in the current directory.
 
 | Format | Default file | Contents |
 |---|---|---|
-| `json` | `probe-report.json` | The whole run: status, timings, a summary of jobs and steps by status, and every step with its `id`, its test, what its response was matched to in an OpenAPI document as `contract`, and, when it failed, the reason and the request and response; and the [`outputs`](/reference/yaml-configuration#outputs) of the workflow, when it has any |
+| `json` | `probe-report.json` | The whole run: status, timings, a summary of jobs and steps by status, and every step with its `id`, its test, what its response was matched to in an OpenAPI document as `contract`, what its test let through as `mutation` in a run with [`--mutate`](#--mutate), and, when it failed, the reason and the request and response; and the [`outputs`](/reference/yaml-configuration#outputs) of the workflow, when it has any |
 | `junit` | `probe-junit.xml` | JUnit XML with a `testsuite` per job and a `testcase` per step, per `repeat.test` and per `repeat.baseline_test`, for CI systems that read test results |
 | `markdown` | `probe-report.md` | A summary line, a table of jobs, a table of the response times of repeated steps, a table of how they changed from the [`--baseline`](#--baseline), and a section per failed step, per failed `repeat.test` and per failed `repeat.baseline_test` |
 | `github-summary` | `$GITHUB_STEP_SUMMARY` | The `markdown` page, appended to the GitHub Actions job summary |

@@ -12,6 +12,7 @@ import (
 	"github.com/mozership/probe/internal/display"
 	"github.com/mozership/probe/internal/expr"
 	"github.com/mozership/probe/internal/fielderr"
+	"github.com/mozership/probe/internal/mutation"
 	"github.com/mozership/probe/internal/notes"
 	"github.com/mozership/probe/internal/outcome"
 	"github.com/mozership/probe/internal/report"
@@ -58,6 +59,9 @@ type stepRun struct {
 	expandedName string
 	startedAt    time.Time
 	failure      *outcome.Failure
+	// mutation is what the test let through of changes to the response it
+	// held for, in a run with --mutate.
+	mutation *mutation.Result
 	// idx is where the run is among the steps the job ran, counting each
 	// entry of an iteration.
 	idx int
@@ -499,6 +503,9 @@ func (st *stepRun) verdict(jCtx *JobContext) outcome.Status {
 	switch {
 	case st.checked():
 		if st.check(jCtx.Printer) {
+			if jCtx.Mutate {
+				st.mutation = st.mutate()
+			}
 			return outcome.StatusSuccess
 		}
 		jCtx.failStep(st.failure.Kind)
@@ -578,7 +585,7 @@ func (st *stepRun) handleRepeatExecution(jCtx *JobContext, name string, hasError
 		echoRaw, echoErr = st.expr.EvalTemplate(st.Echo, st.ctx)
 	}
 
-	var warnOfNotes bool
+	var warnOfNotes, mutate bool
 	st.updateCounter(jCtx, name, func(counter *outcome.RepeatCounter) {
 		if hasError || (hasTest && !testResult) {
 			counter.FailureCount++
@@ -597,6 +604,13 @@ func (st *stepRun) handleRepeatExecution(jCtx *JobContext, name string, hasError
 		if counter.Contract == nil {
 			counter.Contract = st.contractMatched()
 		}
+		// The run that changes the response is chosen here, and the
+		// response changed once the lock is let go: the test is evaluated
+		// hundreds of times, which the other runs are not to wait on.
+		if jCtx.Mutate && hasTest && testResult && !hasError && !counter.MutationClaimed {
+			counter.MutationClaimed = true
+			mutate = true
+		}
 		if counter.Failure == nil {
 			counter.KeepNotes(runNotes, jCtx.RepeatCurrent-jCtx.repeat.warmup+1, failure != nil)
 			counter.Failure = failure
@@ -609,6 +623,13 @@ func (st *stepRun) handleRepeatExecution(jCtx *JobContext, name string, hasError
 			counter.Echoes = append(counter.Echoes, echoText(echoRaw, echoErr))
 		}
 	})
+
+	if mutate {
+		m := st.mutate()
+		st.updateCounter(jCtx, name, func(counter *outcome.RepeatCounter) {
+			counter.Mutation = m
+		})
+	}
 
 	if warnOfNotes {
 		warnNotes(jCtx.Printer, st.idx, name, notesErrs)
@@ -713,6 +734,31 @@ func (st *stepRun) check(printer *Printer) bool {
 		return true
 	}
 	return st.runTest(printer)
+}
+
+// mutate changes what the action returned, one place at a time, and
+// evaluates the step's test again on each change, in the context the test
+// held in. It is called only once the test held; a step without a test, or
+// whose test reads nothing of res, gives nil, and so does one whose action
+// keeps its response out of the output with res.dump: false, as the paths
+// changed would tell its keys.
+func (st *stepRun) mutate() *mutation.Result {
+	if st.Test == "" {
+		return nil
+	}
+	if dump, ok := st.ctx.Res["dump"].(bool); ok && !dump {
+		return nil
+	}
+	return mutation.Check(st.Test, st.ctx.Res, func(res map[string]any) (bool, error) {
+		ctx := st.ctx
+		ctx.Res = res
+		out, err := st.expr.Eval(st.Test, ctx)
+		if err != nil {
+			return false, err
+		}
+		held, _ := out.(bool)
+		return held, nil
+	})
 }
 
 // evalTest evaluates the test expression and returns the raw result
