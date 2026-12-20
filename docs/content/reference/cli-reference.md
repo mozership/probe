@@ -163,7 +163,7 @@ Nothing is sent again: only the test is evaluated, against copies of what the ac
 
 A number is changed to one more, one less and 0, and one that may be an HTTP status to 201, 404 and 500; a string to `""`, another string and `nil`; a boolean flipped; a list emptied or without its last item; an object emptied; a field removed. Fields inside are changed too, down to 8 levels and at most 500 changes of a response. A change is told without the value that was there, as `increased by 1` rather than the number it came to, so a secret of the response is not printed.
 
-The changes let through are those of the fields the test reads, or of those in them: changing `res.body` counts for a test that reads `res.body.email`. The fields the test does not read are listed apart, and fields that hold nothing are left out. A step without a test, or whose test reads nothing of `res`, is not changed; a repeated step is changed in the first counted run its test held in. `--mutate` changes neither what the run sends nor how it ends, and `--report json` and `markdown` carry what it found under each step.
+The changes let through are those of the fields the test reads, or of those in them: changing `res.body` counts for a test that reads `res.body.email`. The fields the test does not read are listed apart, and fields that hold nothing are left out. A step without a test, or whose test reads nothing of `res`, is not changed, and neither is one whose test does not hold again for the response itself, as one that reads the time may not; a repeated step is changed in the first counted run its test held in. `--mutate` changes neither what the run sends nor how it ends, and `--report json` and `markdown` carry what it found under each step.
 
 ### `--output`
 
