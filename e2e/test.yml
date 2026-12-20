@@ -70,6 +70,16 @@ jobs:
       cmd: ./probe examples/shell.yml
     test: res.code == 0
     echo: "{{res.stdout}}"
+  - name: mutate.yml (with --mutate)
+    uses: shell
+    with:
+      cmd: ./probe --mutate e2e/mutate.yml
+    test: |
+      res.code == 0 &&
+      res.stdout contains "The test lets through 2 of 3 changes of the fields it reads" &&
+      res.stdout contains "res.code changed to 1, changed to -1" &&
+      res.stdout contains "The test notices each of"
+    echo: "{{res.stdout}}"
   - name: file.yml
     uses: shell
     with:

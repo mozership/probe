@@ -8,6 +8,7 @@ import (
 
 	"github.com/fatih/color"
 	"github.com/mozership/probe/internal/mask"
+	"github.com/mozership/probe/internal/mutation"
 	"github.com/mozership/probe/internal/outcome"
 	"github.com/mozership/probe/internal/report"
 	"github.com/mozership/probe/internal/textwidth"
@@ -371,6 +372,7 @@ func (r *Renderer) stepResultsText(jobID string, stepResults []outcome.Step) str
 				}
 				writeEcho(&output, echo)
 			}
+			r.writeMutation(&output, stepResult.Mutation)
 		} else {
 			num := ColorDim().Sprintf("%2d.", stepResult.Index)
 
@@ -429,10 +431,54 @@ func (r *Renderer) stepResultsText(jobID string, stepResults []outcome.Step) str
 			if stepResult.HasEcho {
 				writeEcho(&output, stepResult.Echo)
 			}
+			r.writeMutation(&output, stepResult.Mutation)
 		}
 	}
 
 	return output.String()
+}
+
+// writeMutation writes under a step what its test let through of the
+// changes to its response, in a run with --mutate: the changes of each
+// field it reads that it held for, and the fields it does not read.
+func (r *Renderer) writeMutation(b *strings.Builder, m *mutation.Result) {
+	if m == nil {
+		return
+	}
+	var text strings.Builder
+	if len(m.Survivors) == 0 {
+		text.WriteString(ColorDim().Sprintf("%sThe test notices each of %d changes of the fields it reads", IconSuccess, m.Read))
+	} else {
+		fmt.Fprint(&text, ColorWarning().Sprintf("%sThe test lets through %d of %d changes of the fields it reads:", IconTriangle, len(m.Survivors), m.Read))
+		for _, g := range byPath(m.Survivors) {
+			text.WriteString("\n" + ColorWarning().Sprintf("  %s %s", g.path, strings.Join(g.changes, ", ")))
+		}
+	}
+	if len(m.Unread) > 0 {
+		text.WriteString("\n" + ColorDim().Sprintf("  It does not read %s", strings.Join(m.Unread, ", ")))
+	}
+	if m.Untried > 0 {
+		text.WriteString("\n" + ColorDim().Sprintf("  %d more changes were not tried", m.Untried))
+	}
+	r.fprintf(b, "%s", indentDetail(text.String()))
+}
+
+type pathChanges struct {
+	path    string
+	changes []string
+}
+
+// byPath groups the survivors by the field they changed, in their order.
+func byPath(survivors []mutation.Survivor) []pathChanges {
+	var out []pathChanges
+	for _, s := range survivors {
+		if n := len(out); n > 0 && out[n-1].path == s.Path {
+			out[n-1].changes = append(out[n-1].changes, s.Change)
+			continue
+		}
+		out = append(out, pathChanges{path: s.Path, changes: []string{s.Change}})
+	}
+	return out
 }
 
 // writeEcho writes what a step echoed under it, each line indented to the

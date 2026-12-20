@@ -33,6 +33,11 @@ type Config struct {
 	// level, for debugging an action.
 	Trace  bool
 	Timing bool
+	// Mutate, for each step whose test held, changes what the action
+	// returned a little at a time and evaluates the test again on each
+	// change, to tell what the test lets through. It changes neither what
+	// the run sends nor how it ends.
+	Mutate bool
 	// Output selects how the report is delivered while jobs run.
 	Output OutputMode
 	// Reports lists the report files written once the run has finished.

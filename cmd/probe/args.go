@@ -75,6 +75,8 @@ func (c *Cmd) parseArgs(args []string) error {
 				c.Version = true
 			case "timing":
 				c.Timing = true
+			case "mutate":
+				c.Mutate = true
 			case "verbose", "v":
 				// A second one, as -v -v, is -vv.
 				c.Trace = c.Verbose
@@ -190,6 +192,7 @@ var flagSpecs = []flagSpec{
 	{"help", "h", false, "Show command usage"},
 	{"version", "", false, "Show version information"},
 	{"timing", "", false, "Show timing (start time, response time)"},
+	{"mutate", "", false, "Change each response a test held for, and show what changes it lets through"},
 	{"verbose", "v", false, "Show each step's request, response and test; -vv also how actions are run"},
 	{"vv", "", false, ""},
 	{"mermaid", "", false, ""},

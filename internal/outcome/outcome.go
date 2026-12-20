@@ -13,6 +13,7 @@ import (
 
 	"github.com/mozership/probe/internal/expr"
 	"github.com/mozership/probe/internal/mask"
+	"github.com/mozership/probe/internal/mutation"
 	"github.com/mozership/probe/internal/notes"
 	"github.com/mozership/probe/internal/report"
 	"github.com/mozership/probe/sdk"
@@ -50,6 +51,9 @@ type RepeatCounter struct {
 	RepeatTotal int // Total number of times the step should be repeated
 	// Echoes are what the step's echo came to in each run, as it is.
 	Echoes []string
+	// Mutation is what the test let through of changes to the response of
+	// the first counted run it held for, in a run with --mutate.
+	Mutation *mutation.Result
 	// RTs is the time in seconds the action took in each run that it
 	// returned one in, whether or not the step's test held.
 	RTs []float64
@@ -124,6 +128,9 @@ type Step struct {
 	// Notes are what the action left for people in res.notes; for a
 	// repeated step, those of its counter.
 	Notes []notes.Note
+	// Mutation is what the test let through of changes to the response it
+	// held for, in a run with --mutate; nil when it was not checked so.
+	Mutation *mutation.Result
 }
 
 // Failure kinds recorded on a Failure. They are the kinds a report

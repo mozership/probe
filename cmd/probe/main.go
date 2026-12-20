@@ -61,7 +61,10 @@ type Cmd struct {
 	Version        bool
 	Verbose        bool
 	Timing         bool
-	DagMermaid     bool
+	// Mutate is --mutate: what each step's test lets through of changes to
+	// its response is shown.
+	Mutate     bool
+	DagMermaid bool
 	// Base is the git commit that check compares the workflow with, as
 	// --base gives it.
 	Base         string
@@ -274,6 +277,10 @@ func (c *Cmd) start(args []string) int {
 
 	case c.FmtCheck && c.SubCommand != "fmt":
 		c.usageError(fmtUsage, "--check can only be used with the fmt subcommand")
+		return probe.ExitConfigError
+
+	case c.Mutate && c.SubCommand != "":
+		c.usageError(tryHelp, "--mutate can only be used to run a workflow")
 		return probe.ExitConfigError
 
 	case len(c.Jobs) > 0 && c.SubCommand != "" && c.SubCommand != "dag":
