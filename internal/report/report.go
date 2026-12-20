@@ -412,6 +412,15 @@ func (r *Report) Mask(m *mask.Masker) {
 					v.Message = m.String(v.Message)
 				}
 			}
+			if mu := st.Mutation; mu != nil {
+				for k := range mu.Survivors {
+					mu.Survivors[k].Path = m.String(mu.Survivors[k].Path)
+					mu.Survivors[k].Change = m.String(mu.Survivors[k].Change)
+				}
+				for k := range mu.Unread {
+					mu.Unread[k] = m.String(mu.Unread[k])
+				}
+			}
 		}
 	}
 }

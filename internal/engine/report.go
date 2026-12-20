@@ -196,14 +196,16 @@ func jsonSafe(v any) any {
 }
 
 // buildMutationReport is what the report files hold of what a step's test
-// let through, its paths masked, as the keys of a response may be secrets.
+// let through, masked, as the keys of a response may be secrets. The
+// changes are told without the values they changed, and masked all the
+// same.
 func buildMutationReport(mr *mutation.Result, m *mask.Masker) *report.Mutation {
 	if mr == nil {
 		return nil
 	}
 	out := &report.Mutation{Mutants: mr.Mutants, Read: mr.Read, Killed: mr.Killed, Untried: mr.Untried}
 	for _, s := range mr.Survivors {
-		out.Survivors = append(out.Survivors, report.Survivor{Path: m.String(s.Path), Change: s.Change})
+		out.Survivors = append(out.Survivors, report.Survivor{Path: m.String(s.Path), Change: m.String(s.Change)})
 	}
 	for _, u := range mr.Unread {
 		out.Unread = append(out.Unread, m.String(u))

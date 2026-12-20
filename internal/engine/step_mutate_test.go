@@ -106,14 +106,14 @@ func TestBuildMutationReport(t *testing.T) {
 	m := mask.New([]string{"TOKEN"}, map[string]string{"TOKEN": "s3cr3t-value"})
 	got := buildMutationReport(&mutation.Result{
 		Mutants: 5, Read: 3, Killed: 2,
-		Survivors: []mutation.Survivor{{Path: "res.body.s3cr3t-value", Change: "removed"}},
+		Survivors: []mutation.Survivor{{Path: "res.body.s3cr3t-value", Change: "changed to s3cr3t-value"}},
 		Unread:    []string{"res.headers"},
 	}, m)
 	if got.Mutants != 5 || got.Read != 3 || got.Killed != 2 || len(got.Survivors) != 1 || got.Unread[0] != "res.headers" {
 		t.Fatalf("buildMutationReport() = %+v", got)
 	}
-	if strings.Contains(got.Survivors[0].Path, "s3cr3t-value") {
-		t.Errorf("path = %q, want the secret masked", got.Survivors[0].Path)
+	if strings.Contains(got.Survivors[0].Path, "s3cr3t-value") || strings.Contains(got.Survivors[0].Change, "s3cr3t-value") {
+		t.Errorf("survivor = %+v, want the secret masked", got.Survivors[0])
 	}
 	if buildMutationReport(nil, m) != nil {
 		t.Error("buildMutationReport(nil) != nil")

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/mozership/probe/internal/mask"
 )
 
 func TestReport_WriteMarkdown_Mutation(t *testing.T) {
@@ -66,5 +68,33 @@ func TestStep_MutationJSON(t *testing.T) {
 	b, _ = json.Marshal(Step{Name: "S"})
 	if strings.Contains(string(b), "mutation") {
 		t.Errorf("json = %s, want no mutation", b)
+	}
+}
+
+func TestCodeSpan(t *testing.T) {
+	for s, want := range map[string]string{
+		"res.code":          "`res.code`",
+		"res.body[\"a`b\"]": "``res.body[\"a`b\"]``",
+		"res[\"``\"]":       "```res[\"``\"]```",
+		"`x":                "`` `x ``",
+	} {
+		if got := codeSpan(s); got != want {
+			t.Errorf("codeSpan(%q) = %q, want %q", s, got, want)
+		}
+	}
+}
+
+func TestReport_Mask_Mutation(t *testing.T) {
+	m := mask.New([]string{"KEY"}, map[string]string{"KEY": "hidden-key"})
+	r := &Report{Jobs: []Job{{Steps: []Step{{Mutation: &Mutation{
+		Survivors: []Survivor{{Path: "res.body.hidden-key", Change: "changed to hidden-key"}},
+		Unread:    []string{"res.hidden-key"},
+	}}}}}}
+	r.Mask(m)
+	mu := r.Jobs[0].Steps[0].Mutation
+	for _, s := range []string{mu.Survivors[0].Path, mu.Survivors[0].Change, mu.Unread[0]} {
+		if strings.Contains(s, "hidden-key") {
+			t.Errorf("%q is not masked", s)
+		}
 	}
 }

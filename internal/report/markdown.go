@@ -122,7 +122,7 @@ func (r *Report) markdownWithCuts(payloads bool) (string, []int) {
 			}
 			var changes []string
 			for _, s := range mu.Survivors {
-				changes = append(changes, "`"+s.Path+"` "+s.Change)
+				changes = append(changes, codeSpan(s.Path)+" "+s.Change)
 			}
 			fmt.Fprintf(&b, "| %s | %d. %s | %d of %d | %s | %s |\n",
 				markdownCell(job.Name), st.Index, markdownCell(st.Name),
@@ -251,4 +251,25 @@ func countPhrase(c Count) string {
 func markdownCell(s string) string {
 	s = strings.ReplaceAll(s, "\n", " ")
 	return strings.ReplaceAll(s, "|", `\|`)
+}
+
+// codeSpan writes s as Markdown code: between runs of backticks longer
+// than any in s, and apart from them by a space where s starts or ends
+// with one, so that a backtick in s, as in a key of a response, does not
+// end it.
+func codeSpan(s string) string {
+	longest, run := 0, 0
+	for _, r := range s {
+		if r == '`' {
+			run++
+			longest = max(longest, run)
+		} else {
+			run = 0
+		}
+	}
+	fence := strings.Repeat("`", longest+1)
+	if strings.HasPrefix(s, "`") || strings.HasSuffix(s, "`") {
+		s = " " + s + " "
+	}
+	return fence + s + fence
 }
