@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -95,6 +96,11 @@ func Check(test string, res map[string]any, eval Eval) *Result {
 	if len(reads) == 0 {
 		return nil
 	}
+	// A response from an action runner of a library user may hold maps and
+	// slices of other types, as map[string]string headers; they are made
+	// those of JSON, which can be changed, and the test evaluated on them,
+	// so that if they read otherwise, the test does not hold again.
+	res = normalize(res, 0).(map[string]any)
 	if held, err := eval(res); err != nil || !held {
 		return nil
 	}
@@ -399,4 +405,59 @@ func isName(k string) bool {
 
 func sortedKeys(m map[string]any) []string {
 	return slices.Sorted(maps.Keys(m))
+}
+
+// normalize returns v with its maps of string keys made map[string]any,
+// its slices and arrays []any, and its numbers int64, uint64 or float64, as
+// JSON decodes them, to depth maxDepth; a value of any other type is kept.
+func normalize(v any, depth int) any {
+	if v == nil || depth > maxDepth {
+		return v
+	}
+	switch v.(type) {
+	case map[string]any, []any, string, bool, int, int64, uint64, float64:
+		if m, ok := v.(map[string]any); ok {
+			out := make(map[string]any, len(m))
+			for k, x := range m {
+				out[k] = normalize(x, depth+1)
+			}
+			return out
+		}
+		if l, ok := v.([]any); ok {
+			out := make([]any, len(l))
+			for i, x := range l {
+				out[i] = normalize(x, depth+1)
+			}
+			return out
+		}
+		return v
+	}
+	r := reflect.ValueOf(v)
+	switch r.Kind() {
+	case reflect.Map:
+		if r.Type().Key().Kind() != reflect.String {
+			return v
+		}
+		out := make(map[string]any, r.Len())
+		for it := r.MapRange(); it.Next(); {
+			out[it.Key().String()] = normalize(it.Value().Interface(), depth+1)
+		}
+		return out
+	case reflect.Slice, reflect.Array:
+		if r.Kind() == reflect.Slice && r.Type().Elem().Kind() == reflect.Uint8 {
+			return v
+		}
+		out := make([]any, r.Len())
+		for i := range r.Len() {
+			out[i] = normalize(r.Index(i).Interface(), depth+1)
+		}
+		return out
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32:
+		return r.Int()
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uintptr:
+		return r.Uint()
+	case reflect.Float32:
+		return r.Float()
+	}
+	return v
 }

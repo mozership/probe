@@ -187,7 +187,7 @@ func ReadChains(input, name string) [][]string {
 		if c.inner[n] {
 			continue
 		}
-		chain, _ := memberChain(n, name)
+		chain, _ := readChain(n, name)
 		out = append(out, append([]string{}, chain...))
 	}
 	return out
@@ -204,7 +204,16 @@ type placeCollector struct {
 
 func (c *placeCollector) Visit(node *ast.Node) {
 	n := *node
-	if _, ok := memberChain(n, c.name); !ok {
+	if m, ok := n.(*ast.MemberNode); ok {
+		if _, constant := m.Property.(*ast.StringNode); constant {
+			if id, ok := m.Node.(*ast.IdentifierNode); ok && id.Value == envName {
+				// $env.res reads res, and $env.other does not: neither
+				// reads the whole environment.
+				c.inner[id] = true
+			}
+		}
+	}
+	if _, ok := readChain(n, c.name); !ok {
 		return
 	}
 	if _, chained := n.(*ast.ChainNode); chained {
@@ -221,4 +230,34 @@ func (c *placeCollector) Visit(node *ast.Node) {
 			c.inner[inner] = true
 		}
 	}
+}
+
+// envName is the variable an expression reads the whole environment by,
+// as $env.res or $env["res"] reads res.
+const envName = "$env"
+
+// readChain is memberChain, with name read by way of $env too: $env.name
+// is name, and $env itself, as len($env) or $env[k] reads it, may be name
+// read whole.
+func readChain(n ast.Node, name string) ([]string, bool) {
+	switch v := n.(type) {
+	case *ast.IdentifierNode:
+		return nil, v.Value == name || v.Value == envName
+	case *ast.MemberNode:
+		key, ok := v.Property.(*ast.StringNode)
+		if !ok {
+			return nil, false
+		}
+		if id, ok := v.Node.(*ast.IdentifierNode); ok && id.Value == envName {
+			return nil, key.Value == name
+		}
+		chain, ok := readChain(v.Node, name)
+		if !ok {
+			return nil, false
+		}
+		return append(chain, key.Value), true
+	case *ast.ChainNode:
+		return readChain(v.Node, name)
+	}
+	return nil, false
 }

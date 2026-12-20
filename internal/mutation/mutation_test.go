@@ -280,3 +280,21 @@ func TestCheck_ATestThatDoesNotHoldAgain(t *testing.T) {
 		t.Errorf("Check() = %+v, want nil", got)
 	}
 }
+
+func TestCheck_TypedMaps(t *testing.T) {
+	// A header map of strings, as an action runner may return, is changed
+	// as one decoded from JSON would be.
+	res := map[string]any{"headers": map[string]string{"content-type": "application/json"}, "code": int32(200)}
+	test := `res.headers["content-type"] != nil && res.code == 200`
+	got := Check(test, res, evalWith(t, test))
+	if got == nil {
+		t.Fatal("Check() = nil")
+	}
+	want := []Survivor{
+		{"res.headers[\"content-type\"]", `changed to ""`},
+		{"res.headers[\"content-type\"]", "changed to another string"},
+	}
+	if !slices.Equal(got.Survivors, want) {
+		t.Errorf("survivors = %v, want %v", got.Survivors, want)
+	}
+}

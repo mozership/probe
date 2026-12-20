@@ -116,6 +116,12 @@ func TestReadChains(t *testing.T) {
 		{`res.body.items[0].id == 1`, [][]string{{"body", "items"}}},
 		{`vars.x == 1`, nil},
 		{`res.`, nil},
+		{`$env.res.code < 500`, [][]string{{"code"}}},
+		{`$env["res"].body.email != nil`, [][]string{{"body", "email"}}},
+		{`$env.res.code < 500 && res.status == "200"`, [][]string{{"code"}, {"status"}}},
+		{`$env.vars.x == 1`, nil},
+		{`len($env) > 0`, [][]string{{}}},
+		{`$env[vars.k] == 1`, [][]string{{}}},
 	} {
 		got := ReadChains(tt.input, "res")
 		if len(got) != len(tt.want) {
