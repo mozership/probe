@@ -119,3 +119,16 @@ func TestBuildMutationReport(t *testing.T) {
 		t.Error("buildMutationReport(nil) != nil")
 	}
 }
+
+func TestStep_mutate_DumpFalse(t *testing.T) {
+	// An action that keeps its response out of the output is not changed:
+	// the paths would tell the keys of its response.
+	st := &stepRun{
+		Step: &Step{Test: "len(res.body) > 0"},
+		expr: &expr.Expr{},
+		ctx:  StepContext{Res: map[string]any{"dump": false, "body": map[string]any{"s3cr3t-key": 1}}},
+	}
+	if got := st.mutate(); got != nil {
+		t.Errorf("mutate() = %+v, want nil", got)
+	}
+}

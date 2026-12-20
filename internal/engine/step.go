@@ -739,9 +739,14 @@ func (st *stepRun) check(printer *Printer) bool {
 // mutate changes what the action returned, one place at a time, and
 // evaluates the step's test again on each change, in the context the test
 // held in. It is called only once the test held; a step without a test, or
-// whose test reads nothing of res, gives nil.
+// whose test reads nothing of res, gives nil, and so does one whose action
+// keeps its response out of the output with res.dump: false, as the paths
+// changed would tell its keys.
 func (st *stepRun) mutate() *mutation.Result {
 	if st.Test == "" {
+		return nil
+	}
+	if dump, ok := st.ctx.Res["dump"].(bool); ok && !dump {
 		return nil
 	}
 	return mutation.Check(st.Test, st.ctx.Res, func(res map[string]any) (bool, error) {
