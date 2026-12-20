@@ -175,7 +175,15 @@ func Names(input string) []string {
 // key that cannot be known before it runs, as res[k] does, is the chain of
 // the keys before it, [] for name itself. An expression that does not parse
 // reads nothing here.
+//
+// What the templates in the argument of template() read is read too; an
+// argument that is not a string literal may read anything, and so reads
+// name whole.
 func ReadChains(input, name string) [][]string {
+	return readChains(input, name, 0)
+}
+
+func readChains(input, name string, depth int) [][]string {
 	tree, err := parser.Parse(input)
 	if err != nil {
 		return nil
@@ -190,6 +198,16 @@ func ReadChains(input, name string) [][]string {
 		chain, _ := readChain(n, name)
 		out = append(out, append([]string{}, chain...))
 	}
+	for _, arg := range c.templates {
+		lit, ok := arg.(*ast.StringNode)
+		if !ok || depth >= maxTemplateDepth {
+			out = append(out, []string{})
+			continue
+		}
+		for _, span := range findTemplates(lit.Value) {
+			out = append(out, readChains(span.expr, name, depth+1)...)
+		}
+	}
 	return out
 }
 
@@ -197,13 +215,23 @@ func ReadChains(input, name string) [][]string {
 // a constant key of another reads further: those are not places of their
 // own.
 type placeCollector struct {
-	name  string
-	nodes []ast.Node
-	inner map[ast.Node]bool
+	name      string
+	nodes     []ast.Node
+	inner     map[ast.Node]bool
+	templates []ast.Node
 }
 
 func (c *placeCollector) Visit(node *ast.Node) {
 	n := *node
+	if call, ok := n.(*ast.CallNode); ok {
+		if id, ok := call.Callee.(*ast.IdentifierNode); ok && id.Value == "template" {
+			// The argument is evaluated as templates against the same
+			// environment; one that is not given is read as nothing.
+			if len(call.Arguments) > 0 {
+				c.templates = append(c.templates, call.Arguments[0])
+			}
+		}
+	}
 	if m, ok := n.(*ast.MemberNode); ok {
 		if _, constant := m.Property.(*ast.StringNode); constant {
 			if id, ok := m.Node.(*ast.IdentifierNode); ok && id.Value == envName {

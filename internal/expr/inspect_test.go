@@ -122,6 +122,11 @@ func TestReadChains(t *testing.T) {
 		{`$env.vars.x == 1`, nil},
 		{`len($env) > 0`, [][]string{{}}},
 		{`$env[vars.k] == 1`, [][]string{{}}},
+		{`template("{{ res.code }}") == "200"`, [][]string{{"code"}}},
+		{`res.code == 200 && template('{{ res.body.email != "" }}') == "true"`, [][]string{{"code"}, {"body", "email"}}},
+		{`template('{{ template("{{ res.status }}") }}') == "200"`, [][]string{{"status"}}},
+		{`template(vars.t) == "200"`, [][]string{{}}},
+		{`template("{{ vars.x }}") == "1"`, nil},
 	} {
 		got := ReadChains(tt.input, "res")
 		if len(got) != len(tt.want) {
