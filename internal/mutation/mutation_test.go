@@ -1,6 +1,7 @@
 package mutation
 
 import (
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -296,5 +297,16 @@ func TestCheck_TypedMaps(t *testing.T) {
 	}
 	if !slices.Equal(got.Survivors, want) {
 		t.Errorf("survivors = %v, want %v", got.Survivors, want)
+	}
+}
+
+func TestNormalize_NamedScalars(t *testing.T) {
+	type status string
+	type code int64
+	type ok bool
+	got := normalize(map[string]any{"s": status("up"), "c": code(200), "o": ok(true)}, 0)
+	want := map[string]any{"s": "up", "c": int64(200), "o": true}
+	if !maps.Equal(got.(map[string]any), want) {
+		t.Errorf("normalize() = %#v, want %#v", got, want)
 	}
 }

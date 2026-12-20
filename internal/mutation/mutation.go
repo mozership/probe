@@ -408,8 +408,9 @@ func sortedKeys(m map[string]any) []string {
 }
 
 // normalize returns v with its maps of string keys made map[string]any,
-// its slices and arrays []any, and its numbers int64, uint64 or float64, as
-// JSON decodes them, to depth maxDepth; a value of any other type is kept.
+// its slices and arrays []any, its numbers int64, uint64 or float64, and
+// its strings and booleans of named types string and bool, as JSON decodes
+// them, to depth maxDepth; a value of any other type is kept.
 func normalize(v any, depth int) any {
 	if v == nil || depth > maxDepth {
 		return v
@@ -452,12 +453,16 @@ func normalize(v any, depth int) any {
 			out[i] = normalize(r.Index(i).Interface(), depth+1)
 		}
 		return out
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32:
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
 		return r.Int()
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uintptr:
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
 		return r.Uint()
-	case reflect.Float32:
+	case reflect.Float32, reflect.Float64:
 		return r.Float()
+	case reflect.String:
+		return r.String()
+	case reflect.Bool:
+		return r.Bool()
 	}
 	return v
 }
