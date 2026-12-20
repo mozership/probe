@@ -1065,7 +1065,7 @@ jobs:
         environment: [staging, production]
 
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@<commit SHA>
 
       - name: Install Probe
         run: |
@@ -1085,7 +1085,7 @@ jobs:
 
       - name: Upload Test Results
         if: always()
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@<commit SHA>
         with:
           name: api-test-results-${{ matrix.environment }}
           path: test-results/

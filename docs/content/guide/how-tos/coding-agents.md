@@ -108,7 +108,7 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@<commit SHA>
     - run: docker compose up -d --wait
     - uses: mozership/probe-action@<commit SHA>
       with:
@@ -129,13 +129,18 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@<commit SHA>
       with:
         fetch-depth: 0
     - uses: mozership/probe-action@<commit SHA>
       with:
-        install-only: true
-    - run: probe check --base origin/${{ github.base_ref }} probe/signup.yml
+        path: probe/signup.yml
+        before-run: |
+          check --base origin/${{ github.base_ref }}
+          fmt
+        options: --report github-summary
 ```
+
+`before-run` checks the workflow this way before it runs, and the warnings do not stop it. To run `probe check` in a step of your own, install Probe with `install-only: true` instead.
 
 A reviewer then reads only the lines it marks to know whether the test still checks what it did. The skill tells the agent to run the same command before it finishes, and to say in the pull request why a test checks less when that is meant. [`--base`](/reference/cli-reference#--base) lists what it warns of.

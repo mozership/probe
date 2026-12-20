@@ -1230,7 +1230,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@<commit SHA>
       
       - name: Install Probe
         run: |

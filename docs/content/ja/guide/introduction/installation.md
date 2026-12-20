@@ -62,7 +62,7 @@ macOSでは`shasum -a 256 -c --ignore-missing checksums.txt`で照合します�
 [`mozership/probe-action`](https://github.com/mozership/probe-action)は、Probeをダウンロードしてチェックサムを検証し、キャッシュしたうえで、ワークフローを実行します。
 
 ```yaml
-- uses: actions/checkout@v4
+- uses: actions/checkout@<commit SHA>
 - uses: mozership/probe-action@<commit SHA>
   with:
     path: probe/api.yml

@@ -62,7 +62,7 @@ On macOS, `shasum -a 256 -c --ignore-missing checksums.txt` verifies it. For a r
 [`mozership/probe-action`](https://github.com/mozership/probe-action) downloads Probe, verifies its checksum, caches it, and runs your workflows:
 
 ```yaml
-- uses: actions/checkout@v4
+- uses: actions/checkout@<commit SHA>
 - uses: mozership/probe-action@<commit SHA>
   with:
     path: probe/api.yml
