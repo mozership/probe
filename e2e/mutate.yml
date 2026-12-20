@@ -1,0 +1,16 @@
+name: Mutation
+description: What --mutate tells of a test that lets changes through, and of one that notices them
+
+jobs:
+- name: Tests
+  steps:
+  - name: A loose test
+    uses: shell
+    with:
+      cmd: echo hi
+    test: res.code < 500
+  - name: A strict test
+    uses: shell
+    with:
+      cmd: echo hi
+    test: res.code == 0 && res.stdout == "hi\n"

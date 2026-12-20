@@ -31,6 +31,7 @@ func (c *Cmd) configure(cfg *probe.Config) error {
 	if c.Timing {
 		cfg.Timing = true
 	}
+	cfg.Mutate = c.Mutate
 
 	// A flag wins over PROBE_OUTPUT, which in turn wins over auto detection.
 	mode, err := probe.ParseOutputMode(flagOrEnv(c.Output, "PROBE_OUTPUT"))
