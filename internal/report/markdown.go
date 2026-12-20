@@ -2,6 +2,7 @@ package report
 
 import (
 	"fmt"
+	"html"
 	"io"
 	"strings"
 )
@@ -102,6 +103,40 @@ func (r *Report) markdownWithCuts(payloads bool) (string, []int) {
 					markdownCell(job.Name), st.Index, markdownCell(st.Name),
 					strings.Join(comparison(st.Repeat), " | "))
 			}
+		}
+	}
+
+	mutated := false
+	for _, job := range r.Jobs {
+		for _, st := range job.Steps {
+			mu := st.Mutation
+			if mu == nil {
+				continue
+			}
+			if !mutated {
+				cuts = append(cuts, b.Len())
+				b.WriteString("\n## What the Tests Let Through\n\n")
+				b.WriteString("Each response a test held for was changed one place at a time, and the test evaluated again.\n\n")
+				b.WriteString("| Job | Step | Let through | Changes let through | Not read |\n")
+				b.WriteString("|---|---|---|---|---|\n")
+				mutated = true
+			}
+			var changes []string
+			for _, s := range mu.Survivors {
+				// A change masked holds <redacted>, which Markdown would
+				// take for a tag and leave out.
+				changes = append(changes, codeSpan(s.Path)+" "+html.EscapeString(s.Change))
+			}
+			// When not every change was made, the count says so: a test
+			// that let none through has not been shown to notice them all.
+			count := fmt.Sprintf("%d of %d", len(mu.Survivors), mu.Read)
+			if mu.Untried > 0 {
+				count += fmt.Sprintf(" (%d more not tried)", mu.Untried)
+			}
+			fmt.Fprintf(&b, "| %s | %d. %s | %s | %s | %s |\n",
+				markdownCell(job.Name), st.Index, markdownCell(st.Name),
+				count, markdownCell(strings.Join(changes, ", ")),
+				markdownCell(strings.Join(codeSpans(mu.Unread), ", ")))
 		}
 	}
 
@@ -225,4 +260,34 @@ func countPhrase(c Count) string {
 func markdownCell(s string) string {
 	s = strings.ReplaceAll(s, "\n", " ")
 	return strings.ReplaceAll(s, "|", `\|`)
+}
+
+// codeSpans writes each of paths as Markdown code.
+func codeSpans(paths []string) []string {
+	out := make([]string, len(paths))
+	for i, p := range paths {
+		out[i] = codeSpan(p)
+	}
+	return out
+}
+
+// codeSpan writes s as Markdown code: between runs of backticks longer
+// than any in s, and apart from them by a space where s starts or ends
+// with one, so that a backtick in s, as in a key of a response, does not
+// end it.
+func codeSpan(s string) string {
+	longest, run := 0, 0
+	for _, r := range s {
+		if r == '`' {
+			run++
+			longest = max(longest, run)
+		} else {
+			run = 0
+		}
+	}
+	fence := strings.Repeat("`", longest+1)
+	if strings.HasPrefix(s, "`") || strings.HasSuffix(s, "`") {
+		s = " " + s + " "
+	}
+	return fence + s + fence
 }

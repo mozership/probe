@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/mozership/probe/internal/mask"
+	"github.com/mozership/probe/internal/mutation"
 	"github.com/mozership/probe/internal/outcome"
 	"github.com/mozership/probe/internal/report"
 )
@@ -110,6 +111,7 @@ func buildStepReport(sr outcome.Step, m *mask.Masker) report.Step {
 	}
 
 	step.Contract = sr.Contract
+	step.Mutation = buildMutationReport(sr.Mutation, m)
 
 	if f := sr.Failure; f != nil && step.Status == report.Failed {
 		step.Failure = &report.Failure{
@@ -191,4 +193,22 @@ func jsonSafe(v any) any {
 	default:
 		return fmt.Sprintf("%v", v)
 	}
+}
+
+// buildMutationReport is what the report files hold of what a step's test
+// let through, masked, as the keys of a response may be secrets. The
+// changes are told without the values they changed, and masked all the
+// same.
+func buildMutationReport(mr *mutation.Result, m *mask.Masker) *report.Mutation {
+	if mr == nil {
+		return nil
+	}
+	out := &report.Mutation{Mutants: mr.Mutants, Read: mr.Read, Killed: mr.Killed, Untried: mr.Untried}
+	for _, s := range mr.Survivors {
+		out.Survivors = append(out.Survivors, report.Survivor{Path: m.String(s.Path), Change: m.String(s.Change)})
+	}
+	for _, u := range mr.Unread {
+		out.Unread = append(out.Unread, m.String(u))
+	}
+	return out
 }
