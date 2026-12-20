@@ -99,10 +99,18 @@ func TestCheck(t *testing.T) {
 			if !slices.Equal(got.Unread, tt.unread) {
 				t.Errorf("unread = %v, want %v", got.Unread, tt.unread)
 			}
-			if got.Killed+len(got.Survivors) > got.Mutants {
+			if len(got.Survivors) > got.Read || got.Read > got.Mutants || got.Killed > got.Mutants {
 				t.Errorf("killed %d and %d survivors of %d mutants", got.Killed, len(got.Survivors), got.Mutants)
 			}
 		})
+	}
+}
+
+func TestCheck_EmptyFieldsAreNotUnread(t *testing.T) {
+	res := map[string]any{"code": 200, "cookies": map[string]any{}, "filepath": "", "trailer": nil}
+	got := Check("res.code == 200", res, evalWith(t, "res.code == 200"))
+	if got == nil || len(got.Unread) != 0 {
+		t.Errorf("Check() = %+v, want no field unread", got)
 	}
 }
 

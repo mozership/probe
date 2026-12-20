@@ -57,6 +57,8 @@ type Result struct {
 	// the test did not hold for.
 	Mutants int `json:"mutants"`
 	Killed  int `json:"killed"`
+	// Read is how many of the changes were of the fields the test reads.
+	Read int `json:"read"`
 	// Survivors are the changes the test held for, of the fields it reads:
 	// those it lets through.
 	Survivors []Survivor `json:"survivors,omitempty"`
@@ -88,17 +90,21 @@ func Check(test string, res map[string]any, eval Eval) *Result {
 	out.Untried = untried
 	for _, m := range mutants {
 		out.Mutants++
+		reads := read(reads, m.keys)
+		if reads {
+			out.Read++
+		}
 		held, err := eval(m.Res)
 		if err != nil || !held {
 			out.Killed++
 			continue
 		}
-		if read(reads, m.keys) {
+		if reads {
 			out.Survivors = append(out.Survivors, Survivor{Path: m.Path, Change: m.Change})
 		}
 	}
 	for _, k := range sortedKeys(res) {
-		if skipped[k] || read(reads, []string{k}) {
+		if skipped[k] || empty(res[k]) || read(reads, []string{k}) {
 			continue
 		}
 		out.Unread = append(out.Unread, "res."+k)
@@ -136,6 +142,22 @@ func read(chains [][]string, keys []string) bool {
 		if slices.Equal(c[:n], keys[:n]) {
 			return true
 		}
+	}
+	return false
+}
+
+// empty reports whether v holds nothing, as a field an action fills in
+// with nothing does: such a field is not told as unread.
+func empty(v any) bool {
+	switch v := v.(type) {
+	case nil:
+		return true
+	case string:
+		return v == ""
+	case map[string]any:
+		return len(v) == 0
+	case []any:
+		return len(v) == 0
 	}
 	return false
 }
