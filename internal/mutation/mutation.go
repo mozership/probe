@@ -87,10 +87,15 @@ type Eval func(res map[string]any) (bool, error)
 // Check changes res, the response the test passed with, one place at a
 // time, and evaluates the test again on each change with eval. A test that
 // reads nothing of res is not checked, and gives nil: no change to res could
-// matter to it.
+// matter to it. Nor is a test that does not hold again for res itself, as
+// one that reads the time or a random number may not: what it comes to for
+// a change could not be told from what it comes to anyway.
 func Check(test string, res map[string]any, eval Eval) *Result {
 	reads := expr.ReadChains(test, "res")
 	if len(reads) == 0 {
+		return nil
+	}
+	if held, err := eval(res); err != nil || !held {
 		return nil
 	}
 	out := &Result{}

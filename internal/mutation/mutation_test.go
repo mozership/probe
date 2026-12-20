@@ -267,3 +267,16 @@ func TestCheck_ANumberIsNotTold(t *testing.T) {
 		t.Errorf("survivors = %v, want %v", got.Survivors, want)
 	}
 }
+
+func TestCheck_ATestThatDoesNotHoldAgain(t *testing.T) {
+	// A test that comes to another value each time it is evaluated is not
+	// checked: the changes it would seem to notice may be its own.
+	calls := 0
+	got := Check("res.code == 200", response(), func(map[string]any) (bool, error) {
+		calls++
+		return calls%2 == 0, nil
+	})
+	if got != nil {
+		t.Errorf("Check() = %+v, want nil", got)
+	}
+}

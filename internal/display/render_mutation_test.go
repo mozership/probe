@@ -49,6 +49,13 @@ func TestRenderer_writeMutation(t *testing.T) {
 				"       ✓ The test notices each of 6 changes of the fields it reads\n",
 		},
 		{
+			name: "every change tried noticed",
+			m:    &mutation.Result{Mutants: 500, Read: 500, Killed: 500, Untried: 20},
+			want: " 0. ✓  s\n" +
+				"       ✓ The test notices each of the 500 changes tried of the fields it reads\n" +
+				"         20 more changes were not tried\n",
+		},
+		{
 			name: "not checked",
 			want: " 0. ✓  s\n",
 		},

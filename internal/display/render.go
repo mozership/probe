@@ -446,9 +446,12 @@ func (r *Renderer) writeMutation(b *strings.Builder, m *mutation.Result) {
 		return
 	}
 	var text strings.Builder
-	if len(m.Survivors) == 0 {
+	switch {
+	case len(m.Survivors) == 0 && m.Untried > 0:
+		text.WriteString(ColorDim().Sprintf("%sThe test notices each of the %d changes tried of the fields it reads", IconSuccess, m.Read))
+	case len(m.Survivors) == 0:
 		text.WriteString(ColorDim().Sprintf("%sThe test notices each of %d changes of the fields it reads", IconSuccess, m.Read))
-	} else {
+	default:
 		fmt.Fprint(&text, ColorWarning().Sprintf("%sThe test lets through %d of %d changes of the fields it reads:", IconTriangle, len(m.Survivors), m.Read))
 		for _, g := range byPath(m.Survivors) {
 			text.WriteString("\n" + ColorWarning().Sprintf("  %s %s", g.path, strings.Join(g.changes, ", ")))
