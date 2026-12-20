@@ -127,7 +127,7 @@ func (r *Report) markdownWithCuts(payloads bool) (string, []int) {
 			fmt.Fprintf(&b, "| %s | %d. %s | %d of %d | %s | %s |\n",
 				markdownCell(job.Name), st.Index, markdownCell(st.Name),
 				len(mu.Survivors), mu.Read, markdownCell(strings.Join(changes, ", ")),
-				markdownCell(strings.Join(mu.Unread, ", ")))
+				markdownCell(strings.Join(codeSpans(mu.Unread), ", ")))
 		}
 	}
 
@@ -251,6 +251,15 @@ func countPhrase(c Count) string {
 func markdownCell(s string) string {
 	s = strings.ReplaceAll(s, "\n", " ")
 	return strings.ReplaceAll(s, "|", `\|`)
+}
+
+// codeSpans writes each of paths as Markdown code.
+func codeSpans(paths []string) []string {
+	out := make([]string, len(paths))
+	for i, p := range paths {
+		out[i] = codeSpan(p)
+	}
+	return out
 }
 
 // codeSpan writes s as Markdown code: between runs of backticks longer

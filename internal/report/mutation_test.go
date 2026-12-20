@@ -32,7 +32,7 @@ func TestReport_WriteMarkdown_Mutation(t *testing.T) {
 	out := buf.String()
 	for _, want := range []string{
 		"## What the Tests Let Through",
-		"| Account | 0. Loose | 2 of 6 | `res.code` changed to 404, `res.code` changed to 201 | res.body, res.headers |",
+		"| Account | 0. Loose | 2 of 6 | `res.code` changed to 404, `res.code` changed to 201 | `res.body`, `res.headers` |",
 		"| Account | 1. Strict | 0 of 14 |  |  |",
 	} {
 		if !strings.Contains(out, want) {
