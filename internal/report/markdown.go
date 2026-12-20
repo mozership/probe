@@ -105,6 +105,32 @@ func (r *Report) markdownWithCuts(payloads bool) (string, []int) {
 		}
 	}
 
+	mutated := false
+	for _, job := range r.Jobs {
+		for _, st := range job.Steps {
+			mu := st.Mutation
+			if mu == nil {
+				continue
+			}
+			if !mutated {
+				cuts = append(cuts, b.Len())
+				b.WriteString("\n## What the Tests Let Through\n\n")
+				b.WriteString("Each response a test held for was changed one place at a time, and the test evaluated again.\n\n")
+				b.WriteString("| Job | Step | Let through | Changes let through | Not read |\n")
+				b.WriteString("|---|---|---|---|---|\n")
+				mutated = true
+			}
+			var changes []string
+			for _, s := range mu.Survivors {
+				changes = append(changes, "`"+s.Path+"` "+s.Change)
+			}
+			fmt.Fprintf(&b, "| %s | %d. %s | %d of %d | %s | %s |\n",
+				markdownCell(job.Name), st.Index, markdownCell(st.Name),
+				len(mu.Survivors), mu.Read, markdownCell(strings.Join(changes, ", ")),
+				markdownCell(strings.Join(mu.Unread, ", ")))
+		}
+	}
+
 	failures := false
 	failure := func() {
 		if !failures {

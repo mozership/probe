@@ -238,6 +238,34 @@ type Step struct {
 	// Contract is what the action matched the response to in the contract
 	// it checked it against, such as an operation of an OpenAPI document.
 	Contract *Contract `json:"contract,omitempty"`
+	// Mutation is what the test let through of changes to the response it
+	// held for, in a run with --mutate.
+	Mutation *Mutation `json:"mutation,omitempty"`
+}
+
+// Mutation is what came of changing the response a step's test held for,
+// one place at a time, and evaluating the test again on each change.
+type Mutation struct {
+	// Mutants is how many changes were made, Read how many of them were of
+	// the fields the test reads, and Killed how many the test did not hold
+	// for.
+	Mutants int `json:"mutants"`
+	Read    int `json:"read"`
+	Killed  int `json:"killed"`
+	// Survivors are the changes of the fields the test reads that it held
+	// for: those it lets through.
+	Survivors []Survivor `json:"survivors,omitempty"`
+	// Unread are the fields of the response the test does not read.
+	Unread []string `json:"unread,omitempty"`
+	// Untried is how many changes were not made, past the most made of one
+	// response.
+	Untried int `json:"untried,omitempty"`
+}
+
+// Survivor is a change of a field that a test let through.
+type Survivor struct {
+	Path   string `json:"path"`   // Such as res.body.email
+	Change string `json:"change"` // Such as removed, or changed to 404
 }
 
 // Contract is what a response was matched to in a contract, which a report
