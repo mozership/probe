@@ -3,6 +3,7 @@ package mutation
 import (
 	"math"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/mozership/probe/internal/expr"
@@ -44,8 +45,8 @@ func TestCheck(t *testing.T) {
 			name: "a bound that lets other statuses through",
 			test: "res.code < 500",
 			survivors: []Survivor{
-				{"res.code", "changed to 201"},
-				{"res.code", "changed to 199"},
+				{"res.code", "increased by 1"},
+				{"res.code", "decreased by 1"},
 				{"res.code", "changed to 0"},
 				{"res.code", "changed to 404"},
 			},
@@ -76,7 +77,7 @@ func TestCheck(t *testing.T) {
 			survivors: []Survivor{
 				{"res.body.items", "emptied"},
 				{"res.body.items", "without its last item"},
-				{"res.body.items[0].id", "changed to 2"},
+				{"res.body.items[0].id", "increased by 1"},
 			},
 			unread: []string{"res.headers"},
 		},
@@ -233,19 +234,36 @@ func TestCheck_AKeyLikeAnIndex(t *testing.T) {
 func TestNumbers(t *testing.T) {
 	for _, tt := range []struct {
 		n    any
-		want []any
+		want []number
 	}{
-		{200, []any{201, 199, 0, 404, 500}},
-		{0, []any{1, -1}},
-		{int64(9007199254740992), []any{int64(9007199254740993), int64(9007199254740991), int64(0)}},
-		{int64(math.MaxInt64), []any{int64(math.MaxInt64 - 1), int64(0)}},
-		{uint64(0), []any{uint64(1)}},
-		{200.0, []any{201.0, 199.0, 0.0, 404.0, 500.0}},
-		{1.5, []any{2.5, 0.5, 0.0}},
+		{200, []number{{201, "increased by 1"}, {199, "decreased by 1"}, {0, "changed to 0"}, {404, "changed to 404"}, {500, "changed to 500"}}},
+		{0, []number{{1, "increased by 1"}, {-1, "decreased by 1"}}},
+		{int64(9007199254740992), []number{{int64(9007199254740993), "increased by 1"}, {int64(9007199254740991), "decreased by 1"}, {int64(0), "changed to 0"}}},
+		{int64(math.MaxInt64), []number{{int64(math.MaxInt64 - 1), "decreased by 1"}, {int64(0), "changed to 0"}}},
+		{uint64(0), []number{{uint64(1), "increased by 1"}}},
+		{200.0, []number{{201.0, "increased by 1"}, {199.0, "decreased by 1"}, {0.0, "changed to 0"}, {404.0, "changed to 404"}, {500.0, "changed to 500"}}},
+		{1.5, []number{{2.5, "increased by 1"}, {0.5, "decreased by 1"}, {0.0, "changed to 0"}}},
 		{"x", nil},
 	} {
 		if got := numbers(tt.n); !slices.Equal(got, tt.want) {
 			t.Errorf("numbers(%v) = %v, want %v", tt.n, got, tt.want)
 		}
+	}
+}
+
+func TestCheck_ANumberIsNotTold(t *testing.T) {
+	// A number is told changed without the value it was, which one more
+	// and one less would tell.
+	res := map[string]any{"pin": 123456}
+	test := "res.pin > 0"
+	got := Check(test, res, evalWith(t, test))
+	for _, s := range got.Survivors {
+		if strings.Contains(s.Change, "12345") {
+			t.Errorf("survivor %+v tells the value", s)
+		}
+	}
+	want := []Survivor{{"res.pin", "increased by 1"}, {"res.pin", "decreased by 1"}}
+	if !slices.Equal(got.Survivors, want) {
+		t.Errorf("survivors = %v, want %v", got.Survivors, want)
 	}
 }

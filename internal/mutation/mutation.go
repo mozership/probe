@@ -229,7 +229,7 @@ func (g *generator) value(parts []part, v any, depth int) {
 		}
 	default:
 		for _, n := range numbers(v) {
-			g.add(parts, fmt.Sprintf("changed to %v", n), n, false)
+			g.add(parts, n.change, n.value, false)
 		}
 	}
 	// A field of an object can be missing too.
@@ -242,79 +242,79 @@ func (g *generator) value(parts []part, v any, depth int) {
 // status of another success, of a client error and of a server error.
 var statuses = []int64{201, 404, 500}
 
+// number is a change of a number: the value it is changed to, and the
+// change told without the value it was, which may be a secret, as one more
+// and one less would tell it by the number between them.
+type number struct {
+	value  any
+	change string
+}
+
 // numbers returns what a number n is changed to, of the same type: one
 // more, one less and 0, and for one that may be an HTTP status, the
 // statuses. A whole number is changed as one, so that no change is lost to
 // the precision of a float64, and none past the range of its type is made.
-func numbers(n any) []any {
+func numbers(n any) []number {
 	switch v := n.(type) {
 	case int:
 		return integers(int64(v), math.MinInt, math.MaxInt, func(x int64) any { return int(x) })
 	case int64:
 		return integers(v, math.MinInt64, math.MaxInt64, func(x int64) any { return x })
 	case uint64:
-		var out []any
-		seen := map[uint64]bool{v: true}
-		var cands []uint64
+		var cands []number
 		if v < math.MaxUint64 {
-			cands = append(cands, v+1)
+			cands = append(cands, number{v + 1, "increased by 1"})
 		}
 		if v > 0 {
-			cands = append(cands, v-1)
+			cands = append(cands, number{v - 1, "decreased by 1"})
 		}
-		cands = append(cands, 0)
+		cands = append(cands, number{uint64(0), "changed to 0"})
 		if v >= 100 && v < 600 {
 			for _, s := range statuses {
-				cands = append(cands, uint64(s))
+				cands = append(cands, number{uint64(s), fmt.Sprintf("changed to %d", s)})
 			}
 		}
-		for _, c := range cands {
-			if !seen[c] {
-				seen[c] = true
-				out = append(out, c)
-			}
-		}
-		return out
+		return distinct(cands, v)
 	case float64:
-		var out []any
-		seen := map[float64]bool{v: true}
-		cands := []float64{v + 1, v - 1, 0}
+		cands := []number{{v + 1, "increased by 1"}, {v - 1, "decreased by 1"}, {0.0, "changed to 0"}}
 		if v >= 100 && v < 600 && v == math.Trunc(v) {
 			for _, s := range statuses {
-				cands = append(cands, float64(s))
+				cands = append(cands, number{float64(s), fmt.Sprintf("changed to %d", s)})
 			}
 		}
-		for _, c := range cands {
-			if !seen[c] {
-				seen[c] = true
-				out = append(out, c)
-			}
-		}
-		return out
+		return distinct(cands, v)
 	}
 	return nil
 }
 
 // integers returns the changes of v, a whole number of a type that holds
 // lo to hi, made by from.
-func integers(v, lo, hi int64, from func(int64) any) []any {
-	var cands []int64
+func integers(v, lo, hi int64, from func(int64) any) []number {
+	var cands []number
 	if v < hi {
-		cands = append(cands, v+1)
+		cands = append(cands, number{from(v + 1), "increased by 1"})
 	}
 	if v > lo {
-		cands = append(cands, v-1)
+		cands = append(cands, number{from(v - 1), "decreased by 1"})
 	}
-	cands = append(cands, 0)
+	cands = append(cands, number{from(0), "changed to 0"})
 	if v >= 100 && v < 600 {
-		cands = append(cands, statuses...)
+		for _, s := range statuses {
+			cands = append(cands, number{from(s), fmt.Sprintf("changed to %d", s)})
+		}
 	}
-	var out []any
-	seen := map[int64]bool{v: true}
+	return distinct(cands, from(v))
+}
+
+// distinct returns the changes that make a value other than was and than
+// those before them.
+func distinct(cands []number, was any) []number {
+	seen := map[any]bool{was: true}
+	var out []number
 	for _, c := range cands {
-		if !seen[c] {
-			seen[c] = true
-			out = append(out, from(c))
+		if !seen[c.value] {
+			seen[c.value] = true
+			out = append(out, c)
 		}
 	}
 	return out
