@@ -164,3 +164,16 @@ jobs:
 `before-run`は、ワークフローを実行する前にこうして検査します。警告が出ても実行は止まりません。`probe check`を自分のステップで実行するときは、代わりに`install-only: true`でProbeをインストールします。
 
 レビューする人は、警告された行だけを読めば、テストが以前と同じものを検証しているかを判断できます。スキルは、作業を終える前に同じコマンドを実行すること、意図して検証を減らした場合はその理由をプルリクエストに書くことを、AIエージェントに指示します。警告の対象は[`--base`](/ja/reference/cli-reference#--base)を参照してください。
+
+## 見逃しの多いテストを見つける
+
+テストは、通っていてもほとんど検証していないことがあります。`res.code < 500`は`404`でも通り、`res.body.email != ""`はどんなメールアドレスでも通ります。`probe --mutate`は、テストが通ったステップのレスポンスを1か所ずつ変えてテストを評価し直します。リクエストは送り直しません。テストが読んでいるフィールドの変化のうち、見逃したものを表示します。
+
+```
+     0. ✓  Create an account
+           △ The test lets through 4 of 12 changes of the fields it reads:
+             res.body emptied
+             res.body.email changed to another string, changed to nil, removed
+```
+
+AIエージェントには、書いたワークフローにこれを実行し、気づくべき変化にはテストが気づくように直すか、気づかなくてよい理由を説明するよう頼みます。変える内容は[`--mutate`](/ja/reference/cli-reference#--mutate)を参照してください。

@@ -138,6 +138,33 @@ Probe Version 1.2.3 (commit: abc1234)
 probe --timing workflow.yml
 ```
 
+### `--mutate`
+
+**型:** ブールフラグ  
+**デフォルト:** `false`  
+**説明:** テストが通ったステップごとに、レスポンスを1か所ずつ変えてテストを評価し直し、テストが見逃す変化を表示
+
+```bash
+probe --mutate workflow.yml
+```
+
+リクエストは送り直しません。アクションが返した値の写しに対して、テストが通ったときと同じコンテキストでテストを評価し直すだけです。読んでいるフィールドの値が変わっても通るテストは、見た目ほど検証していません。たとえば`res.code < 500`は`404`を見逃します。
+
+```
+⏺ Account (Completed in 0.06s)
+  ⎿ 0. ✓  Loose status
+           △ The test lets through 4 of 6 changes of the fields it reads:
+             res.code increased by 1, decreased by 1, changed to 0, changed to 404
+             It does not read res.body, res.headers, res.rawbody, res.status
+     1. ✓  Exact
+           ✓ The test notices each of 14 changes of the fields it reads
+             It does not read res.headers, res.rawbody, res.status
+```
+
+数値は1増やした値、1減らした値、0に変え、HTTPのステータスになりうる数値は201、404、500にも変えます。文字列は`""`、別の文字列、`nil`に、真偽値は反転し、リストは空にするか最後の要素を除き、オブジェクトは空にし、フィールドは削除します。中のフィールドも、8階層まで、1つのレスポンスにつき500通りまで変えます。変化は元の値がわからない形で表示する（変えた後の数値ではなく`increased by 1`のように表示する）ので、レスポンス中のシークレットは出力されません。
+
+見逃した変化として表示するのは、テストが読んでいるフィールドか、その中を変えたものです。`res.body.email`を読むテストには、`res.body`を変えたものも数えます。テストが読んでいないフィールドは別に表示し、何も入っていないフィールドは除きます。テストのないステップや、テストが`res`を何も読まないステップは変えません。時刻を読むテストなど、元のレスポンスで評価し直して通らないテストのステップも変えません。繰り返されるステップは、テストが通った最初の計測対象の実行で変えます。`--mutate`は、送る内容も実行の結果も変えません。`--report`の`json`と`markdown`には、見つけた内容がステップごとに入ります。
+
 ### `--output`
 
 **型:** String  
@@ -175,7 +202,7 @@ PROBE_OUTPUT=stream probe workflow.yml
 
 | 形式 | 既定のファイル | 内容 |
 |---|---|---|
-| `json` | `probe-report.json` | 実行全体。状態、所要時間、ジョブとステップの状態ごとの集計、そして各ステップの`id`、`test`、OpenAPIドキュメントでレスポンスを対応付けた先（`contract`）、失敗した場合はその理由とリクエスト・レスポンス。ワークフローに[`outputs`](/ja/reference/yaml-configuration#outputs)があればその値も |
+| `json` | `probe-report.json` | 実行全体。状態、所要時間、ジョブとステップの状態ごとの集計、そして各ステップの`id`、`test`、OpenAPIドキュメントでレスポンスを対応付けた先（`contract`）、[`--mutate`](#--mutate)を付けた実行ではテストが見逃した変化（`mutation`）、失敗した場合はその理由とリクエスト・レスポンス。ワークフローに[`outputs`](/ja/reference/yaml-configuration#outputs)があればその値も |
 | `junit` | `probe-junit.xml` | ジョブごとに`testsuite`、ステップ、`repeat.test`、`repeat.baseline_test`ごとに`testcase`を持つJUnit XML。テスト結果を読めるCI向け |
 | `markdown` | `probe-report.md` | 要約の1行、ジョブの表、繰り返したステップの応答時間の表、[`--baseline`](#--baseline)からの変化の表、失敗したステップ、失敗した`repeat.test`、失敗した`repeat.baseline_test`ごとの節 |
 | `github-summary` | `$GITHUB_STEP_SUMMARY` | `markdown`と同じページを、GitHub Actionsのジョブサマリーに追記 |

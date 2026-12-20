@@ -144,3 +144,16 @@ jobs:
 `before-run` checks the workflow this way before it runs, and the warnings do not stop it. To run `probe check` in a step of your own, install Probe with `install-only: true` instead.
 
 A reviewer then reads only the lines it marks to know whether the test still checks what it did. The skill tells the agent to run the same command before it finishes, and to say in the pull request why a test checks less when that is meant. [`--base`](/reference/cli-reference#--base) lists what it warns of.
+
+## Find a Test That Lets Too Much Through
+
+A test can pass and still check little: `res.code < 500` passes a `404`, and `res.body.email != ""` passes any email. `probe --mutate` changes the response of each step whose test held, one place at a time, and evaluates the test again on each change, without sending anything again. It shows the changes of the fields a test reads that it lets through:
+
+```
+     0. ✓  Create an account
+           △ The test lets through 4 of 12 changes of the fields it reads:
+             res.body emptied
+             res.body.email changed to another string, changed to nil, removed
+```
+
+Ask the agent to run it on the workflow it wrote, and to make each test notice the changes it should, or say why it need not. [`--mutate`](/reference/cli-reference#--mutate) lists the changes it makes.
