@@ -1,4 +1,4 @@
-// Package loosen finds where a workflow checks less than an earlier
+// Package loosening finds where a workflow checks less than an earlier
 // version of it did: a job, a step or a test removed, a condition of a test
 // taken out or eased, a skipif added, and more retries or more time given.
 // A pull request that makes a test pass by checking less is then told
@@ -6,7 +6,7 @@
 //
 // It compares the workflows as Probe loads them, the defaults set, and
 // reads nothing but what it is given.
-package loosen
+package loosening
 
 import (
 	"fmt"
