@@ -112,6 +112,22 @@ After writing or changing a workflow, run `probe fmt` on it, which lays it out t
 
 When the workflow is already in the repository, also run `probe check --base <branch>` with the branch the change merges into. Each warning that starts with `since <branch>` is a place where the workflow checks less than it did there, such as a test or a condition removed, a bound eased, a `skipif` added, or more retries or time given. Do not make a failing step pass this way: fix the service, or the test where it was wrong. When checking less is meant, as when the service's behaviour was changed on purpose, say why in the pull request, as a reviewer reads these warnings.
 
+When asked to run a workflow in GitHub Actions, run it with [probe-action](https://github.com/mozership/probe-action), and, in a job that runs on `pull_request`, have it check the workflow against the branch the pull request merges into before running it; `github.base_ref` is empty on other events. Check out the history so the branch is there, and write the commit of a release of each action in place of `<commit SHA>`:
+
+```yaml
+- uses: actions/checkout@<commit SHA>
+  with:
+    fetch-depth: 0
+- uses: mozership/probe-action@<commit SHA>
+  with:
+    path: probe/api.yml
+    before-run: |
+      check --base origin/${{ github.base_ref }}
+      fmt
+```
+
+`before-run` gives what follows `check` to `probe check`. Its warnings are shown on the lines of the pull request and do not stop the run; an error in the workflow does.
+
 The exit code says what to look at:
 
 | Code | Meaning | Where to look |
