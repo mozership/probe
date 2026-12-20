@@ -94,9 +94,9 @@ func Check(test string, res map[string]any, eval Eval) *Result {
 		return nil
 	}
 	out := &Result{}
-	mutants, untried := Mutants(res)
-	out.Untried = untried
-	for _, m := range mutants {
+	// Each change is evaluated as it is made and let go, so that no more
+	// than one changed copy of the response is held at a time.
+	g := &generator{root: res, visit: func(m Mutant) {
 		out.Mutants++
 		isRead := read(reads, m.parts)
 		if isRead {
@@ -105,12 +105,13 @@ func Check(test string, res map[string]any, eval Eval) *Result {
 		held, err := eval(m.Res)
 		if err != nil || !held {
 			out.Killed++
-			continue
+			return
 		}
 		if isRead {
 			out.Survivors = append(out.Survivors, Survivor{Path: m.Path, Change: m.Change})
 		}
-	}
+	}}
+	out.Untried = g.run()
 	for _, k := range sortedKeys(res) {
 		if skipped[k] || empty(res[k]) || read(reads, []part{{key: k}}) {
 			continue
@@ -162,28 +163,38 @@ func empty(v any) bool {
 // how many more there would have been. They are in the order of the keys of
 // res, and each change of a field comes before those of the fields in it.
 func Mutants(res map[string]any) (mutants []Mutant, untried int) {
-	g := &generator{root: res}
-	for _, k := range sortedKeys(res) {
-		if skipped[k] {
-			continue
-		}
-		g.value([]part{{key: k}}, res[k], 1)
-	}
-	return g.mutants, g.untried
+	g := &generator{root: res, visit: func(m Mutant) { mutants = append(mutants, m) }}
+	untried = g.run()
+	return mutants, untried
 }
 
+// generator makes the changes of root, at most MaxMutants of them, and
+// gives each to visit as it is made.
 type generator struct {
 	root    map[string]any
-	mutants []Mutant
+	visit   func(Mutant)
+	made    int
 	untried int
 }
 
+// run makes the changes, and returns how many more there would have been.
+func (g *generator) run() int {
+	for _, k := range sortedKeys(g.root) {
+		if skipped[k] {
+			continue
+		}
+		g.value([]part{{key: k}}, g.root[k], 1)
+	}
+	return g.untried
+}
+
 func (g *generator) add(parts []part, change string, v any, remove bool) {
-	if len(g.mutants) >= MaxMutants {
+	if g.made >= MaxMutants {
 		g.untried++
 		return
 	}
-	g.mutants = append(g.mutants, Mutant{
+	g.made++
+	g.visit(Mutant{
 		Path:   path(parts),
 		Change: change,
 		Res:    replace(g.root, parts, v, remove).(map[string]any),
