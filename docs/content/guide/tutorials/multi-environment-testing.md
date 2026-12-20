@@ -998,7 +998,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v3
+        uses: actions/checkout@<commit SHA>
 
       - name: Install Probe
         run: |
@@ -1031,7 +1031,7 @@ jobs:
 
       - name: Upload test results
         if: always()
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@<commit SHA>
         with:
           name: test-results-${{ matrix.environment }}
           path: test-results/
@@ -1044,7 +1044,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v3
+        uses: actions/checkout@<commit SHA>
 
       - name: Install Probe
         run: |

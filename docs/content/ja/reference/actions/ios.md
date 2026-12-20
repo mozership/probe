@@ -128,12 +128,12 @@ jobs:
     env:
       PROBE_IOS_CACHE_DIR: ${{ github.workspace }}/.probe-ios
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@<commit SHA>
+      - uses: actions/setup-go@<commit SHA>
         with:
           go-version: stable
       - run: go install github.com/mozership/probe/cmd/probe@latest
-      - uses: actions/cache@v5
+      - uses: actions/cache@<commit SHA>
         with:
           path: .probe-ios/runner
           key: probe-ios-runner-${{ runner.os }}

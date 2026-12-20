@@ -562,7 +562,7 @@ jobs:
     name: Development Environment Tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@<commit SHA>
 
       - name: Install Probe
         run: |
@@ -579,7 +579,7 @@ jobs:
     runs-on: ubuntu-latest
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@<commit SHA>
 
       - name: Install Probe
         run: |
@@ -611,7 +611,7 @@ jobs:
     runs-on: ubuntu-latest
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@<commit SHA>
 
       - name: Install Probe
         run: |

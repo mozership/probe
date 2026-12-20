@@ -128,7 +128,7 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@<commit SHA>
     - run: docker compose up -d --wait
     - uses: mozership/probe-action@<commit SHA>
       with:
@@ -149,13 +149,18 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@<commit SHA>
       with:
         fetch-depth: 0
     - uses: mozership/probe-action@<commit SHA>
       with:
-        install-only: true
-    - run: probe check --base origin/${{ github.base_ref }} probe/signup.yml
+        path: probe/signup.yml
+        before-run: |
+          check --base origin/${{ github.base_ref }}
+          fmt
+        options: --report github-summary
 ```
+
+`before-run`は、ワークフローを実行する前にこうして検査します。警告が出ても実行は止まりません。`probe check`を自分のステップで実行するときは、代わりに`install-only: true`でProbeをインストールします。
 
 レビューする人は、警告された行だけを読めば、テストが以前と同じものを検証しているかを判断できます。スキルは、作業を終える前に同じコマンドを実行すること、意図して検証を減らした場合はその理由をプルリクエストに書くことを、AIエージェントに指示します。警告の対象は[`--base`](/ja/reference/cli-reference#--base)を参照してください。
