@@ -468,14 +468,18 @@ type pathChanges struct {
 	changes []string
 }
 
-// byPath groups the survivors by the field they changed, in their order.
+// byPath groups the survivors by the field they changed, the fields in the
+// order they first come in: an object emptied comes before the changes of
+// its fields, and removed after them, and both are told on its line.
 func byPath(survivors []mutation.Survivor) []pathChanges {
 	var out []pathChanges
+	at := map[string]int{}
 	for _, s := range survivors {
-		if n := len(out); n > 0 && out[n-1].path == s.Path {
-			out[n-1].changes = append(out[n-1].changes, s.Change)
+		if i, ok := at[s.Path]; ok {
+			out[i].changes = append(out[i].changes, s.Change)
 			continue
 		}
+		at[s.Path] = len(out)
 		out = append(out, pathChanges{path: s.Path, changes: []string{s.Change}})
 	}
 	return out

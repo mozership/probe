@@ -8,6 +8,17 @@ import (
 	"github.com/mozership/probe/internal/outcome"
 )
 
+func TestByPath(t *testing.T) {
+	got := byPath([]mutation.Survivor{
+		{Path: "res.body", Change: "emptied"},
+		{Path: "res.body.id", Change: "increased by 1"},
+		{Path: "res.body", Change: "removed"},
+	})
+	if len(got) != 2 || got[0].path != "res.body" || len(got[0].changes) != 2 || got[1].path != "res.body.id" {
+		t.Errorf("byPath() = %+v, want res.body with both of its changes, then res.body.id", got)
+	}
+}
+
 func TestRenderer_writeMutation(t *testing.T) {
 	defer func(was bool) { color.NoColor = was }(color.NoColor)
 	color.NoColor = true
