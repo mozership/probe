@@ -1,4 +1,4 @@
-package loosen
+package loosening
 
 // itemKey is what a job or a step is known by when the versions of a
 // workflow are matched.

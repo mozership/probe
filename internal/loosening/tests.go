@@ -1,4 +1,4 @@
-package loosen
+package loosening
 
 import (
 	"fmt"
