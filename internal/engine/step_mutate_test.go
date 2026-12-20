@@ -83,7 +83,7 @@ func TestStep_handleRepeatExecution_Mutate(t *testing.T) {
 	}
 	jCtx.Mutate = true
 	jCtx.Outcome.Jobs["job-1"] = &outcome.Job{JobID: "job-1"}
-	for i, code := range []int{503, 200, 201} {
+	for i, code := range []int{503, 200, 499} {
 		jCtx.RepeatCurrent = i
 		step.ctx = StepContext{Res: map[string]any{"code": code}}
 		step.handleRepeatExecution(jCtx, "Repeat Step", false)
@@ -92,9 +92,10 @@ func TestStep_handleRepeatExecution_Mutate(t *testing.T) {
 	if m == nil {
 		t.Fatal("counter.Mutation = nil")
 	}
-	// 200 made 404 is let through: the run of 200 was the one changed, as
-	// 201 made 404 would be too, but 503 made 404 is not a run that held.
-	if !slices.Contains(m.Survivors, mutation.Survivor{Path: "res.code", Change: "changed to 404"}) {
+	// 200 increased by 1 is let through, where 499 increased by 1 is not:
+	// the run of 200 was the one changed, and the run of 499 after it left
+	// it as it was.
+	if !slices.Contains(m.Survivors, mutation.Survivor{Path: "res.code", Change: "increased by 1"}) {
 		t.Errorf("survivors = %v, want those of 200", m.Survivors)
 	}
 }
