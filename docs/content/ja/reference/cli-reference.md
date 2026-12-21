@@ -202,7 +202,7 @@ PROBE_OUTPUT=stream probe workflow.yml
 
 | 形式 | 既定のファイル | 内容 |
 |---|---|---|
-| `json` | `probe-report.json` | 実行全体。状態、所要時間、ジョブとステップの状態ごとの集計、そして各ステップの`id`、`test`、OpenAPIドキュメントでレスポンスを対応付けた先（`contract`）、[`--mutate`](#--mutate)を付けた実行ではテストが見逃した変化（`mutation`）、失敗した場合はその理由とリクエスト・レスポンス。ワークフローに[`outputs`](/ja/reference/yaml-configuration#outputs)があればその値も |
+| `json` | `probe-report.json` | 実行全体。状態、所要時間、ジョブとステップの状態ごとの集計、そして各ステップの`id`、`test`、OpenAPIドキュメントでレスポンスを対応付けた先（`contract`）、[`--mutate`](#--mutate)を付けた実行ではテストが見逃した変化（`mutation`）、[`--record`](#--record)を付けた実行ではレスポンス（`response`）と実行ごとに変わる場所（`volatile`）、[`--baseline`](#--baseline)を付けた実行ではベースラインのレスポンスとの比較（`baseline`）、失敗した場合はその理由とリクエスト・レスポンス。ワークフローに[`outputs`](/ja/reference/yaml-configuration#outputs)があればその値も |
 | `junit` | `probe-junit.xml` | ジョブごとに`testsuite`、ステップ、`repeat.test`、`repeat.baseline_test`ごとに`testcase`を持つJUnit XML。テスト結果を読めるCI向け |
 | `markdown` | `probe-report.md` | 要約の1行、ジョブの表、繰り返したステップの応答時間の表、[`--baseline`](#--baseline)からの変化の表、失敗したステップ、失敗した`repeat.test`、失敗した`repeat.baseline_test`ごとの節 |
 | `github-summary` | `$GITHUB_STEP_SUMMARY` | `markdown`と同じページを、GitHub Actionsのジョブサマリーに追記 |
@@ -239,11 +239,32 @@ PROBE_REPORT=markdown probe workflow.yml
 **型:** String  
 **値:** 以前の実行が`--report json`で書き出したレポートのパス  
 **デフォルト:** なし  
-**説明:** 端末とレポートファイルで、繰り返したステップの応答時間を以前の実行と比べます。比較そのものでは、ジョブの成否と終了ステータスは変わりません。[`repeat.baseline_test`](/ja/reference/yaml-configuration#以前の実行と比べるテスト)のあるジョブは、そのテストで以前の実行と比べて検証します。
+**説明:** 端末とレポートファイルで、繰り返したステップの応答時間を以前の実行と比べます。以前の実行が[`--record`](#--record)でレスポンスを記録していれば、各ステップのレスポンスも記録と比べます。比較そのものでは、ジョブの成否と終了ステータスは変わりません。[`repeat.baseline_test`](/ja/reference/yaml-configuration#以前の実行と比べるテスト)のあるジョブは、そのテストで以前の実行と比べて検証します。
 
 ステップは、以前のレポートのうち、`id`が同じジョブにある`id`が同じステップと比べます。`id`のないステップは、`step_1`のように`step_`とジョブ内の位置になります。そのため、前にステップを追加すると別のステップとして扱われます。比べるステップには`id`を付けてください。1つのジョブに同じ`id`のステップが複数ある場合（イテレーションの各エントリーなど）は、順に対応させます。Probeがステップの`id`を記録する前に書き出したレポートとは比べられません。
 
 端末では、繰り返したステップの時間の下に、以前の実行のp50、p95、p99と、今回の値がそこからどれだけ変わったかを`baseline p50 120ms (+12.5%), p95 270ms, p99 300ms (-10.0%)`のように示します。`markdown`と`github-summary`には、アクションが時間を返したステップの表が入ります。回数、p50、p95、p99、成功した回の割合を、それぞれ「以前の値 → 今回の値」の形で示し、時間には変化の割合を添えます。以前の実行にないステップには`no baseline`と示します。どちらでも、表示上の値に表れないほど小さな変化には割合を付けません。`json`では、ステップの以前の結果を`repeat`の下の`baseline`として`total`、`success`、`latency`で記録し、比べた実行をレポートの`baseline`として`run_id`と`started_at`で記録します。JUnitには比較を載せませんが、`repeat.baseline_test`は`repeat.test`と同じく1つの`testcase`になります。
+
+以前の実行がレスポンスを記録したステップは、そのレスポンスと比べます。ステップのテストが緩くても、挙動の変化がわかります。ジョブの後に、比べたステップごとに、レスポンスがベースラインと同じであること、または違う場所を示します。レスポンスは実行が終わってから、実行中に知ったシークレットをすべてマスクして比べるので、この表示も実行の最後に出ます。
+
+```
+Compared with the baseline
+  Account › Get account
+       △ The response differs from the baseline's in 2 places:
+         res.body.admin changed from false to true
+         res.body.role added as "owner"
+  Account › List orders
+       ✓ The response is as the baseline's
+```
+
+値は`changed from false to true`、`added as "owner"`、`removed`のように、長さの変わったリストは`had 3 items, has 2`のように示します。文字列は60文字まで示し、オブジェクトやリストは種類だけを示します。実行がマスクするシークレットは`<redacted>`になります。次のものは比べません。
+
+- 以前の実行が`volatile`として記録した場所
+- `Date`、`ETag`、`X-Request-Id`など、レスポンスごとに変わるのが普通のヘッダー
+- JSONの`res.rawbody`と`res.stdout`（値は`res.body`と`res.json`で比べます。JSONとして読めなかった本文のテキストは比べます）
+- キーが実行の知ったクレデンシャルで、マスクすると同じ`<redacted>`になるオブジェクトの項目（`<redacted>#2`のように分けて記録します）。どれがどれかはクレデンシャルが変わると入れ替わるためです
+
+`json`には各ステップの比較を`baseline`として`differences`付きで記録し、`markdown`と`github-summary`にはレスポンスが違ったステップの表が入ります。レスポンスが違っても、[`--baseline-strict`](#--baseline-strict)を付けない限り、ジョブの成否と終了ステータスは変わりません。
 
 ファイルは実行の前に読みます。読めないファイルやJSONのレポートでないファイルを指定した場合は、ジョブを実行せずに終了ステータス2で終わります。値は環境変数`PROBE_BASELINE`でも指定でき、フラグのほうが優先されます。
 
@@ -253,6 +274,30 @@ probe --report json=main.json workflow.yml
 # 変更の後
 probe --report json,markdown --baseline main.json workflow.yml
 ```
+
+### `--record`
+
+**型:** Boolean flag  
+**デフォルト:** `false`  
+**説明:** 各ステップのレスポンスをJSONレポートに書き、後の実行が[`--baseline`](#--baseline)で比べられるようにします
+
+```bash
+probe --record --report json=main.json workflow.yml
+```
+
+ワークフローは2回実行します。1回目は何も表示せず、何も書き出しません。2回目は`--record`なしと同じように実行します。新しく作られるidや時刻など、2回の実行でレスポンスが違った場所は、レスポンスとともに`volatile`として書き、後の実行では比べません。レコードを作るステップなど、書き込みをするステップは2回書き込みます。レスポンスはレポートのほかの部分と同じくマスクします。アクションが`dump: false`でレスポンスを出力しないようにしているステップは記録しません。繰り返したステップは、レスポンスを返した最初の実行のものを記録します。`--record`にはJSONレポート（[`--report`](#--report)または`PROBE_REPORT`）が必要で、ない場合は終了ステータス2で終わります。
+
+### `--baseline-strict`
+
+**型:** Boolean flag  
+**デフォルト:** `false`  
+**説明:** レスポンスが[`--baseline`](#--baseline)の記録と違った実行を、テストの失敗と同じく終了ステータス1で終えます
+
+```bash
+probe --baseline main.json --baseline-strict workflow.yml
+```
+
+レスポンスを記録した`--baseline`が必要で、ない場合はジョブを実行せずに終了ステータス2で終わります。ほかの理由で失敗した実行は、その理由の終了ステータスで終わります。
 
 ### `--read-only`
 
@@ -1140,7 +1185,7 @@ WantedBy=multi-user.target
 | 終了コード | 意味 | 説明 |
 |-----------|---------|-------------|
 | `0` | 成功 | すべてのジョブが完了し、すべてのテストが成功 |
-| `1` | テストの失敗 | `test`がfalseになった、評価できなかった、または真偽値にならなかった。あるいはステップに必要なテンプレートを評価できなかった、またはhttpアクションが照合したOpenAPIドキュメントにリクエストかレスポンスが違反した |
+| `1` | テストの失敗 | `test`がfalseになった、評価できなかった、または真偽値にならなかった。あるいはステップに必要なテンプレートを評価できなかった、またはhttpアクションが照合したOpenAPIドキュメントにリクエストかレスポンスが違反した。[`--baseline-strict`](#--baseline-strict)を付けた場合は、レスポンスがベースラインの記録と違った |
 | `2` | 設定の誤り | ワークフローやコマンドラインが誤っている。ファイルが無い、YAMLが不正、`needs`に未知のジョブ、不正なステップID、解析できない式やテンプレート、時間として読めない`wait`、未知のフラグやレポート形式など。ワークフローの誤りは読み込む時点で見つけ、どのジョブも実行しない。実行のガードがステップを拒否した場合と、レポートファイルを書き出せなかった場合も`2` |
 | `3` | アクションのエラー | 接続の拒否やタイムアウトなど、アクションがエラーを返したため、テストを確かめられなかった |
 

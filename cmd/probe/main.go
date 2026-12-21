@@ -63,8 +63,14 @@ type Cmd struct {
 	Timing         bool
 	// Mutate is --mutate: what each step's test lets through of changes to
 	// its response is shown.
-	Mutate     bool
-	DagMermaid bool
+	Mutate bool
+	// Record is --record: the responses written in the JSON report, for a
+	// later run to compare with by --baseline. BaselineStrict is
+	// --baseline-strict: a response that differs from the baseline's fails
+	// the run.
+	Record         bool
+	BaselineStrict bool
+	DagMermaid     bool
 	// Base is the git commit that check compares the workflow with, as
 	// --base gives it.
 	Base         string
@@ -204,14 +210,22 @@ Options:`
 	c.printOptions()
 }
 
+// printOptions writes the flags that have a description, their
+// descriptions lined up after the longest of their names.
 func (c *Cmd) printOptions() {
+	width := 0
+	for _, f := range flagSpecs {
+		if f.description != "" {
+			width = max(width, len(f.long))
+		}
+	}
 	for _, f := range flagSpecs {
 		switch {
 		case f.description == "":
 		case f.short != "":
-			_, _ = fmt.Fprintf(c.errWriter, "  -%s, --%-12s %s\n", f.short, f.long, f.description)
+			_, _ = fmt.Fprintf(c.errWriter, "  -%s, --%-*s %s\n", f.short, width, f.long, f.description)
 		default:
-			_, _ = fmt.Fprintf(c.errWriter, "      --%-12s %s\n", f.long, f.description)
+			_, _ = fmt.Fprintf(c.errWriter, "      --%-*s %s\n", width, f.long, f.description)
 		}
 	}
 }
@@ -281,6 +295,14 @@ func (c *Cmd) start(args []string) int {
 
 	case c.Mutate && c.SubCommand != "":
 		c.usageError(tryHelp, "--mutate can only be used to run a workflow")
+		return probe.ExitConfigError
+
+	case c.Record && c.SubCommand != "":
+		c.usageError(tryHelp, "--record can only be used to run a workflow")
+		return probe.ExitConfigError
+
+	case c.BaselineStrict && c.SubCommand != "":
+		c.usageError(tryHelp, "--baseline-strict can only be used to run a workflow")
 		return probe.ExitConfigError
 
 	case len(c.Jobs) > 0 && c.SubCommand != "" && c.SubCommand != "dag":

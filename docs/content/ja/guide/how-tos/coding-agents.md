@@ -177,3 +177,33 @@ jobs:
 ```
 
 AIエージェントには、書いたワークフローにこれを実行し、気づくべき変化にはテストが気づくように直すか、気づかなくてよい理由を説明するよう頼みます。変える内容は[`--mutate`](/ja/reference/cli-reference#--mutate)を参照してください。
+
+## レスポンスの変化を見る
+
+テストが検証するのは、テストが読んでいる部分だけです。AIエージェントの変更は、どのテストも読んでいない部分を変えることがあります。フィールドが増える、既定値が反転する、エラーメッセージの文言が変わる、などです。`probe --record`は各ステップのレスポンスをJSONレポートに書きます。変更後のコードの実行を`--baseline`でそれと比べると、テストが何を読んでいるかに関係なく、各レスポンスの違う場所がわかります。
+
+```yaml
+name: E2E check
+on: [pull_request]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@<commit SHA>
+    - uses: mozership/probe-action@<commit SHA>
+      with:
+        path: probe/signup.yml
+        options: --baseline probe/baseline.json --report github-summary
+```
+
+ベースラインは、`probe --record --report json=probe/baseline.json probe/signup.yml`で書いてコミットしたレポートです。意図して挙動を変えるプルリクエストではベースラインを書き直し、その差分に変化が表れます。`--record`はワークフローを2回実行し、新しく作られるidなど、2回で違った場所は比べません。
+
+```
+Compared with the baseline
+  Account › Get account
+       △ The response differs from the baseline's in 2 places:
+         res.body.admin changed from false to true
+         res.body.role added as "owner"
+```
+
+違いがあっても失敗にはなりません。挙動を変えることがプルリクエストの目的である場合もあるからです。AIエージェントには、各レスポンスが変わった理由をプルリクエストで説明するよう頼みます。リファクタリングのようにレスポンスが変わってはいけない実行は、`--baseline-strict`を付けて失敗にします。比べる対象は[`--baseline`](/ja/reference/cli-reference#--baseline)を参照してください。

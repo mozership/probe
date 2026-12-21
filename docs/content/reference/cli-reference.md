@@ -202,7 +202,7 @@ A format without a path is written to its default file in the current directory.
 
 | Format | Default file | Contents |
 |---|---|---|
-| `json` | `probe-report.json` | The whole run: status, timings, a summary of jobs and steps by status, and every step with its `id`, its test, what its response was matched to in an OpenAPI document as `contract`, what its test let through as `mutation` in a run with [`--mutate`](#--mutate), and, when it failed, the reason and the request and response; and the [`outputs`](/reference/yaml-configuration#outputs) of the workflow, when it has any |
+| `json` | `probe-report.json` | The whole run: status, timings, a summary of jobs and steps by status, and every step with its `id`, its test, what its response was matched to in an OpenAPI document as `contract`, what its test let through as `mutation` in a run with [`--mutate`](#--mutate), its response as `response` and the places of it that differ from run to run as `volatile` in a run with [`--record`](#--record), how its response compared with the baseline's as `baseline` in a run with [`--baseline`](#--baseline), and, when it failed, the reason and the request and response; and the [`outputs`](/reference/yaml-configuration#outputs) of the workflow, when it has any |
 | `junit` | `probe-junit.xml` | JUnit XML with a `testsuite` per job and a `testcase` per step, per `repeat.test` and per `repeat.baseline_test`, for CI systems that read test results |
 | `markdown` | `probe-report.md` | A summary line, a table of jobs, a table of the response times of repeated steps, a table of how they changed from the [`--baseline`](#--baseline), and a section per failed step, per failed `repeat.test` and per failed `repeat.baseline_test` |
 | `github-summary` | `$GITHUB_STEP_SUMMARY` | The `markdown` page, appended to the GitHub Actions job summary |
@@ -239,11 +239,25 @@ PROBE_REPORT=markdown probe workflow.yml
 **Type:** String  
 **Values:** the path of a report an earlier run wrote with `--report json`  
 **Default:** none  
-**Description:** Compare the response times of the repeated steps, in the terminal and in the report files, to those of the earlier run. The comparison changes neither whether a job passes nor the exit status; a job with [`repeat.baseline_test`](/reference/yaml-configuration#test-against-an-earlier-run) is tested against the earlier run by it.
+**Description:** Compare the response times of the repeated steps, in the terminal and in the report files, to those of the earlier run, and, when the earlier run recorded them with [`--record`](#--record), the response of each step to the one it recorded. The comparison changes neither whether a job passes nor the exit status; a job with [`repeat.baseline_test`](/reference/yaml-configuration#test-against-an-earlier-run) is tested against the earlier run by it.
 
 A step is compared to the step of the same `id`, in the job of the same `id`, in the earlier report. A step without an `id` is `step_` and where it is written in its job, such as `step_1`, so adding a step before it makes it another step; give the steps compared an `id`. When a job has several steps of one `id`, as the entries of an iteration have, they are compared in order. A report written before Probe recorded the `id` of steps has none to compare to.
 
 The terminal shows under the times of each repeated step its p50, p95 and p99 in the earlier run, and how much this run's changed from them, as `baseline p50 120ms (+12.5%), p95 270ms, p99 300ms (-10.0%)`. `markdown` and `github-summary` have a table of the steps whose action returned times, with the runs, p50, p95, p99 and the share of the runs that succeeded, each as the earlier value → this run's, and how much the times changed. A step the earlier run has none of is marked `no baseline`. In both, a change too small to show in the times as they are written gets no share. `json` records the earlier outcome of a step as `baseline` under its `repeat`, with `total`, `success` and `latency`, and the run compared to as `baseline` of the report, with its `run_id` and `started_at`. JUnit has no comparison, but a `repeat.baseline_test` is a testcase of its own, as `repeat.test` is.
+
+A step whose response the earlier run recorded is compared with it, so that a change of behaviour shows however loose the step's test is. After the jobs, the run says of each such step that its response is as the baseline's, or where it differs. It says so once the run is over, as the responses are compared then, with every secret the run came to know masked:
+
+```
+Compared with the baseline
+  Account › Get account
+       △ The response differs from the baseline's in 2 places:
+         res.body.admin changed from false to true
+         res.body.role added as "owner"
+  Account › List orders
+       ✓ The response is as the baseline's
+```
+
+A value is told as `changed from false to true`, `added as "owner"` or `removed`, and a list whose length changed as `had 3 items, has 2`. A string is shown up to 60 characters, and an object or a list by what it is; a secret the run masks is `<redacted>`. The places the earlier run recorded as `volatile` are not compared, nor the headers that differ from one response to the next as a rule, such as `Date`, `ETag` and `X-Request-Id`, nor the `res.rawbody` and the `res.stdout` of JSON, whose values `res.body` and `res.json` hold (the text of a body JSON could not read is compared), nor the entries of an object whose keys are credentials the run learned, which are all masked as `<redacted>` and recorded apart as `<redacted>#2` and so on: which is which changes as the credentials do. `json` records how each step compared as `baseline` with its `differences`, and `markdown` and `github-summary` have a table of the steps whose responses differ. The responses that differ change neither whether a job passes nor the exit status, unless [`--baseline-strict`](#--baseline-strict) is given.
 
 The file is read before the run, and a file that cannot be read or is not a JSON report ends Probe with status 2 before any job runs. The value can also come from the `PROBE_BASELINE` environment variable, and the flag wins over it.
 
@@ -253,6 +267,30 @@ probe --report json=main.json workflow.yml
 # after the change
 probe --report json,markdown --baseline main.json workflow.yml
 ```
+
+### `--record`
+
+**Type:** Boolean flag  
+**Default:** `false`  
+**Description:** Write the response of each step in the JSON report, for a later run to compare with by [`--baseline`](#--baseline)
+
+```bash
+probe --record --report json=main.json workflow.yml
+```
+
+The workflow is run twice: first printing nothing and writing nothing, then as it is run without `--record`. The places where the responses of the two runs differ, such as an id or a time made anew, are written as `volatile` with the response, and a later run does not compare them. A step that writes, such as one that creates a record, writes twice. The responses are masked as the rest of the report is; a step whose action keeps its response out of the output with `dump: false` is not recorded. A repeated step records the response of its first run that returned one. `--record` needs a JSON report, given by [`--report`](#--report) or `PROBE_REPORT`, and ends Probe with status 2 without one.
+
+### `--baseline-strict`
+
+**Type:** Boolean flag  
+**Default:** `false`  
+**Description:** End a run whose responses differ from those [`--baseline`](#--baseline) recorded with status 1, as a test that failed would
+
+```bash
+probe --baseline main.json --baseline-strict workflow.yml
+```
+
+It needs a `--baseline` that recorded responses, and ends Probe with status 2 before any job runs without one. A run that fails for another reason ends with the status of that.
 
 ### `--read-only`
 
@@ -1140,7 +1178,7 @@ The exit code says not only whether a run failed but what has to be looked at, s
 | Exit Code | Meaning | Description |
 |-----------|---------|-------------|
 | `0` | Success | Every job completed and every test passed |
-| `1` | Test failed | A `test` evaluated to false, could not be evaluated, or did not evaluate to a boolean, a template a step needed could not be evaluated, or a request or response broke the OpenAPI document the http action checked it against |
+| `1` | Test failed | A `test` evaluated to false, could not be evaluated, or did not evaluate to a boolean, a template a step needed could not be evaluated, a request or response broke the OpenAPI document the http action checked it against, or, with [`--baseline-strict`](#--baseline-strict), a response differed from the one the baseline recorded |
 | `2` | Configuration error | The workflow or the command line is wrong: a missing file, invalid YAML, an unknown `needs`, an invalid step ID, an expression or a template that does not parse, a `wait` that is not a time, an unknown flag or report format. What is wrong with the workflow is found as it is read, before any job runs. A step the guard of the run refused, and a report file that cannot be written, also exit `2` |
 | `3` | Action error | An action returned an error, such as a refused connection or a timeout, so its test could not be checked |
 

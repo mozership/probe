@@ -241,6 +241,31 @@ type Step struct {
 	// Mutation is what the test let through of changes to the response it
 	// held for, in a run with --mutate.
 	Mutation *Mutation `json:"mutation,omitempty"`
+	// Response is what the step's action returned, recorded with --record
+	// for a later run to compare with, masked; for a repeated step, that
+	// of its first run that returned one.
+	// An empty one is kept, as a response that has nothing is recorded.
+	Response map[string]any `json:"response,omitzero"`
+	// Volatile are the places of Response that differed from a run made
+	// just before, which a later run does not compare.
+	Volatile []string `json:"volatile,omitempty"`
+	// Baseline is how the response compared with the one the baseline
+	// recorded for the step; nil when it was not compared.
+	Baseline *ResponseComparison `json:"baseline,omitempty"`
+}
+
+// ResponseComparison is how a step's response compared with the one the
+// baseline recorded for it.
+type ResponseComparison struct {
+	// Differences are the places where it differs, and how; none when it
+	// is as the baseline's.
+	Differences []Difference `json:"differences,omitempty"`
+}
+
+// Difference is a place where a response differs from the one recorded.
+type Difference struct {
+	Path   string `json:"path"`   // Such as res.body.admin
+	Change string `json:"change"` // Such as changed from false to true
 }
 
 // Mutation is what came of changing the response a step's test held for,
@@ -412,6 +437,18 @@ func (r *Report) Mask(m *mask.Masker) {
 					v.Message = m.String(v.Message)
 				}
 			}
+			if st.Response != nil {
+				st.Response = m.Response(st.Response)
+			}
+			for k := range st.Volatile {
+				st.Volatile[k] = m.String(st.Volatile[k])
+			}
+			if b := st.Baseline; b != nil {
+				for k := range b.Differences {
+					b.Differences[k].Path = m.String(b.Differences[k].Path)
+					b.Differences[k].Change = m.String(b.Differences[k].Change)
+				}
+			}
 			if mu := st.Mutation; mu != nil {
 				for k := range mu.Survivors {
 					mu.Survivors[k].Path = m.String(mu.Survivors[k].Path)
@@ -421,6 +458,18 @@ func (r *Report) Mask(m *mask.Masker) {
 					mu.Unread[k] = m.String(mu.Unread[k])
 				}
 			}
+		}
+	}
+}
+
+// DropResponses leaves out the responses of the steps, and their places
+// that differed from run to run: they are written only when a run records
+// them.
+func (r *Report) DropResponses() {
+	for i := range r.Jobs {
+		for j := range r.Jobs[i].Steps {
+			r.Jobs[i].Steps[j].Response = nil
+			r.Jobs[i].Steps[j].Volatile = nil
 		}
 	}
 }

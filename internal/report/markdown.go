@@ -140,6 +140,46 @@ func (r *Report) markdownWithCuts(payloads bool) (string, []int) {
 		}
 	}
 
+	// The responses compared with the baseline's: those that differ, in a
+	// table, and how many are as the baseline's.
+	compared, same := 0, 0
+	for _, job := range r.Jobs {
+		for _, st := range job.Steps {
+			c := st.Baseline
+			if c == nil {
+				continue
+			}
+			if compared == 0 {
+				cuts = append(cuts, b.Len())
+				b.WriteString("\n## What Changed Since the Baseline\n\n")
+			}
+			compared++
+			if len(c.Differences) == 0 {
+				same++
+				continue
+			}
+			if compared-same == 1 {
+				b.WriteString("| Job | Step | Differences |\n")
+				b.WriteString("|---|---|---|\n")
+			}
+			var diffs []string
+			for _, d := range c.Differences {
+				// The change holds values of the response, which are shown
+				// as they are, masks too, rather than read as Markdown.
+				diffs = append(diffs, codeSpan(d.Path)+" "+codeSpan(d.Change))
+			}
+			fmt.Fprintf(&b, "| %s | %d. %s | %s |\n",
+				markdownCell(job.Name), st.Index, markdownCell(st.Name),
+				markdownCell(strings.Join(diffs, ", ")))
+		}
+	}
+	if compared > 0 {
+		if compared > same {
+			b.WriteString("\n")
+		}
+		fmt.Fprintf(&b, "%d of %d responses compared are as the baseline's.\n", same, compared)
+	}
+
 	failures := false
 	failure := func() {
 		if !failures {

@@ -3,6 +3,7 @@ package engine
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"time"
 
@@ -112,6 +113,16 @@ func buildStepReport(sr outcome.Step, m *mask.Masker) report.Step {
 
 	step.Contract = sr.Contract
 	step.Mutation = buildMutationReport(sr.Mutation, m)
+	step.Response = responseForm(sr.Response)
+	for _, v := range sr.Volatile {
+		step.Volatile = append(step.Volatile, m.String(v))
+	}
+	if sr.Compared {
+		step.Baseline = &report.ResponseComparison{}
+		for _, d := range sr.Differences {
+			step.Baseline.Differences = append(step.Baseline.Differences, report.Difference{Path: m.String(d.Path), Change: m.String(d.Change)})
+		}
+	}
 
 	if f := sr.Failure; f != nil && step.Status == report.Failed {
 		step.Failure = &report.Failure{
@@ -190,9 +201,28 @@ func jsonSafe(v any) any {
 			safe[i] = jsonSafe(e)
 		}
 		return safe
-	default:
-		return fmt.Sprintf("%v", v)
 	}
+	// A map or a list of a type of its own, such as []map[string]any, keeps
+	// its shape, so that only the values JSON cannot hold are made text,
+	// and a secret beside them is hidden as a whole value still. What it
+	// holds is put in the types JSON reads back, for a masker to reach.
+	switch rv := reflect.ValueOf(v); rv.Kind() {
+	case reflect.Map:
+		if rv.Type().Key().Kind() == reflect.String {
+			safe := make(map[string]any, rv.Len())
+			for it := rv.MapRange(); it.Next(); {
+				safe[it.Key().String()] = normalJSON(jsonSafe(it.Value().Interface()))
+			}
+			return safe
+		}
+	case reflect.Slice, reflect.Array:
+		safe := make([]any, rv.Len())
+		for i := range rv.Len() {
+			safe[i] = normalJSON(jsonSafe(rv.Index(i).Interface()))
+		}
+		return safe
+	}
+	return fmt.Sprintf("%v", v)
 }
 
 // buildMutationReport is what the report files hold of what a step's test

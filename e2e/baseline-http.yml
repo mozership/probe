@@ -1,0 +1,18 @@
+name: HTTP responses compared with a baseline
+description: |
+  httpbin's /uuid returns a UUID made anew in each response, which --record
+  tells differs from run to run, as the Date header does.
+
+jobs:
+- name: UUID
+  id: uuid
+  defaults:
+    http:
+      url: http://localhost:8080
+  steps:
+  - name: Get a UUID
+    id: uuid
+    uses: http
+    with:
+      get: /uuid
+    test: res.code == 200

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"io"
 	"os"
 
 	"github.com/hashicorp/go-hclog"
@@ -37,6 +38,18 @@ type RunOptions struct {
 	// step times out, and the action is stopped then. Without it the action
 	// runs until it returns.
 	ctx context.Context
+	// logs is where the action's log records are written: the standard
+	// error of the run, or nothing for the run --record makes unseen.
+	// Without it they are written to os.Stderr.
+	logs io.Writer
+}
+
+// logWriter returns where the action's log records are written.
+func (o RunOptions) logWriter() io.Writer {
+	if o.logs == nil {
+		return os.Stderr
+	}
+	return o.logs
 }
 
 // Context returns the context the action runs in, which is done once the
@@ -84,7 +97,7 @@ type PluginActionRunner struct{}
 func (p *PluginActionRunner) Run(name string, call sdk.Call, opts RunOptions) (map[string]any, map[string]any, error) {
 	// Actions are separate processes: they log to stderr as JSON and the
 	// records are re-filtered here, so this level decides what the user sees.
-	log := actionlog.New(name, os.Stderr, opts.Masker, opts.logLevel(), opts.Verbose)
+	log := actionlog.New(name, opts.logWriter(), opts.Masker, opts.logLevel(), opts.Verbose)
 	// An action that runs steps of its own, as embedded does, says which
 	// external actions they ran that are to clean up, however it ends.
 	call.Cleanups = nil

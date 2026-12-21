@@ -1,8 +1,10 @@
 package report
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"time"
 )
@@ -26,9 +28,16 @@ func Read(path string) (*Report, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to read report: %w", err)
 	}
+	// Numbers a response recorded are read as they are written, so that a
+	// whole one past 2^53, such as an id, is not rounded to another.
+	d := json.NewDecoder(bytes.NewReader(data))
+	d.UseNumber()
 	var r Report
-	if err := json.Unmarshal(data, &r); err != nil {
+	if err := d.Decode(&r); err != nil {
 		return nil, fmt.Errorf("failed to parse report %s: %w", path, err)
+	}
+	if err := d.Decode(new(any)); err != io.EOF {
+		return nil, fmt.Errorf("failed to parse report %s: more follows the report", path)
 	}
 	return &r, nil
 }
@@ -221,4 +230,61 @@ func successRate(success, total int) string {
 		return "-"
 	}
 	return fmt.Sprintf("%.1f%%", float64(success)/float64(total)*100)
+}
+
+// BaselineResponses are the steps of a job of a baseline report, which Next
+// gives out by their ids in order, those that recorded no response too, so
+// that the entries of an iteration keep their places.
+type BaselineResponses struct {
+	steps map[string][]*Step
+}
+
+// BaselineResponses returns the steps of the first job of id in r; nil, which has none, when r is nil or has no job of
+// the id.
+func (r *Report) BaselineResponses(jobID string) *BaselineResponses {
+	if r == nil {
+		return nil
+	}
+	for i := range r.Jobs {
+		job := &r.Jobs[i]
+		if job.ID != jobID {
+			continue
+		}
+		s := &BaselineResponses{steps: make(map[string][]*Step)}
+		for j := range job.Steps {
+			st := &job.Steps[j]
+			if st.ID != "" {
+				s.steps[st.ID] = append(s.steps[st.ID], st)
+			}
+		}
+		return s
+	}
+	return nil
+}
+
+// Next returns the next step of id, which may have recorded no response,
+// or nil when there is none left.
+func (s *BaselineResponses) Next(id string) *Step {
+	if s == nil || id == "" {
+		return nil
+	}
+	matches := s.steps[id]
+	if len(matches) == 0 {
+		return nil
+	}
+	s.steps[id] = matches[1:]
+	return matches[0]
+}
+
+// HasResponses reports whether r recorded the response of a step, as a
+// report written with --record does.
+func (r *Report) HasResponses() bool {
+	for _, job := range r.Jobs {
+		for _, st := range job.Steps {
+			if st.Response != nil {
+				return true
+			}
+		}
+	}
+	return false
 }

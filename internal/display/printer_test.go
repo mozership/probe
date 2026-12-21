@@ -558,3 +558,18 @@ func TestPrinter_WritesEachBlockAtOnce(t *testing.T) {
 func newBufferPrinter() *Printer {
 	return NewPrinterTo(false, new(bytes.Buffer), new(bytes.Buffer))
 }
+
+func TestPrinter_LogWriter(t *testing.T) {
+	var out, errOut bytes.Buffer
+	p := NewPrinterTo(false, &out, &errOut)
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Add(2)
+		go func() { defer wg.Done(); _, _ = p.LogWriter().Write([]byte("log\n")) }()
+		go func() { defer wg.Done(); p.Fprint(p.Err(), "out\n") }()
+	}
+	wg.Wait()
+	if got := strings.Count(errOut.String(), "log\n") + strings.Count(errOut.String(), "out\n"); got != 40 {
+		t.Errorf("lines = %d, want 40: %q", got, errOut.String())
+	}
+}

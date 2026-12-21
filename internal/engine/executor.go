@@ -302,6 +302,7 @@ func repeatStepResult(index int, counter outcome.RepeatCounter, readByTest bool)
 		Contract:      counter.Contract,
 		Notes:         counter.Notes,
 		Mutation:      counter.Mutation,
+		Response:      counter.Response,
 	}
 	if counter.Failure != nil {
 		// The runs the step was not run in are runs of the job too, as the

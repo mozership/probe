@@ -229,6 +229,7 @@ func (r *StreamReporter) Finish(rs *outcome.Run) {
 	r.flushLocked()
 
 	var output strings.Builder
+	r.render.writeComparison(&output, rs)
 	r.render.writeFooter(&output, r.totals, len(rs.Jobs))
 	r.printer.Fprint(r.printer.outWriter, output.String())
 }

@@ -157,3 +157,33 @@ A test can pass and still check little: `res.code < 500` passes a `404`, and `re
 ```
 
 Ask the agent to run it on the workflow it wrote, and to make each test notice the changes it should, or say why it need not. [`--mutate`](/reference/cli-reference#--mutate) lists the changes it makes.
+
+## See What Changed in the Responses
+
+A test checks what it reads, and an agent's change can alter what no test reads: a field added, a default flipped, an error message reworded. `probe --record` writes the response of each step in the JSON report, and a run of the changed code compared with it by `--baseline` shows where each response differs, whatever the tests read:
+
+```yaml
+name: E2E check
+on: [pull_request]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@<commit SHA>
+    - uses: mozership/probe-action@<commit SHA>
+      with:
+        path: probe/signup.yml
+        options: --baseline probe/baseline.json --report github-summary
+```
+
+The baseline is a report written with `probe --record --report json=probe/baseline.json probe/signup.yml` and committed. A pull request that changes the behaviour on purpose writes it again, and its diff shows what changed. `--record` runs the workflow twice, and does not compare the places that differed between the two runs, such as an id made anew.
+
+```
+Compared with the baseline
+  Account › Get account
+       △ The response differs from the baseline's in 2 places:
+         res.body.admin changed from false to true
+         res.body.role added as "owner"
+```
+
+A difference is not a failure: a change of behaviour may be what the pull request is for. Ask the agent to say in the pull request why each response changed, and add `--baseline-strict` to fail a run whose responses must not change, as for a refactoring. [`--baseline`](/reference/cli-reference#--baseline) lists what is compared.
