@@ -1,0 +1,104 @@
+package difference
+
+import (
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestFind(t *testing.T) {
+	base := map[string]any{
+		"code": 200.0,
+		"headers": map[string]any{
+			"Content-Type": "application/json",
+			"Date":         "Mon, 21 Dec 2026 10:00:00 GMT",
+		},
+		"body": map[string]any{
+			"admin": false,
+			"email": "alice@example.com",
+			"items": []any{map[string]any{"id": 1.0}, map[string]any{"id": 2.0}},
+			"old":   "x",
+		},
+		"rawbody": `{"admin":false}`,
+		"notes":   []any{},
+	}
+	now := map[string]any{
+		"code": 200, // as an action returns it, not as JSON decodes it
+		"headers": map[string]string{
+			"Content-Type": "application/json; charset=utf-8",
+			"Date":         "Mon, 21 Dec 2026 10:00:01 GMT",
+		},
+		"body": map[string]any{
+			"admin": true,
+			"email": "alice@example.com",
+			"items": []any{map[string]any{"id": 1}},
+			"role":  "owner",
+		},
+		"rawbody": `{"admin":true}`,
+	}
+	want := []Difference{
+		{"res.body.admin", "changed from false to true"},
+		{"res.body.items", "had 2 items, has 1"},
+		{"res.body.old", "removed"},
+		{"res.body.role", `added as "owner"`},
+		{`res.headers["Content-Type"]`, `changed from "application/json" to "application/json; charset=utf-8"`},
+	}
+	if got := Find(base, now, nil); !slices.Equal(got, want) {
+		t.Errorf("Find() =\n%v\nwant\n%v", got, want)
+	}
+}
+
+func TestFind_Volatile(t *testing.T) {
+	base := map[string]any{"body": map[string]any{"id": "a1", "meta": map[string]any{"at": "10:00", "by": "x"}, "name": "n"}}
+	now := map[string]any{"body": map[string]any{"id": "b2", "meta": map[string]any{"at": "10:01", "by": "y"}, "name": "m"}}
+	got := Find(base, now, []string{"res.body.id", "res.body.meta"})
+	want := []Difference{{"res.body.name", `changed from "n" to "m"`}}
+	if !slices.Equal(got, want) {
+		t.Errorf("Find() = %v, want %v", got, want)
+	}
+}
+
+func TestFind_Same(t *testing.T) {
+	res := map[string]any{"code": 200, "body": map[string]any{"items": []any{1, "a", nil, true}}}
+	if got := Find(normalize(res), res, nil); len(got) != 0 {
+		t.Errorf("Find() = %v, want none", got)
+	}
+}
+
+func TestFind_KindChanged(t *testing.T) {
+	got := Find(map[string]any{"body": map[string]any{"a": []any{1.0}}}, map[string]any{"body": map[string]any{"a": map[string]any{}}}, nil)
+	want := []Difference{{"res.body.a", "changed from a list of 1 item to an object"}}
+	if !slices.Equal(got, want) {
+		t.Errorf("Find() = %v, want %v", got, want)
+	}
+}
+
+func TestVolatile(t *testing.T) {
+	a := map[string]any{"pid": 101.0, "stdout": "hi\n", "body": map[string]any{"token": "t1", "items": []any{"a"}}}
+	b := map[string]any{"pid": 202.0, "stdout": "hi\n", "body": map[string]any{"token": "t2", "items": []any{"a", "b"}}}
+	got := Volatile(a, b)
+	want := []string{"res.body.items", "res.body.token", "res.pid"}
+	if !slices.Equal(got, want) {
+		t.Errorf("Volatile() = %v, want %v", got, want)
+	}
+}
+
+func TestDescribe(t *testing.T) {
+	for v, want := range map[any]string{
+		"a":                     `"a"`,
+		1.5:                     "1.5",
+		1e21:                    "1000000000000000000000",
+		true:                    "true",
+		strings.Repeat("x", 61): `"` + strings.Repeat("x", 60) + `…"`,
+	} {
+		if got := describe(v); got != want {
+			t.Errorf("describe(%v) = %q, want %q", v, got, want)
+		}
+	}
+	if got := describe(nil); got != "nil" {
+		t.Errorf("describe(nil) = %q", got)
+	}
+	if got := describe([]any{1, 2}); got != "a list of 2 items" {
+		t.Errorf("describe(list) = %q", got)
+	}
+}
