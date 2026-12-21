@@ -181,23 +181,6 @@ func TestMutants_Capped(t *testing.T) {
 	}
 }
 
-func TestPath(t *testing.T) {
-	for _, tt := range []struct {
-		parts []part
-		want  string
-	}{
-		{[]part{{key: "body"}, {key: "items"}, {index: 0, list: true}, {key: "id"}}, "res.body.items[0].id"},
-		{[]part{{key: "headers"}, {key: "content-type"}}, `res.headers["content-type"]`},
-		{[]part{{key: "_a1"}}, "res._a1"},
-		{[]part{{key: "1a"}}, `res["1a"]`},
-		{[]part{{key: "body"}, {key: "[0]"}}, `res.body["[0]"]`},
-	} {
-		if got := path(tt.parts); got != tt.want {
-			t.Errorf("path(%v) = %s, want %s", tt.parts, got, tt.want)
-		}
-	}
-}
-
 func TestCheck_WholeResponse(t *testing.T) {
 	// len(res) reads the response whole, so a change of any field counts.
 	test := "len(res) > 0"

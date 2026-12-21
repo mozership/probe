@@ -15,10 +15,9 @@ import (
 	"math"
 	"reflect"
 	"slices"
-	"strconv"
-	"strings"
 
 	"github.com/mozership/probe/internal/expr"
+	"github.com/mozership/probe/internal/respath"
 )
 
 // MaxMutants is the most changes made of one response. A response with
@@ -35,11 +34,7 @@ var skipped = map[string]bool{"report": true, "notes": true, "dump": true}
 
 // part is a step of the way to a field: a key of an object, or an index of
 // a list.
-type part struct {
-	key   string
-	index int
-	list  bool
-}
+type part = respath.Part
 
 // Mutant is a response changed in one place.
 type Mutant struct {
@@ -124,10 +119,10 @@ func Check(test string, res map[string]any, eval Eval) *Result {
 	}}
 	out.Untried = g.run()
 	for _, k := range sortedKeys(res) {
-		if skipped[k] || empty(res[k]) || read(reads, []part{{key: k}}) {
+		if skipped[k] || empty(res[k]) || read(reads, []part{respath.Key(k)}) {
 			continue
 		}
-		out.Unread = append(out.Unread, path([]part{{key: k}}))
+		out.Unread = append(out.Unread, respath.String([]part{respath.Key(k)}))
 	}
 	return out
 }
@@ -140,10 +135,10 @@ func Check(test string, res map[string]any, eval Eval) *Result {
 func read(chains [][]string, parts []part) bool {
 	var keys []string
 	for _, p := range parts {
-		if p.list {
+		if p.List {
 			break
 		}
-		keys = append(keys, p.key)
+		keys = append(keys, p.Key)
 	}
 	for _, c := range chains {
 		n := min(len(c), len(keys))
@@ -194,7 +189,7 @@ func (g *generator) run() int {
 		if skipped[k] {
 			continue
 		}
-		g.value([]part{{key: k}}, g.root[k], 1)
+		g.value([]part{respath.Key(k)}, g.root[k], 1)
 	}
 	return g.untried
 }
@@ -206,7 +201,7 @@ func (g *generator) add(parts []part, change string, v any, remove bool) {
 	}
 	g.made++
 	g.visit(Mutant{
-		Path:   path(parts),
+		Path:   respath.String(parts),
 		Change: change,
 		Res:    replace(g.root, parts, v, remove).(map[string]any),
 		parts:  slices.Clone(parts),
@@ -234,7 +229,7 @@ func (g *generator) value(parts []part, v any, depth int) {
 		}
 		if depth < maxDepth {
 			for _, k := range sortedKeys(v) {
-				g.value(append(slices.Clone(parts), part{key: k}), v[k], depth+1)
+				g.value(append(slices.Clone(parts), respath.Key(k)), v[k], depth+1)
 			}
 		}
 	case []any:
@@ -243,7 +238,7 @@ func (g *generator) value(parts []part, v any, depth int) {
 			g.add(parts, "without its last item", slices.Clone(v[:len(v)-1]), false)
 			if depth < maxDepth {
 				for i, item := range v {
-					g.value(append(slices.Clone(parts), part{index: i, list: true}), item, depth+1)
+					g.value(append(slices.Clone(parts), respath.Index(i)), item, depth+1)
 				}
 			}
 		} else {
@@ -255,7 +250,7 @@ func (g *generator) value(parts []part, v any, depth int) {
 		}
 	}
 	// A field of an object can be missing too.
-	if !parts[len(parts)-1].list {
+	if !parts[len(parts)-1].List {
 		g.add(parts, "removed", nil, true)
 	}
 }
@@ -352,55 +347,24 @@ func replace(node any, parts []part, v any, remove bool) any {
 		out := maps.Clone(n)
 		if len(parts) == 1 {
 			if remove {
-				delete(out, p.key)
+				delete(out, p.Key)
 			} else {
-				out[p.key] = v
+				out[p.Key] = v
 			}
 			return out
 		}
-		out[p.key] = replace(n[p.key], parts[1:], v, remove)
+		out[p.Key] = replace(n[p.Key], parts[1:], v, remove)
 		return out
 	case []any:
 		out := slices.Clone(n)
 		if len(parts) == 1 {
-			out[p.index] = v
+			out[p.Index] = v
 			return out
 		}
-		out[p.index] = replace(n[p.index], parts[1:], v, remove)
+		out[p.Index] = replace(n[p.Index], parts[1:], v, remove)
 		return out
 	}
 	return node
-}
-
-// path writes parts as a test reads them: res.body.items[0].id, and a key
-// that is not a name as res.headers["content-type"].
-func path(parts []part) string {
-	var b strings.Builder
-	b.WriteString("res")
-	for _, p := range parts {
-		switch {
-		case p.list:
-			b.WriteString("[" + strconv.Itoa(p.index) + "]")
-		case isName(p.key):
-			b.WriteString("." + p.key)
-		default:
-			b.WriteString("[" + strconv.Quote(p.key) + "]")
-		}
-	}
-	return b.String()
-}
-
-func isName(k string) bool {
-	if k == "" {
-		return false
-	}
-	for i, r := range k {
-		if r == '_' || ('a' <= r && r <= 'z') || ('A' <= r && r <= 'Z') || (i > 0 && '0' <= r && r <= '9') {
-			continue
-		}
-		return false
-	}
-	return true
 }
 
 func sortedKeys(m map[string]any) []string {
