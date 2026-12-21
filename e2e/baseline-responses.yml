@@ -1,0 +1,34 @@
+name: Responses compared with a baseline
+description: |
+  What --record writes of the responses, and what --baseline tells of
+  responses compared with them. The account read is the file ACCOUNT names,
+  which the run compared gives another of.
+
+vars:
+  account: "{{ ACCOUNT }}"
+
+jobs:
+- name: Account
+  id: account
+  steps:
+  - name: Read the account
+    id: read
+    uses: shell
+    with:
+      cmd: cat {{ vars.account }}
+    test: res.code == 0
+  # A number made anew in each run: the run --record makes before, unseen,
+  # tells that it differs from run to run, so that it is not compared.
+  - name: Make a number
+    id: random
+    uses: shell
+    with:
+      cmd: echo $(od -An -N4 -tu4 /dev/urandom)
+    test: res.code == 0
+  # hello returns dump: false, which keeps its response out of the output:
+  # it is neither recorded nor compared.
+  - name: A response kept out of the output
+    id: hidden
+    uses: hello
+    with:
+      e2e-hidden-key: e2e-hidden-value
