@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"encoding/json"
 	"maps"
 	"slices"
 
@@ -129,8 +130,20 @@ func recorded(res map[string]any, m *mask.Masker) map[string]any {
 // recordedKeys returns res as recorded returns it, and the places in it of
 // the keys hidden as the same.
 func recordedKeys(res map[string]any, m *mask.Masker) (map[string]any, []string) {
-	out, _, same := m.ResponseKeys(jsonSafeMap(withoutStdoutRead(res)))
+	out, _, same := m.ResponseKeys(responseForm(res))
 	return out, same
+}
+
+// responseForm returns res as a run records it before it is hidden:
+// without the stdout res.json was read from, made safe for JSON, and held
+// in the types JSON reads back, so that a value an action returned in a
+// type of its own, such as []map[string]any, is hidden as any other.
+func responseForm(res map[string]any) map[string]any {
+	safe := jsonSafeMap(withoutStdoutRead(res))
+	if out, ok := normalJSON(safe).(map[string]any); ok {
+		return out
+	}
+	return safe
 }
 
 // withoutStdoutRead returns res without stdout when res.json is stdout
@@ -171,12 +184,74 @@ func sameJSON(a, b any) bool {
 	return len(difference.Find(map[string]any{"v": a}, map[string]any{"v": b}, nil)) == 0
 }
 
-// oneKeptStdout reports whether one of base and now, both with res.json,
-// kept stdout and the other did not.
+// oneKeptStdout reports whether one of base and now kept the stdout its
+// res.json was read from and the other did not: the stdout that was kept
+// reads as that res.json, but for the strings a secret was hidden in, as
+// one hidden in the text of stdout is hidden otherwise than in a value.
 func oneKeptStdout(base, now map[string]any) bool {
 	_, bs := base["stdout"]
 	_, ns := now["stdout"]
-	_, bj := base["json"]
-	_, nj := now["json"]
-	return bs != ns && bj && nj && base["json"] != nil && now["json"] != nil
+	switch {
+	case bs && !ns:
+		return readsAsHidden(base["stdout"], base["json"])
+	case ns && !bs:
+		return readsAsHidden(now["stdout"], now["json"])
+	}
+	return false
+}
+
+// readsAsHidden reports whether stdout reads as JSON that is json, a string
+// of either that holds a secret hidden standing for any.
+func readsAsHidden(stdout, json any) bool {
+	read, ok := decodeStdoutJSON(stdout)
+	return ok && json != nil && sameButHidden(normalJSON(read), normalJSON(json))
+}
+
+func sameButHidden(a, b any) bool {
+	switch av := a.(type) {
+	case map[string]any:
+		bv, ok := b.(map[string]any)
+		if !ok || len(av) != len(bv) {
+			return false
+		}
+		for k, e := range av {
+			f, ok := bv[k]
+			if !ok || !sameButHidden(e, f) {
+				return false
+			}
+		}
+		return true
+	case []any:
+		bv, ok := b.([]any)
+		if !ok || len(av) != len(bv) {
+			return false
+		}
+		for i := range av {
+			if !sameButHidden(av[i], bv[i]) {
+				return false
+			}
+		}
+		return true
+	case string:
+		if bv, ok := b.(string); ok && (av == bv || mask.Hides(av) || mask.Hides(bv)) {
+			return true
+		}
+		return false
+	}
+	return sameJSON(a, b)
+}
+
+// normalJSON returns v as JSON reads it back: objects as map[string]any,
+// lists as []any and numbers as float64, whatever types v holds them in.
+// v is returned as it is when JSON cannot write it.
+func normalJSON(v any) any {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return v
+	}
+	var out any
+	if json.Unmarshal(b, &out) != nil {
+		return v
+	}
+	return out
 }
