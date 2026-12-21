@@ -21,7 +21,7 @@ func TestFind(t *testing.T) {
 			"items": []any{map[string]any{"id": 1.0}, map[string]any{"id": 2.0}},
 			"old":   "x",
 		},
-		"rawbody": `{"admin":false}`,
+		"rawbody": `{"admin":false,"email":"alice@example.com","items":[{"id":1},{"id":2}],"old":"x"}`,
 		"notes":   []any{},
 	}
 	now := map[string]any{
@@ -36,7 +36,7 @@ func TestFind(t *testing.T) {
 			"items": []any{map[string]any{"id": 1}},
 			"role":  "owner",
 		},
-		"rawbody": `{"admin":true}`,
+		"rawbody": `{"admin":true,"email":"alice@example.com","items":[{"id":1}],"role":"owner"}`,
 	}
 	want := []Difference{
 		{"res.body.admin", "changed from false to true"},
@@ -166,5 +166,19 @@ func TestFind_StdoutWithMoreAfterJSON(t *testing.T) {
 	now := map[string]any{"stdout": "{\"id\":1}\nlog after", "json": map[string]any{"id": 1.0}}
 	if got := Find(base, now, nil); len(got) != 1 || got[0].Path != "res.stdout" {
 		t.Errorf("Find = %v, want res.stdout", got)
+	}
+}
+
+func TestFind_Rawbody(t *testing.T) {
+	bad := func(text string) map[string]any {
+		return map[string]any{"rawbody": text, "body": map[string]any{"error_message": "invalid character 'i'"}}
+	}
+	if got := Find(bad("{id:1}"), bad("{id:2}"), nil); len(got) != 1 || got[0].Path != "res.rawbody" {
+		t.Errorf("Find = %v, want res.rawbody for a body JSON could not read", got)
+	}
+	good := map[string]any{"rawbody": `{"id":1}`, "body": map[string]any{"id": 1.0}}
+	recorded := map[string]any{"body": map[string]any{"id": 1.0}}
+	if got := Find(good, recorded, nil); len(got) != 0 {
+		t.Errorf("Find = %v, want none for a JSON body recorded without its text", got)
 	}
 }

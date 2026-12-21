@@ -1,6 +1,9 @@
 package jsonutil
 
-import "testing"
+import (
+	"strconv"
+	"testing"
+)
 
 func TestLargeWhole(t *testing.T) {
 	for s, want := range map[string]string{
@@ -22,6 +25,15 @@ func TestLargeWhole(t *testing.T) {
 			}
 		} else if want != "" {
 			t.Errorf("LargeWhole(%s) = false, want %s", s, want)
+		}
+	}
+}
+
+func TestExactFloat(t *testing.T) {
+	for s, want := range map[string]bool{"0.5": true, "200": true, "1e400": false, "1.234567890123456789e-101": false, "0.1": false, "0.1234567890123456789": false} {
+		f, _ := strconv.ParseFloat(s, 64)
+		if got := ExactFloat(s, f); got != want {
+			t.Errorf("ExactFloat(%s) = %t, want %t", s, got, want)
 		}
 	}
 }

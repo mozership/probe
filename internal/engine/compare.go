@@ -339,6 +339,11 @@ func numbersRead(v any) any {
 			return json.Number(n.String())
 		}
 		if f, err := val.Float64(); err == nil {
+			// A number a float64 rounds, such as 0.1234567890123456789,
+			// is kept as it is written, so that a secret it is is hidden.
+			if !jsonutil.ExactFloat(val.String(), f) {
+				return val
+			}
 			return f
 		}
 		return val.String()
