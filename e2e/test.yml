@@ -74,12 +74,36 @@ jobs:
     uses: shell
     with:
       cmd: ./probe --mutate e2e/mutate.yml
+    # The loose test is told under the step that ran once and under the one
+    # repeated; the response hello keeps out of the output is not changed.
     test: |
       res.code == 0 &&
-      res.stdout contains "The test lets through 2 of 3 changes of the fields it reads" &&
+      len(filter(split(res.stdout, "\n"), # contains "The test lets through 2 of 3 changes of the fields it reads")) == 2 &&
       res.stdout contains "res.code increased by 1, decreased by 1" &&
-      res.stdout contains "The test notices each of"
+      res.stdout contains "The test notices each of 7 changes of the fields it reads" &&
+      !(res.stdout contains "e2e-hidden-key") &&
+      !(res.stdout contains "e2e-hidden-value")
     echo: "{{res.stdout}}"
+  - name: mutate.yml writes what each test lets through in the reports
+    uses: shell
+    with:
+      cmd: |
+        dir=$(mktemp -d)
+        ./probe --mutate --report json="$dir/report.json",markdown="$dir/report.md" e2e/mutate.yml >/dev/null &&
+          cat "$dir/report.json" "$dir/report.md"
+        code=$?
+        rm -rf "$dir"
+        exit $code
+    test: |
+      res.code == 0 &&
+      res.stdout contains `"mutation": {` &&
+      res.stdout contains `"path": "res.code",` &&
+      res.stdout contains `"change": "increased by 1"` &&
+      res.stdout contains "## What the Tests Let Through" &&
+      res.stdout contains "| Tests | 0. A loose test | 2 of 3 | `res.code` increased by 1, `res.code` decreased by 1 |" &&
+      !(res.stdout contains "| Tests | 2. A response kept out of the output |") &&
+      !(res.stdout contains "e2e-hidden-key") &&
+      !(res.stdout contains "e2e-hidden-value")
   - name: file.yml
     uses: shell
     with:
@@ -717,6 +741,18 @@ jobs:
       res.stderr contains "<redacted>" &&
       !(res.stdout contains "e2e-given-cookie") && !(res.stderr contains "e2e-given-cookie") &&
       !(res.stdout contains "e2e-kept-cookie") && !(res.stderr contains "e2e-kept-cookie")
+  - name: mutate-http.yml tells the fields of a JSON body a test lets through
+    uses: shell
+    with:
+      cmd: ./probe --mutate e2e/mutate-http.yml
+    test: |
+      res.code == 0 &&
+      res.stdout contains "The test lets through 4 of 14 changes of the fields it reads" &&
+      res.stdout contains "res.body.slideshow emptied" &&
+      res.stdout contains "res.body.slideshow.author changed to another string, changed to nil, removed" &&
+      res.stdout contains "The test notices each of 18 changes of the fields it reads" &&
+      res.stdout contains "It does not read res.headers, res.rawbody, res.status"
+    echo: "{{res.stdout}}"
   - name: Stop HTTP server
     uses: shell
     with:
