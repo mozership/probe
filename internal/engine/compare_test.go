@@ -311,4 +311,26 @@ func TestCompareResponses_VolatileUnderCollidingKeys(t *testing.T) {
 	if d := jr.StepResults[0].Differences; len(d) != 0 {
 		t.Errorf("differences = %v, want none", d)
 	}
+	// The volatile value turned smaller than the other: each key is still
+	// hidden as it was.
+	jr = &outcome.Job{JobID: "j", StepResults: []outcome.Step{
+		{ID: "s", Response: map[string]any{"json": map[string]any{a: map[string]any{"at": 1.0}, b: map[string]any{"at": 0.0}}}},
+	}}
+	compareResponses(jr, base, nil, m)
+	if d := jr.StepResults[0].Differences; len(d) != 0 {
+		t.Errorf("differences = %v, want none once the values change order", d)
+	}
+}
+
+func TestWithoutStdoutRead_WholeNumbers(t *testing.T) {
+	// res.json an action returned holds whole numbers as int64, and stdout
+	// reads them as float64: they are the same JSON.
+	res := map[string]any{"stdout": `{"n":1,"xs":[2]}`, "json": map[string]any{"n": int64(1), "xs": []any{int64(2)}}}
+	if _, ok := withoutStdoutRead(res)["stdout"]; ok {
+		t.Error("stdout read as res.json is kept")
+	}
+	res["json"] = map[string]any{"n": int64(2)}
+	if _, ok := withoutStdoutRead(res)["stdout"]; !ok {
+		t.Error("stdout that is not res.json is left out")
+	}
 }

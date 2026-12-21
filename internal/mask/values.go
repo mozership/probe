@@ -1,7 +1,8 @@
 package mask
 
 import (
-	"fmt"
+	"bytes"
+	"crypto/sha256"
 	"maps"
 	"slices"
 	"sort"
@@ -201,8 +202,10 @@ func (r *renamed) place(parts []respath.Part) []respath.Part {
 // keys returns v with the keys of its objects hidden, at any depth, and
 // tells r where they went. Keys that are hidden as the same, such as two
 // credentials learned, are kept apart as the key, then the key and #2, #3
-// and so on, in the order of their values, past any key the object has
-// hidden already, so that the same response is hidden the same way.
+// and so on, past any key the object has hidden already. They are put in
+// the order of the digests of the keys they were, which tells nothing of
+// them, so that a key is hidden the same way whatever its value, and the
+// same response the same way.
 func (m *Masker) keys(v any, r *renamed) any {
 	switch val := v.(type) {
 	case map[string]any:
@@ -210,21 +213,21 @@ func (m *Masker) keys(v any, r *renamed) any {
 			from  string
 			v     any
 			r     *renamed
-			order string
+			order [sha256.Size]byte
 		}
 		hidden := make(map[string][]entry, len(val))
 		for k, e := range val {
 			mk := m.Key(k)
 			er := &renamed{}
 			ev := m.keys(e, er)
-			hidden[mk] = append(hidden[mk], entry{k, ev, er, fmt.Sprintf("%#v", ev)})
+			hidden[mk] = append(hidden[mk], entry{k, ev, er, sha256.Sum256([]byte(k))})
 		}
 		r.keys = make(map[string]*renamed, len(val))
 		out := make(map[string]any, len(val))
 		names := slices.Sorted(maps.Keys(hidden))
 		for _, mk := range names {
 			es := hidden[mk]
-			sort.Slice(es, func(i, j int) bool { return es[i].order < es[j].order })
+			sort.Slice(es, func(i, j int) bool { return bytes.Compare(es[i].order[:], es[j].order[:]) < 0 })
 			n := 1
 			for i, e := range es {
 				k := mk

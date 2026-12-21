@@ -1,8 +1,9 @@
 package engine
 
 import (
+	"bytes"
+	"encoding/json"
 	"maps"
-	"reflect"
 
 	"github.com/mozership/probe/internal/difference"
 	"github.com/mozership/probe/internal/mask"
@@ -34,7 +35,9 @@ func compareResponses(jr *outcome.Job, base *report.Report, prior *outcome.Run, 
 		}
 		now := recorded(st.Response, m)
 		if p != nil {
-			st.Volatile = difference.Volatile(recorded(p, m), now)
+			// p was recorded as the run that made it ended; it is hidden
+			// again with what this run knows.
+			st.Volatile = difference.Volatile(m.Response(p), now)
 		}
 		if b != nil && b.Response != nil {
 			st.Compared = true
@@ -118,7 +121,7 @@ func recorded(res map[string]any, m *mask.Masker) map[string]any {
 // read as JSON, as ReadActionResult reads it; res itself otherwise.
 func withoutStdoutRead(res map[string]any) map[string]any {
 	read, ok := decodeStdoutJSON(res["stdout"])
-	if !ok || !reflect.DeepEqual(read, res["json"]) {
+	if !ok || !sameJSON(read, res["json"]) {
 		return res
 	}
 	out := maps.Clone(res)
@@ -143,4 +146,16 @@ func maskedPlaces(paths []string, place func([]respath.Part) []respath.Part) []s
 		out[i] = respath.String(place(parts))
 	}
 	return out
+}
+
+// sameJSON reports whether a and b are written the same as JSON, as an
+// action's res.json is read back with whole numbers as int64 and stdout
+// read with them as float64.
+func sameJSON(a, b any) bool {
+	ja, err := json.Marshal(a)
+	if err != nil {
+		return false
+	}
+	jb, err := json.Marshal(b)
+	return err == nil && bytes.Equal(ja, jb)
 }

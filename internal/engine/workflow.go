@@ -287,5 +287,15 @@ func (w *Workflow) runUnseen(c Config) (*outcome.Run, error) {
 	if err := r.execute(); err != nil {
 		return nil, err
 	}
+	// Its responses are kept as they are recorded, hidden with what this
+	// run learned: the run after it may not learn the same credentials.
+	m := r.printer().Masker()
+	for _, jr := range r.outcome.Jobs {
+		for i := range jr.StepResults {
+			if res := jr.StepResults[i].Response; res != nil {
+				jr.StepResults[i].Response = recorded(res, m)
+			}
+		}
+	}
 	return r.outcome, nil
 }
