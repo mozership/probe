@@ -540,3 +540,17 @@ func TestCompareResponses_LargeWholeNumbersWritten(t *testing.T) {
 		}
 	}
 }
+
+func TestWithoutStdoutRead_ExactJSONGiven(t *testing.T) {
+	// An action gave res.json exact, and stdout writes the number otherwise.
+	res := map[string]any{"stdout": `{"id":1.000000000000000128e18}`, "json": map[string]any{"id": int64(1000000000000000128)}}
+	out := withoutStdoutRead(res)
+	if _, ok := out["stdout"]; ok {
+		t.Errorf("withoutStdoutRead = %v, want stdout left out", out)
+	}
+	m := mask.New([]string{"ID"}, map[string]string{"ID": "1000000000000000128"})
+	got, _ := json.Marshal(recorded(res, m))
+	if strings.Contains(string(got), "1000000000000000128") || strings.Contains(string(got), "e18") {
+		t.Errorf("recorded = %s, want the secret hidden", got)
+	}
+}

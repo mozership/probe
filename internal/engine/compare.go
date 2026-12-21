@@ -161,15 +161,20 @@ func responseForm(res map[string]any) map[string]any {
 // withoutStdoutRead returns res without stdout when res.json is stdout
 // read as JSON, as ReadActionResult reads it; res itself otherwise.
 func withoutStdoutRead(res map[string]any) map[string]any {
-	read, ok := decodeStdoutJSON(res["stdout"])
-	if !ok || !sameJSON(read, res["json"]) {
-		return res
+	// stdout is res.json read exactly, as an action that gives res.json
+	// of its own with whole numbers exact holds it, or read with numbers
+	// as float64, as ReadActionResult reads it. In both, res.json is read
+	// again from stdout, so that a whole number past 2^53 is exact.
+	exact, exactOK := exactJSON(res["stdout"])
+	if !exactOK || !sameJSON(exact, res["json"]) {
+		read, ok := decodeStdoutJSON(res["stdout"])
+		if !ok || !sameJSON(read, res["json"]) {
+			return res
+		}
 	}
 	out := maps.Clone(res)
 	delete(out, "stdout")
-	// res.json was read with its numbers as float64: it is read again from
-	// stdout, so that a whole number past 2^53, such as an id, is exact.
-	if exact, ok := exactJSON(res["stdout"]); ok {
+	if exactOK {
 		out["json"] = exact
 	}
 	return out
