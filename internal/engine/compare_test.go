@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"slices"
@@ -377,6 +378,84 @@ func TestCompareResponses_BaselineKeptStdout(t *testing.T) {
 	}}}}
 	jr := &outcome.Job{JobID: "j", StepResults: []outcome.Step{
 		{ID: "s", Response: map[string]any{"stdout": `{"password":"hunter22"}`, "json": map[string]any{"password": "hunter22"}}},
+	}}
+	compareResponses(jr, base, nil, m)
+	if d := jr.StepResults[0].Differences; len(d) != 0 {
+		t.Errorf("differences = %v, want none", d)
+	}
+}
+
+func TestCompareResponses_StdoutChangedWithJSONGiven(t *testing.T) {
+	// An action gave res.json of its own: a stdout that is no longer what
+	// it reads as is compared.
+	base := &report.Report{Jobs: []report.Job{{ID: "j", Steps: []report.Step{
+		{ID: "s", Response: responseForm(map[string]any{"stdout": `{"a":1}`, "json": map[string]any{"a": int64(1)}})},
+	}}}}
+	jr := &outcome.Job{JobID: "j", StepResults: []outcome.Step{
+		{ID: "s", Response: map[string]any{"stdout": "oops", "json": map[string]any{"a": int64(1)}}},
+	}}
+	compareResponses(jr, base, nil, nil)
+	if d := jr.StepResults[0].Differences; len(d) != 1 || d[0].Path != "res.stdout" {
+		t.Errorf("differences = %v, want res.stdout", d)
+	}
+	// And the other way.
+	base.Jobs[0].Steps[0].Response = map[string]any{"stdout": "oops", "json": map[string]any{"a": 1.0}}
+	jr.StepResults[0] = outcome.Step{ID: "s", Response: map[string]any{"stdout": `{"a":1}`, "json": map[string]any{"a": int64(1)}}}
+	compareResponses(jr, base, nil, nil)
+	if d := jr.StepResults[0].Differences; len(d) != 1 || d[0].Path != "res.stdout" {
+		t.Errorf("differences = %v, want res.stdout", d)
+	}
+}
+
+func TestRecorded_TypedContainers(t *testing.T) {
+	// Values an action returned in types of its own are hidden as any.
+	token := "tok-" + strings.Repeat("t", 20)
+	m := mask.New([]string{"TOKEN"}, map[string]string{"TOKEN": token})
+	res := map[string]any{
+		"json":    map[string]any{"items": []map[string]any{{"token": token, token: 1}}},
+		"headers": map[string][]string{"Authorization": {"Bearer " + token}},
+	}
+	got, _ := json.Marshal(recorded(res, m))
+	if strings.Contains(string(got), "tok-") {
+		t.Errorf("recorded = %s, want the token hidden", got)
+	}
+}
+
+func TestRecorded_NumberTooLarge(t *testing.T) {
+	// A number no float64 holds does not keep the values beside it from
+	// being hidden.
+	token := "tok-" + strings.Repeat("t", 20)
+	m := mask.New([]string{"TOKEN"}, map[string]string{"TOKEN": token})
+	res := map[string]any{"json": map[string]any{"big": json.Number("1e400"), "items": []map[string]any{{"token": token}}}}
+	got, _ := json.Marshal(recorded(res, m))
+	if strings.Contains(string(got), "tok-") || !strings.Contains(string(got), "1e400") {
+		t.Errorf("recorded = %s, want the token hidden and the number kept", got)
+	}
+}
+
+func TestCompareResponses_BaselineKeptStdoutNumericSecret(t *testing.T) {
+	// A short numeric secret, hidden in res.json and not in stdout.
+	m := mask.New([]string{"PIN"}, map[string]string{"PIN": "123"})
+	base := &report.Report{Jobs: []report.Job{{ID: "j", Steps: []report.Step{
+		{ID: "s", Response: map[string]any{"stdout": `{"pin":123}`, "json": map[string]any{"pin": "<secret:PIN>"}}},
+	}}}}
+	jr := &outcome.Job{JobID: "j", StepResults: []outcome.Step{
+		{ID: "s", Response: map[string]any{"stdout": `{"pin":123}`, "json": map[string]any{"pin": int64(123)}}},
+	}}
+	compareResponses(jr, base, nil, m)
+	if d := jr.StepResults[0].Differences; len(d) != 0 {
+		t.Errorf("differences = %v, want none", d)
+	}
+}
+
+func TestCompareResponses_BaselineKeptStdoutSecretKey(t *testing.T) {
+	// A short secret that is a key, hidden in res.json and not in stdout.
+	m := mask.New([]string{"PIN"}, map[string]string{"PIN": "123"})
+	base := &report.Report{Jobs: []report.Job{{ID: "j", Steps: []report.Step{
+		{ID: "s", Response: map[string]any{"stdout": `{"123":"v"}`, "json": map[string]any{"<secret:PIN>": "v"}}},
+	}}}}
+	jr := &outcome.Job{JobID: "j", StepResults: []outcome.Step{
+		{ID: "s", Response: map[string]any{"stdout": `{"123":"v"}`, "json": map[string]any{"123": "v"}}},
 	}}
 	compareResponses(jr, base, nil, m)
 	if d := jr.StepResults[0].Differences; len(d) != 0 {
