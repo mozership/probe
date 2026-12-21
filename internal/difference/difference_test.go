@@ -1,6 +1,7 @@
 package difference
 
 import (
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -125,5 +126,23 @@ func TestFind_HeaderOfValues(t *testing.T) {
 	want := []Difference{{`res.headers.Vary[0]`, `changed from "Accept" to "Origin"`}}
 	if got := Find(base, now, nil); !slices.Equal(got, want) {
 		t.Errorf("Find() = %v, want %v", got, want)
+	}
+}
+
+func TestFind_StdoutNotReadAsJSON(t *testing.T) {
+	// An action gave res.json of its own, which stdout is not.
+	base := map[string]any{"stdout": "before", "json": map[string]any{}}
+	now := map[string]any{"stdout": "after", "json": map[string]any{}}
+	want := []Difference{{"res.stdout", `changed from "before" to "after"`}}
+	if got := Find(base, now, nil); !slices.Equal(got, want) {
+		t.Errorf("Find() = %v, want %v", got, want)
+	}
+}
+
+func TestFind_NegativeZero(t *testing.T) {
+	base := map[string]any{"n": math.Copysign(0, -1), "l": []any{math.Copysign(0, -1)}}
+	now := map[string]any{"n": 0, "l": []any{0}}
+	if got := Find(base, now, nil); len(got) != 0 {
+		t.Errorf("Find() = %v, want none: -0 is 0", got)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -103,7 +104,7 @@ func (f *finder) object(parts []respath.Part, base, now map[string]any, depth in
 		if depth == 0 && skipped[k] {
 			continue
 		}
-		if as, ok := readAs[k]; ok && depth == 0 && hasBoth(base, now, as) {
+		if as, ok := readAs[k]; ok && depth == 0 && readAsJSON(base, k, as) && readAsJSON(now, k, as) {
 			continue
 		}
 		at := append(slices.Clone(parts), respath.Key(k))
@@ -146,18 +147,30 @@ func (f *finder) value(parts []respath.Part, base, now any, depth int) {
 	}
 }
 
-// hasBoth reports whether base and now both have the field k.
-func hasBoth(base, now map[string]any, k string) bool {
-	_, inBase := base[k]
-	_, inNow := now[k]
-	return inBase && inNow
+// readAsJSON reports whether the field k of res is text that the field as
+// holds read as JSON, as res.json holds stdout of JSON. An action may give
+// res.json of its own, which stdout is not then.
+func readAsJSON(res map[string]any, k, as string) bool {
+	text, ok := res[k].(string)
+	if !ok {
+		return false
+	}
+	read, ok := res[as]
+	if !ok {
+		return false
+	}
+	var v any
+	if err := json.Unmarshal([]byte(text), &v); err != nil {
+		return false
+	}
+	return equal(v, read)
 }
 
-// equal reports whether a and b, values as JSON decodes them, are the same.
+// equal reports whether a and b, values as JSON decodes them, are the
+// same: numbers by their values, so that -0 is 0, and objects and lists by
+// what they hold.
 func equal(a, b any) bool {
-	ja, errA := json.Marshal(a)
-	jb, errB := json.Marshal(b)
-	return errA == nil && errB == nil && string(ja) == string(jb)
+	return reflect.DeepEqual(a, b)
 }
 
 // maxShown is how many characters of a string are shown.
