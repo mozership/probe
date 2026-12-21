@@ -244,7 +244,8 @@ type Step struct {
 	// Response is what the step's action returned, recorded with --record
 	// for a later run to compare with, masked; for a repeated step, that
 	// of its first run that returned one.
-	Response map[string]any `json:"response,omitempty"`
+	// An empty one is kept, as a response that has nothing is recorded.
+	Response map[string]any `json:"response,omitzero"`
 	// Volatile are the places of Response that differed from a run made
 	// just before, which a later run does not compare.
 	Volatile []string `json:"volatile,omitempty"`

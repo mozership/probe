@@ -21,14 +21,18 @@ func compareResponses(jr *outcome.Job, base *report.Report, prior *outcome.Run, 
 	priorSteps := priorResponses(prior, jr.JobID)
 	for i := range jr.StepResults {
 		st := &jr.StepResults[i]
+		// Each step takes its place in both, with a response or not, so
+		// that the entries of an iteration are matched by where they are.
+		p := priorSteps.next(st.ID)
+		b := baseSteps.Next(st.ID)
 		if st.Response == nil {
 			continue
 		}
 		now := m.Map(st.Response)
-		if p := priorSteps.next(st.ID); p != nil {
+		if p != nil {
 			st.Volatile = difference.Volatile(m.Map(p), now)
 		}
-		if b := baseSteps.Next(st.ID); b != nil {
+		if b != nil && b.Response != nil {
 			st.Compared = true
 			st.Differences = difference.Find(b.Response, now, b.Volatile)
 		}
@@ -69,9 +73,8 @@ func priorResponses(rs *outcome.Run, jobID string) stepResponses {
 	defer jr.Mu.Unlock()
 	out := stepResponses{}
 	for _, st := range jr.StepResults {
-		if st.Response != nil {
-			out[st.ID] = append(out[st.ID], st.Response)
-		}
+		// One with no response keeps its place, as nil.
+		out[st.ID] = append(out[st.ID], st.Response)
 	}
 	return out
 }

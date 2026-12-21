@@ -117,3 +117,28 @@ func TestCompareResponses_Masked(t *testing.T) {
 		t.Errorf("differences = %v, want token and pin changed", jr.StepResults[0].Differences)
 	}
 }
+
+func TestCompareResponses_IterationPlaces(t *testing.T) {
+	// The first entry of an iteration recorded no response, as when its
+	// action failed; the second is matched with the second still.
+	base := &report.Report{Jobs: []report.Job{{ID: "j", Steps: []report.Step{
+		{ID: "s"},
+		{ID: "s", Response: map[string]any{"n": 2.0}},
+	}}}}
+	prior := outcome.New()
+	prior.Jobs["j"] = &outcome.Job{JobID: "j", StepResults: []outcome.Step{
+		{ID: "s"},
+		{ID: "s", Response: map[string]any{"n": 2}},
+	}}
+	jr := &outcome.Job{JobID: "j", StepResults: []outcome.Step{
+		{ID: "s", Response: map[string]any{"n": 1}},
+		{ID: "s", Response: map[string]any{"n": 2}},
+	}}
+	compareResponses(jr, base, prior, nil)
+	if st := jr.StepResults[0]; st.Compared || st.Volatile != nil {
+		t.Errorf("first: compared %t, volatile %v, want neither", st.Compared, st.Volatile)
+	}
+	if st := jr.StepResults[1]; !st.Compared || len(st.Differences) != 0 || st.Volatile != nil {
+		t.Errorf("second: compared %t, differences %v, volatile %v, want as the baseline's", st.Compared, st.Differences, st.Volatile)
+	}
+}

@@ -265,8 +265,8 @@ func unknownAction(uses string, builtin []string) error {
 	return errors.New(msg)
 }
 
-// runUnseen runs the workflow with c, printing nothing, writing no report
-// and changing no response, and returns what it came to: the run before the
+// runUnseen runs the workflow with c, printing nothing, its actions' logs
+// included, asking nothing, writing no report and changing no response, and returns what it came to: the run before the
 // one that records its responses, which tells the places of them that
 // differ from one run to the next. The printer of the workflow is left as
 // it was.
@@ -274,6 +274,9 @@ func (w *Workflow) runUnseen(c Config) (*outcome.Run, error) {
 	c.Reports = nil
 	c.Mutate = false
 	c.Warn = io.Discard
+	// No one is asked what an action asks, such as a one-time code, as the
+	// question would be printed nowhere: the action fails instead.
+	c.Terminal = nil
 	saved := w.printer
 	w.printer = display.NewPrinterTo(false, io.Discard, io.Discard)
 	defer func() { w.printer = saved }()

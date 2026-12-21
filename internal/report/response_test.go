@@ -22,6 +22,10 @@ func TestReport_BaselineResponses(t *testing.T) {
 	if got := s.Next("s"); got == nil || got.Response["n"] != 2.0 {
 		t.Errorf("second Next(s) = %v, want n 2", got)
 	}
+	// A step that recorded no response keeps its place.
+	if got := s.Next("none"); got == nil || got.Response != nil {
+		t.Errorf("Next(none) = %v, want the step with no response", got)
+	}
 	for _, id := range []string{"s", "none", ""} {
 		if got := s.Next(id); got != nil {
 			t.Errorf("Next(%q) = %v, want nil", id, got)
@@ -53,5 +57,16 @@ func TestReport_Mask_Response(t *testing.T) {
 	}
 	if strings.Contains(b.String(), "hidden-value") {
 		t.Errorf("report = %s, want the secret masked", b.String())
+	}
+}
+
+func TestReport_WriteJSON_EmptyResponse(t *testing.T) {
+	r := &Report{Jobs: []Job{{Steps: []Step{{ID: "a", Response: map[string]any{}}, {ID: "b"}}}}}
+	var b strings.Builder
+	if err := r.WriteJSON(&b); err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(b.String(), `"response"`); n != 1 {
+		t.Errorf("report = %s, want the empty response kept and no other", b.String())
 	}
 }
