@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"maps"
 	"slices"
+	"strconv"
 
 	"github.com/mozership/probe/internal/difference"
 	"github.com/mozership/probe/internal/mask"
@@ -271,7 +272,8 @@ func normalJSON(v any) any {
 }
 
 // numbersRead returns v, read with json.Number, with each number as a
-// float64, or as its text when a float64 cannot hold it.
+// float64, a whole one a float64 does not hold exactly as an int64 or a
+// uint64, and one too large for any as its text.
 func numbersRead(v any) any {
 	switch val := v.(type) {
 	case map[string]any:
@@ -283,6 +285,14 @@ func numbersRead(v any) any {
 			val[i] = numbersRead(e)
 		}
 	case json.Number:
+		// A whole number a float64 cannot hold exactly is kept exact, so
+		// that a secret it is, past 2^53, is hidden as it is written.
+		if i, err := val.Int64(); err == nil && int64(float64(i)) != i {
+			return i
+		}
+		if u, err := strconv.ParseUint(val.String(), 10, 64); err == nil && uint64(float64(u)) != u {
+			return u
+		}
 		if f, err := val.Float64(); err == nil {
 			return f
 		}

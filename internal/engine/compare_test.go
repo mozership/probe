@@ -470,3 +470,11 @@ func TestRecorded_NumericSecret(t *testing.T) {
 		t.Errorf("recorded = %s, want the numeric secret hidden", got)
 	}
 }
+
+func TestRecorded_NumericSecretPast2To53(t *testing.T) {
+	m := mask.New([]string{"PIN"}, map[string]string{"PIN": "9007199254740993"})
+	got, _ := json.Marshal(recorded(map[string]any{"json": map[string]any{"pin": int64(9007199254740993), "n": int64(5)}}, m))
+	if strings.Contains(string(got), "900719925474099") || !strings.Contains(string(got), `"n":5`) {
+		t.Errorf("recorded = %s, want the numeric secret hidden", got)
+	}
+}
