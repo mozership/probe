@@ -102,3 +102,18 @@ func TestDescribe(t *testing.T) {
 		t.Errorf("describe(list) = %q", got)
 	}
 }
+
+func TestFind_StdoutReadAsJSON(t *testing.T) {
+	base := map[string]any{"stdout": `{"a":1}`, "json": map[string]any{"a": 1.0}}
+	now := map[string]any{"stdout": `{"a":2}`, "json": map[string]any{"a": 2.0}}
+	want := []Difference{{"res.json.a", "changed from 1 to 2"}}
+	if got := Find(base, now, nil); !slices.Equal(got, want) {
+		t.Errorf("Find() = %v, want %v", got, want)
+	}
+	// stdout that is not JSON in one of them is compared.
+	delete(now, "json")
+	now["stdout"] = "oops"
+	if got := Find(base, now, nil); len(got) != 2 {
+		t.Errorf("Find() = %v, want res.json removed and res.stdout changed", got)
+	}
+}

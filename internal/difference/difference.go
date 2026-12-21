@@ -30,6 +30,10 @@ type Difference struct {
 // of a JSON body, which is res.body read.
 var skipped = map[string]bool{"report": true, "notes": true, "dump": true, "rawbody": true}
 
+// readAs are the fields whose text another field holds read as JSON, when
+// it has it: stdout of JSON is res.json too.
+var readAs = map[string]string{"stdout": "json"}
+
 // volatileHeaders are the headers that differ from one response to the
 // next as a rule, by their names in lower case. Two runs made within the
 // same second would not tell Date apart, for one.
@@ -97,6 +101,9 @@ func (f *finder) object(parts []respath.Part, base, now map[string]any, depth in
 		if depth == 0 && skipped[k] {
 			continue
 		}
+		if as, ok := readAs[k]; ok && depth == 0 && hasBoth(base, now, as) {
+			continue
+		}
 		at := append(slices.Clone(parts), respath.Key(k))
 		b, inBase := base[k]
 		n, inNow := now[k]
@@ -135,6 +142,13 @@ func (f *finder) value(parts []respath.Part, base, now any, depth int) {
 	if !equal(base, now) {
 		f.add(parts, "changed from "+describe(base)+" to "+describe(now))
 	}
+}
+
+// hasBoth reports whether base and now both have the field k.
+func hasBoth(base, now map[string]any, k string) bool {
+	_, inBase := base[k]
+	_, inNow := now[k]
+	return inBase && inNow
 }
 
 // equal reports whether a and b, values as JSON decodes them, are the same.
