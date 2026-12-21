@@ -179,3 +179,29 @@ func TestCompareAllResponses_LaterCredential(t *testing.T) {
 		t.Errorf("differences = %v, want none once the credential is masked", d)
 	}
 }
+
+func TestBuildStepReport_Baseline(t *testing.T) {
+	t.Setenv("TOKEN", "s3cr3t-value")
+	m := mask.New([]string{"TOKEN"}, map[string]string{"TOKEN": "s3cr3t-value"})
+	got := buildStepReport(outcome.Step{
+		Status:      outcome.StatusSuccess,
+		Response:    map[string]any{"code": 200},
+		Volatile:    []string{"res.body.s3cr3t-value"},
+		Compared:    true,
+		Differences: []difference.Difference{{Path: "res.body.token", Change: `changed from "s3cr3t-value" to "x"`}},
+	}, m)
+	if got.Baseline == nil || len(got.Baseline.Differences) != 1 {
+		t.Fatalf("baseline = %+v, want one difference", got.Baseline)
+	}
+	if d := got.Baseline.Differences[0]; strings.Contains(d.Change, "s3cr3t-value") || strings.Contains(got.Volatile[0], "s3cr3t-value") {
+		t.Errorf("step = %+v, want the secret masked", got)
+	}
+	// A step compared with no difference says it was compared.
+	same := buildStepReport(outcome.Step{Status: outcome.StatusSuccess, Compared: true}, m)
+	if same.Baseline == nil || len(same.Baseline.Differences) != 0 {
+		t.Errorf("baseline = %+v, want compared with none", same.Baseline)
+	}
+	if none := buildStepReport(outcome.Step{Status: outcome.StatusSuccess}, m); none.Baseline != nil {
+		t.Errorf("baseline = %+v, want nil", none.Baseline)
+	}
+}

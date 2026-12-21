@@ -249,6 +249,23 @@ type Step struct {
 	// Volatile are the places of Response that differed from a run made
 	// just before, which a later run does not compare.
 	Volatile []string `json:"volatile,omitempty"`
+	// Baseline is how the response compared with the one the baseline
+	// recorded for the step; nil when it was not compared.
+	Baseline *ResponseComparison `json:"baseline,omitempty"`
+}
+
+// ResponseComparison is how a step's response compared with the one the
+// baseline recorded for it.
+type ResponseComparison struct {
+	// Differences are the places where it differs, and how; none when it
+	// is as the baseline's.
+	Differences []Difference `json:"differences,omitempty"`
+}
+
+// Difference is a place where a response differs from the one recorded.
+type Difference struct {
+	Path   string `json:"path"`   // Such as res.body.admin
+	Change string `json:"change"` // Such as changed from false to true
 }
 
 // Mutation is what came of changing the response a step's test held for,
@@ -422,6 +439,15 @@ func (r *Report) Mask(m *mask.Masker) {
 			}
 			if st.Response != nil {
 				st.Response = m.Map(st.Response)
+			}
+			for k := range st.Volatile {
+				st.Volatile[k] = m.String(st.Volatile[k])
+			}
+			if b := st.Baseline; b != nil {
+				for k := range b.Differences {
+					b.Differences[k].Path = m.String(b.Differences[k].Path)
+					b.Differences[k].Change = m.String(b.Differences[k].Change)
+				}
 			}
 			if mu := st.Mutation; mu != nil {
 				for k := range mu.Survivors {

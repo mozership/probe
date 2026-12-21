@@ -113,7 +113,15 @@ func buildStepReport(sr outcome.Step, m *mask.Masker) report.Step {
 	step.Contract = sr.Contract
 	step.Mutation = buildMutationReport(sr.Mutation, m)
 	step.Response = jsonSafeMap(sr.Response)
-	step.Volatile = sr.Volatile
+	for _, v := range sr.Volatile {
+		step.Volatile = append(step.Volatile, m.String(v))
+	}
+	if sr.Compared {
+		step.Baseline = &report.ResponseComparison{}
+		for _, d := range sr.Differences {
+			step.Baseline.Differences = append(step.Baseline.Differences, report.Difference{Path: m.String(d.Path), Change: m.String(d.Change)})
+		}
+	}
 
 	if f := sr.Failure; f != nil && step.Status == report.Failed {
 		step.Failure = &report.Failure{
