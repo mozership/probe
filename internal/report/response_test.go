@@ -1,0 +1,57 @@
+package report
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/mozership/probe/internal/mask"
+)
+
+func TestReport_BaselineResponses(t *testing.T) {
+	r := &Report{Jobs: []Job{
+		{ID: "j", Steps: []Step{
+			{ID: "s", Response: map[string]any{"n": 1.0}},
+			{ID: "none"},
+			{ID: "s", Response: map[string]any{"n": 2.0}},
+		}},
+	}}
+	s := r.BaselineResponses("j")
+	if got := s.Next("s"); got == nil || got.Response["n"] != 1.0 {
+		t.Errorf("first Next(s) = %v, want n 1", got)
+	}
+	if got := s.Next("s"); got == nil || got.Response["n"] != 2.0 {
+		t.Errorf("second Next(s) = %v, want n 2", got)
+	}
+	for _, id := range []string{"s", "none", ""} {
+		if got := s.Next(id); got != nil {
+			t.Errorf("Next(%q) = %v, want nil", id, got)
+		}
+	}
+	if r.BaselineResponses("other") != nil || (*Report)(nil).BaselineResponses("j") != nil {
+		t.Error("BaselineResponses of no job is not nil")
+	}
+	if !r.HasResponses() || (&Report{Jobs: []Job{{Steps: []Step{{ID: "a"}}}}}).HasResponses() {
+		t.Error("HasResponses() is wrong")
+	}
+}
+
+func TestReport_DropResponses(t *testing.T) {
+	r := &Report{Jobs: []Job{{Steps: []Step{{Response: map[string]any{"a": 1}, Volatile: []string{"res.a"}}}}}}
+	r.DropResponses()
+	if st := r.Jobs[0].Steps[0]; st.Response != nil || st.Volatile != nil {
+		t.Errorf("step = %+v, want no response", st)
+	}
+}
+
+func TestReport_Mask_Response(t *testing.T) {
+	m := mask.New([]string{"KEY"}, map[string]string{"KEY": "hidden-value"})
+	r := &Report{Jobs: []Job{{Steps: []Step{{Response: map[string]any{"body": map[string]any{"token": "hidden-value"}}}}}}}
+	r.Mask(m)
+	var b strings.Builder
+	if err := r.WriteJSON(&b); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(b.String(), "hidden-value") {
+		t.Errorf("report = %s, want the secret masked", b.String())
+	}
+}

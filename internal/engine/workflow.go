@@ -5,13 +5,16 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 
 	"github.com/mozership/probe/sdk"
 
 	"github.com/mozership/probe/internal/actionref"
+	"github.com/mozership/probe/internal/display"
 	"github.com/mozership/probe/internal/expr"
 	"github.com/mozership/probe/internal/mask"
+	"github.com/mozership/probe/internal/outcome"
 	"github.com/mozership/probe/internal/schedule"
 	"github.com/mozership/probe/internal/suggest"
 )
@@ -77,10 +80,18 @@ func newRunID() string {
 // workflow is left as it was for the next Start, but for the exit status and
 // the ID of the last run.
 func (w *Workflow) Start(c Config) error {
+	var prior *outcome.Run
+	if c.Record {
+		var err error
+		if prior, err = w.runUnseen(c); err != nil {
+			return err
+		}
+	}
 	r, err := w.prepare(c)
 	if err != nil {
 		return err
 	}
+	r.prior = prior
 	w.runID = r.id
 	if err := r.execute(); err != nil {
 		return err
@@ -252,4 +263,26 @@ func unknownAction(uses string, builtin []string) error {
 	msg := fmt.Sprintf("unknown action %q: it is not an action of Probe, an external action, or a name given under actions", uses)
 	msg += suggest.Hint(uses, builtin)
 	return errors.New(msg)
+}
+
+// runUnseen runs the workflow with c, printing nothing, writing no report
+// and changing no response, and returns what it came to: the run before the
+// one that records its responses, which tells the places of them that
+// differ from one run to the next. The printer of the workflow is left as
+// it was.
+func (w *Workflow) runUnseen(c Config) (*outcome.Run, error) {
+	c.Reports = nil
+	c.Mutate = false
+	c.Warn = io.Discard
+	saved := w.printer
+	w.printer = display.NewPrinterTo(false, io.Discard, io.Discard)
+	defer func() { w.printer = saved }()
+	r, err := w.prepare(c)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.execute(); err != nil {
+		return nil, err
+	}
+	return r.outcome, nil
 }

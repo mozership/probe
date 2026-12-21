@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mozership/probe/internal/difference"
 	"github.com/mozership/probe/internal/expr"
 	"github.com/mozership/probe/internal/mask"
 	"github.com/mozership/probe/internal/mutation"
@@ -57,6 +58,10 @@ type RepeatCounter struct {
 	// after it, which run at the same time, leave it.
 	Mutation        *mutation.Result
 	MutationClaimed bool
+	// Response is what the action of the first run that returned one
+	// returned, kept to be recorded or compared with a baseline; nil when
+	// it is not kept.
+	Response map[string]any
 	// RTs is the time in seconds the action took in each run that it
 	// returned one in, whether or not the step's test held.
 	RTs []float64
@@ -134,6 +139,18 @@ type Step struct {
 	// Mutation is what the test let through of changes to the response it
 	// held for, in a run with --mutate; nil when it was not checked so.
 	Mutation *mutation.Result
+	// Response is what the step's action returned, kept to be recorded or
+	// compared with a baseline; for a repeated step, that of its counter.
+	// nil when it is not kept, or the action keeps it out of the output
+	// with dump: false.
+	Response map[string]any
+	// Volatile are the places of the response that differed from the run
+	// made before, unseen, to record it, as respath writes them.
+	Volatile []string
+	// Compared is whether the response was compared with the one the
+	// baseline recorded for the step, and Differences where it differs.
+	Compared    bool
+	Differences []difference.Difference
 }
 
 // Failure kinds recorded on a Failure. They are the kinds a report

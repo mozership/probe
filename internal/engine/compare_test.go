@@ -1,0 +1,95 @@
+package engine
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/mozership/probe/internal/difference"
+	"github.com/mozership/probe/internal/outcome"
+	"github.com/mozership/probe/internal/report"
+)
+
+func TestCompareResponses(t *testing.T) {
+	base := &report.Report{Jobs: []report.Job{{ID: "j", Steps: []report.Step{
+		{ID: "get", Response: map[string]any{"code": 200.0, "body": map[string]any{"admin": false, "id": "a1"}}, Volatile: []string{"res.body.id"}},
+		{ID: "same", Response: map[string]any{"code": 0.0}},
+	}}}}
+	jr := &outcome.Job{JobID: "j", StepResults: []outcome.Step{
+		{ID: "get", Response: map[string]any{"code": 200, "body": map[string]any{"admin": true, "id": "b2"}}},
+		{ID: "same", Response: map[string]any{"code": 0}},
+		{ID: "added", Response: map[string]any{"code": 0}},
+		{ID: "hidden"},
+	}}
+	compareResponses(jr, base, nil)
+	want := []difference.Difference{{Path: "res.body.admin", Change: "changed from false to true"}}
+	if st := jr.StepResults[0]; !st.Compared || !slices.Equal(st.Differences, want) {
+		t.Errorf("get: compared %t, differences %v, want %v", st.Compared, st.Differences, want)
+	}
+	if st := jr.StepResults[1]; !st.Compared || len(st.Differences) != 0 {
+		t.Errorf("same: compared %t, differences %v, want none", st.Compared, st.Differences)
+	}
+	// A step the baseline has none of, and one with no response, are not
+	// compared.
+	for _, st := range jr.StepResults[2:] {
+		if st.Compared {
+			t.Errorf("%s: compared, want not", st.ID)
+		}
+	}
+}
+
+func TestCompareResponses_Prior(t *testing.T) {
+	prior := outcome.New()
+	prior.Jobs["j"] = &outcome.Job{JobID: "j", StepResults: []outcome.Step{
+		{ID: "s", Response: map[string]any{"pid": 1, "stdout": "hi"}},
+		{ID: "s", Response: map[string]any{"pid": 3, "stdout": "a"}},
+	}}
+	jr := &outcome.Job{JobID: "j", StepResults: []outcome.Step{
+		{ID: "s", Response: map[string]any{"pid": 2, "stdout": "hi"}},
+		{ID: "s", Response: map[string]any{"pid": 3, "stdout": "b"}},
+	}}
+	compareResponses(jr, nil, prior)
+	// The entries of an iteration, of one id, are matched in order.
+	if got := jr.StepResults[0].Volatile; !slices.Equal(got, []string{"res.pid"}) {
+		t.Errorf("volatile of the first = %v, want [res.pid]", got)
+	}
+	if got := jr.StepResults[1].Volatile; !slices.Equal(got, []string{"res.stdout"}) {
+		t.Errorf("volatile of the second = %v, want [res.stdout]", got)
+	}
+	if jr.StepResults[0].Compared {
+		t.Error("compared with no baseline")
+	}
+}
+
+func TestResponsesDiffer(t *testing.T) {
+	rs := outcome.New()
+	rs.Jobs["a"] = &outcome.Job{StepResults: []outcome.Step{{Compared: true}}}
+	if responsesDiffer(rs) {
+		t.Error("responsesDiffer() = true with no difference")
+	}
+	rs.Jobs["b"] = &outcome.Job{StepResults: []outcome.Step{{Compared: true, Differences: []difference.Difference{{Path: "res.code"}}}}}
+	if !responsesDiffer(rs) {
+		t.Error("responsesDiffer() = false with a difference")
+	}
+}
+
+func TestStep_keptResponse(t *testing.T) {
+	res := map[string]any{"code": 0}
+	hidden := map[string]any{"dump": false, "k": "v"}
+	for _, tt := range []struct {
+		name string
+		cfg  Config
+		res  map[string]any
+		want bool
+	}{
+		{"neither recorded nor compared", Config{}, res, false},
+		{"recorded", Config{Record: true}, res, true},
+		{"compared", Config{Baseline: &report.Report{}}, res, true},
+		{"kept out of the output", Config{Record: true}, hidden, false},
+	} {
+		st := &stepRun{ctx: StepContext{Res: tt.res}}
+		jCtx := &JobContext{runEnv: &runEnv{Config: tt.cfg}}
+		if got := st.keptResponse(jCtx) != nil; got != tt.want {
+			t.Errorf("%s: kept %t, want %t", tt.name, got, tt.want)
+		}
+	}
+}

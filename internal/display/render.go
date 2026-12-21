@@ -373,6 +373,7 @@ func (r *Renderer) stepResultsText(jobID string, stepResults []outcome.Step) str
 				writeEcho(&output, echo)
 			}
 			r.writeMutation(&output, stepResult.Mutation)
+			r.writeDifferences(&output, stepResult)
 		} else {
 			num := ColorDim().Sprintf("%2d.", stepResult.Index)
 
@@ -432,6 +433,7 @@ func (r *Renderer) stepResultsText(jobID string, stepResults []outcome.Step) str
 				writeEcho(&output, stepResult.Echo)
 			}
 			r.writeMutation(&output, stepResult.Mutation)
+			r.writeDifferences(&output, stepResult)
 		}
 	}
 
@@ -462,6 +464,28 @@ func (r *Renderer) writeMutation(b *strings.Builder, m *mutation.Result) {
 	}
 	if m.Untried > 0 {
 		text.WriteString("\n" + ColorDim().Sprintf("  %d more changes were not tried", m.Untried))
+	}
+	r.fprintf(b, "%s", indentDetail(text.String()))
+}
+
+// writeDifferences writes under a step where its response differs from the
+// one the baseline recorded for it, when it was compared.
+func (r *Renderer) writeDifferences(b *strings.Builder, st outcome.Step) {
+	if !st.Compared {
+		return
+	}
+	var text strings.Builder
+	if len(st.Differences) == 0 {
+		text.WriteString(ColorDim().Sprintf("%sThe response is as the baseline's", IconSuccess))
+	} else {
+		places := "places"
+		if len(st.Differences) == 1 {
+			places = "place"
+		}
+		fmt.Fprint(&text, ColorWarning().Sprintf("%sThe response differs from the baseline's in %d %s:", IconTriangle, len(st.Differences), places))
+		for _, d := range st.Differences {
+			text.WriteString("\n" + ColorWarning().Sprintf("  %s %s", d.Path, d.Change))
+		}
 	}
 	r.fprintf(b, "%s", indentDetail(text.String()))
 }

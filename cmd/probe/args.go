@@ -77,6 +77,10 @@ func (c *Cmd) parseArgs(args []string) error {
 				c.Timing = true
 			case "mutate":
 				c.Mutate = true
+			case "record":
+				c.Record = true
+			case "baseline-strict":
+				c.BaselineStrict = true
 			case "verbose", "v":
 				// A second one, as -v -v, is -vv.
 				c.Trace = c.Verbose
@@ -200,7 +204,9 @@ var flagSpecs = []flagSpec{
 	{"base", "", true, ""},
 	{"output", "", true, "Report output: auto, spinner or stream (env: PROBE_OUTPUT)"},
 	{"report", "", true, "Write reports: json, junit, markdown, github-summary as format[=path],... (env: PROBE_REPORT)"},
-	{"baseline", "", true, "Compare the response times to those of a --report json file (env: PROBE_BASELINE)"},
+	{"baseline", "", true, "Compare the response times, and the responses recorded, to those of a --report json file (env: PROBE_BASELINE)"},
+	{"baseline-strict", "", false, "Fail a run whose responses differ from those the --baseline recorded"},
+	{"record", "", false, "Record each step's response in the --report json file, for a later run to compare with"},
 	{"read-only", "", false, "Refuse what writes, such as an HTTP POST or an UPDATE (env: PROBE_READ_ONLY)"},
 	{"allow-host", "", true, "Refuse connecting to hosts but these, as host[:port] or *.domain,... (env: PROBE_ALLOW_HOSTS)"},
 	{"allow-action", "", true, "Run these actions under --read-only or --allow-host although they do not keep to them (env: PROBE_ALLOW_ACTIONS)"},

@@ -611,6 +611,9 @@ func (st *stepRun) handleRepeatExecution(jCtx *JobContext, name string, hasError
 			counter.MutationClaimed = true
 			mutate = true
 		}
+		if counter.Response == nil && !hasError {
+			counter.Response = st.keptResponse(jCtx)
+		}
 		if counter.Failure == nil {
 			counter.KeepNotes(runNotes, jCtx.RepeatCurrent-jCtx.repeat.warmup+1, failure != nil)
 			counter.Failure = failure
@@ -734,6 +737,20 @@ func (st *stepRun) check(printer *Printer) bool {
 		return true
 	}
 	return st.runTest(printer)
+}
+
+// keptResponse returns what the step's action returned, when the run keeps
+// the responses, to record them or to compare them with a baseline; nil
+// when it does not, or when the action keeps its response out of the
+// output with dump: false.
+func (st *stepRun) keptResponse(jCtx *JobContext) map[string]any {
+	if !jCtx.Record && jCtx.Baseline == nil {
+		return nil
+	}
+	if dump, ok := st.ctx.Res["dump"].(bool); ok && !dump {
+		return nil
+	}
+	return st.ctx.Res
 }
 
 // mutate changes what the action returned, one place at a time, and

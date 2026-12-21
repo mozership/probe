@@ -43,8 +43,18 @@ type Config struct {
 	// Reports lists the report files written once the run has finished.
 	Reports []report.Target
 	// Baseline is the report of an earlier run, which the reports compare
-	// the response times of the repeated steps to; nil for none.
+	// the response times of the repeated steps to, and the response of
+	// each step to the one it recorded; nil for none.
 	Baseline *report.Report
+	// StrictBaseline ends a run whose responses differ from those the
+	// baseline recorded with ExitTestFailed, as a test that failed would.
+	StrictBaseline bool
+	// Record keeps the response of each step in the JSON report, for a
+	// later run to compare with as its baseline. The workflow is run once
+	// before, unseen and with no report, so that the places that differ
+	// from one run to the next, such as an id made anew, are recorded too
+	// and not compared.
+	Record bool
 	// Guard is what the run allows its actions to do, such as only reading,
 	// and only from some hosts. Each step's action is told it, and a step
 	// whose action does not keep to it is refused unless it is allowed.
