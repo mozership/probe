@@ -10,6 +10,7 @@ vars:
   ci: "{{ CI ?? '' }}"
   report_dir: /tmp/probe-e2e-report
   mask_dir: /tmp/probe-e2e-mask
+  baseline_dir: /tmp/probe-e2e-baseline
 
 jobs:
 # ------------------------------------------------------------------------
@@ -82,6 +83,52 @@ jobs:
       res.stdout contains "res.code increased by 1, decreased by 1" &&
       res.stdout contains "The test notices each of 7 changes of the fields it reads" &&
       !(res.stdout contains "e2e-hidden-key") &&
+      !(res.stdout contains "e2e-hidden-value")
+    echo: "{{res.stdout}}"
+  - name: baseline-responses.yml records the responses with --record
+    uses: shell
+    with:
+      cmd: |
+        dir={{vars.baseline_dir}}
+        rm -rf "$dir" && mkdir -p "$dir" &&
+          printf '{"admin": false, "email": "a@example.com"}' > "$dir/old.json" &&
+          printf '{"admin": true, "email": "a@example.com", "role": "owner"}' > "$dir/new.json" &&
+          ACCOUNT="$dir/old.json" ./probe --record --report json="$dir/base.json" e2e/baseline-responses.yml >/dev/null &&
+          cat "$dir/base.json"
+    # The number made anew is volatile, and the response hello keeps out of
+    # the output is not recorded.
+    test: |
+      res.code == 0 &&
+      res.stdout contains `"admin": false` &&
+      res.stdout contains `"volatile": [` &&
+      res.stdout contains `"res.stdout"` &&
+      !(res.stdout contains "e2e-hidden-value")
+  - name: baseline-responses.yml is as the baseline when nothing changed
+    uses: shell
+    with:
+      cmd: ACCOUNT={{vars.baseline_dir}}/old.json ./probe --baseline {{vars.baseline_dir}}/base.json --baseline-strict e2e/baseline-responses.yml
+    test: |
+      res.code == 0 &&
+      len(filter(split(res.stdout, "\n"), # contains "The response is as the baseline's")) == 2 &&
+      !(res.stdout contains "differs from the baseline")
+    echo: "{{res.stdout}}"
+  - name: baseline-responses.yml tells what changed, and fails with --baseline-strict
+    uses: shell
+    with:
+      cmd: |
+        dir={{vars.baseline_dir}}
+        ACCOUNT="$dir/new.json" ./probe --baseline "$dir/base.json" --baseline-strict --report json="$dir/r.json",markdown="$dir/r.md" e2e/baseline-responses.yml
+        code=$?
+        cat "$dir/r.json" "$dir/r.md"
+        exit $code
+    test: |
+      res.code == 1 &&
+      res.stdout contains "The response differs from the baseline's in 2 places:" &&
+      res.stdout contains "res.json.admin changed from false to true" &&
+      res.stdout contains `res.json.role added as "owner"` &&
+      res.stdout contains `"change": "changed from false to true"` &&
+      res.stdout contains "## What Changed Since the Baseline" &&
+      res.stdout contains "1 of 2 responses compared are as the baseline's." &&
       !(res.stdout contains "e2e-hidden-value")
     echo: "{{res.stdout}}"
   - name: mutate.yml writes what each test lets through in the reports
@@ -752,6 +799,22 @@ jobs:
       res.stdout contains "res.body.slideshow.author changed to another string, changed to nil, removed" &&
       res.stdout contains "The test notices each of 18 changes of the fields it reads" &&
       res.stdout contains "It does not read res.headers, res.rawbody, res.status"
+    echo: "{{res.stdout}}"
+  - name: baseline-http.yml records a UUID made anew as volatile, and is as the baseline
+    uses: shell
+    with:
+      cmd: |
+        dir=$(mktemp -d)
+        ./probe --record --report json="$dir/base.json" e2e/baseline-http.yml >/dev/null &&
+          ./probe --baseline "$dir/base.json" --baseline-strict e2e/baseline-http.yml &&
+          cat "$dir/base.json"
+        code=$?
+        rm -rf "$dir"
+        exit $code
+    test: |
+      res.code == 0 &&
+      res.stdout contains "The response is as the baseline's" &&
+      res.stdout contains `"res.body.uuid"`
     echo: "{{res.stdout}}"
   - name: Stop HTTP server
     uses: shell
