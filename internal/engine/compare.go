@@ -3,11 +3,13 @@ package engine
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"maps"
 	"slices"
-	"strconv"
+	"strings"
 
 	"github.com/mozership/probe/internal/difference"
+	"github.com/mozership/probe/internal/jsonutil"
 	"github.com/mozership/probe/internal/mask"
 	"github.com/mozership/probe/internal/outcome"
 	"github.com/mozership/probe/internal/report"
@@ -141,7 +143,15 @@ func recordedKeys(res map[string]any, m *mask.Masker) (map[string]any, []string)
 // in the types JSON reads back, so that a value an action returned in a
 // type of its own, such as []map[string]any, is hidden as any other.
 func responseForm(res map[string]any) map[string]any {
-	safe := jsonSafeMap(withoutStdoutRead(res))
+	res = withoutStdoutRead(res)
+	// A JSON body was read with its numbers as float64: it is read again
+	// from res.rawbody, the text it was read from, so that a whole number
+	// past 2^53 is exact.
+	if exact, ok := exactJSON(res["rawbody"]); ok && sameJSON(jsonutil.Decode(res["rawbody"].(string)), res["body"]) {
+		res = maps.Clone(res)
+		res["body"] = exact
+	}
+	safe := jsonSafeMap(res)
 	if out, ok := normalJSON(safe).(map[string]any); ok {
 		return out
 	}
@@ -151,13 +161,39 @@ func responseForm(res map[string]any) map[string]any {
 // withoutStdoutRead returns res without stdout when res.json is stdout
 // read as JSON, as ReadActionResult reads it; res itself otherwise.
 func withoutStdoutRead(res map[string]any) map[string]any {
-	read, ok := decodeStdoutJSON(res["stdout"])
-	if !ok || !sameJSON(read, res["json"]) {
-		return res
+	// stdout is res.json read exactly, as an action that gives res.json
+	// of its own with whole numbers exact holds it, or read with numbers
+	// as float64, as ReadActionResult reads it. In both, res.json is read
+	// again from stdout, so that a whole number past 2^53 is exact.
+	exact, exactOK := exactJSON(res["stdout"])
+	if !exactOK || !sameJSON(exact, res["json"]) {
+		read, ok := decodeStdoutJSON(res["stdout"])
+		if !ok || !sameJSON(read, res["json"]) {
+			return res
+		}
 	}
 	out := maps.Clone(res)
 	delete(out, "stdout")
+	if exactOK {
+		out["json"] = exact
+	}
 	return out
+}
+
+// exactJSON reads v, text that is a JSON object or list and nothing more,
+// as normalJSON reads a value back: whole numbers past 2^53 exact.
+func exactJSON(v any) (any, bool) {
+	s, ok := v.(string)
+	if !ok || !jsonutil.LooksLikeJSON(s) {
+		return nil, false
+	}
+	d := json.NewDecoder(strings.NewReader(s))
+	d.UseNumber()
+	var out any
+	if d.Decode(&out) != nil || d.Decode(new(any)) != io.EOF {
+		return nil, false
+	}
+	return numbersRead(out), true
 }
 
 // maskedPlaces returns the places paths, which the baseline recorded, as
@@ -272,8 +308,9 @@ func normalJSON(v any) any {
 }
 
 // numbersRead returns v, read with json.Number, with each number as a
-// float64, a whole one past 2^53 as an int64 or a uint64, and one too
-// large for any as its text.
+// float64, but a whole one past 2^53 exact: as an int64 or a uint64, or as
+// a json.Number of its digits past those, and one too large for a float64
+// otherwise as its text.
 func numbersRead(v any) any {
 	switch val := v.(type) {
 	case map[string]any:
@@ -285,14 +322,17 @@ func numbersRead(v any) any {
 			val[i] = numbersRead(e)
 		}
 	case json.Number:
-		// A whole number past 2^53 is kept as it is written, so that a
-		// secret it is is hidden whatever a float64 would make of it.
-		const exact = 1 << 53
-		if i, err := val.Int64(); err == nil && (i > exact || i < -exact) {
-			return i
-		}
-		if u, err := strconv.ParseUint(val.String(), 10, 64); err == nil && u > exact {
-			return u
+		// A whole number past 2^53, however it is written, such as
+		// 9007199254740993.0 or 1e30, is kept exact, so that it is told
+		// apart from its neighbours, and a secret it is is hidden.
+		if n, ok := jsonutil.LargeWhole(val.String()); ok {
+			switch {
+			case n.IsInt64():
+				return n.Int64()
+			case n.IsUint64():
+				return n.Uint64()
+			}
+			return json.Number(n.String())
 		}
 		if f, err := val.Float64(); err == nil {
 			return f

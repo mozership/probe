@@ -1,6 +1,7 @@
 package difference
 
 import (
+	"encoding/json"
 	"math"
 	"slices"
 	"strings"
@@ -144,5 +145,26 @@ func TestFind_NegativeZero(t *testing.T) {
 	now := map[string]any{"n": 0, "l": []any{0}}
 	if got := Find(base, now, nil); len(got) != 0 {
 		t.Errorf("Find() = %v, want none: -0 is 0", got)
+	}
+}
+
+func TestFind_LargeWholeNumbers(t *testing.T) {
+	base := map[string]any{"json": map[string]any{"id": json.Number("9007199254740992"), "code": 200.0}}
+	now := map[string]any{"json": map[string]any{"id": int64(9007199254740993), "code": int64(200)}}
+	got := Find(base, now, nil)
+	if len(got) != 1 || got[0].Path != "res.json.id" || got[0].Change != "changed from 9007199254740992 to 9007199254740993" {
+		t.Errorf("Find = %v, want the id changed alone", got)
+	}
+	now["json"].(map[string]any)["id"] = uint64(9007199254740992)
+	if got := Find(base, now, nil); len(got) != 0 {
+		t.Errorf("Find = %v, want none", got)
+	}
+}
+
+func TestFind_StdoutWithMoreAfterJSON(t *testing.T) {
+	base := map[string]any{"stdout": "{\"id\":1}\nlog before", "json": map[string]any{"id": 1.0}}
+	now := map[string]any{"stdout": "{\"id\":1}\nlog after", "json": map[string]any{"id": 1.0}}
+	if got := Find(base, now, nil); len(got) != 1 || got[0].Path != "res.stdout" {
+		t.Errorf("Find = %v, want res.stdout", got)
 	}
 }

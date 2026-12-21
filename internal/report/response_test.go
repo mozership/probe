@@ -1,6 +1,9 @@
 package report
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -68,5 +71,30 @@ func TestReport_WriteJSON_EmptyResponse(t *testing.T) {
 	}
 	if n := strings.Count(b.String(), `"response"`); n != 1 {
 		t.Errorf("report = %s, want the empty response kept and no other", b.String())
+	}
+}
+
+func TestRead_LargeWholeNumbers(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "r.json")
+	if err := os.WriteFile(path, []byte(`{"started_at":"2026-01-01T00:00:00Z","jobs":[{"id":"j","steps":[{"id":"s","response":{"json":{"id":9007199254740993}}}]}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, err := ReadBaseline(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := fmt.Sprint(r.Jobs[0].Steps[0].Response["json"].(map[string]any)["id"])
+	if got != "9007199254740993" {
+		t.Errorf("id = %s, want it as written", got)
+	}
+}
+
+func TestReadBaseline_MoreAfterReport(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "r.json")
+	if err := os.WriteFile(path, []byte(`{"started_at":"2026-01-01T00:00:00Z"} garbage`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadBaseline(path); err == nil {
+		t.Error("ReadBaseline accepted a report with more after it")
 	}
 }

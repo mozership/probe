@@ -2,12 +2,15 @@ package mask
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"math"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/mozership/probe/internal/jsonutil"
 )
 
 // Learn registers the values of credential headers and parameters found
@@ -211,6 +214,18 @@ func numberForms(v any) ([]string, bool) {
 		f = float64(n)
 	case float64:
 		f = n
+	case json.Number:
+		// Read as it is written, as a report is read back. A whole number
+		// past 2^53 is a secret's digits however it is written, which a
+		// float64 does not keep.
+		if w, ok := jsonutil.LargeWhole(n.String()); ok {
+			return []string{w.String(), n.String()}, true
+		}
+		g, err := n.Float64()
+		if err != nil {
+			return []string{n.String()}, true
+		}
+		f = g
 	default:
 		return nil, false
 	}

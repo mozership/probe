@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/mozership/probe/internal/difference"
+	"github.com/mozership/probe/internal/jsonutil"
 	"github.com/mozership/probe/internal/mask"
 	"github.com/mozership/probe/internal/outcome"
 	"github.com/mozership/probe/internal/report"
@@ -485,5 +486,71 @@ func TestRecorded_NumericSecretPast2To53(t *testing.T) {
 		if strings.Contains(string(got), tt.secret[:10]) || !strings.Contains(string(got), `"n":5`) {
 			t.Errorf("recorded = %s, want %s hidden", got, tt.secret)
 		}
+	}
+}
+
+func TestCompareResponses_LargeIDsReadFromText(t *testing.T) {
+	// A body and stdout read as ReadActionResult reads them, with numbers
+	// as float64: ids past 2^53 that differ by one are told apart.
+	read := func(id string) map[string]any {
+		text := `{"id":` + id + `}`
+		return map[string]any{
+			"rawbody": text, "body": jsonutil.Decode(text),
+			"stdout": text, "json": jsonutil.Decode(text),
+		}
+	}
+	base := &report.Report{Jobs: []report.Job{{ID: "j", Steps: []report.Step{
+		{ID: "s", Response: recorded(read("9007199254740992"), nil)},
+	}}}}
+	jr := &outcome.Job{JobID: "j", StepResults: []outcome.Step{{ID: "s", Response: read("9007199254740993")}}}
+	compareResponses(jr, base, nil, nil)
+	var paths []string
+	for _, d := range jr.StepResults[0].Differences {
+		paths = append(paths, d.Path)
+	}
+	if !slices.Equal(paths, []string{"res.body.id", "res.json.id"}) {
+		t.Errorf("differences = %v, want res.body.id and res.json.id", jr.StepResults[0].Differences)
+	}
+}
+
+func TestCompareResponses_LargeWholeNumbersWritten(t *testing.T) {
+	// Whole numbers past 2^53 however written, past uint64 too.
+	for _, tt := range [][2]string{
+		{"9007199254740992.0", "9007199254740993.0"},
+		{"9.007199254740992e15", "9.007199254740993e15"},
+		{"100000000000000000000000000000", "100000000000000000000000000001"},
+	} {
+		read := func(id string) map[string]any {
+			text := `{"id":` + id + `}`
+			return map[string]any{"rawbody": text, "body": jsonutil.Decode(text)}
+		}
+		base := &report.Report{Jobs: []report.Job{{ID: "j", Steps: []report.Step{
+			{ID: "s", Response: recorded(read(tt[0]), nil)},
+		}}}}
+		jr := &outcome.Job{JobID: "j", StepResults: []outcome.Step{{ID: "s", Response: read(tt[1])}}}
+		compareResponses(jr, base, nil, nil)
+		if d := jr.StepResults[0].Differences; len(d) != 1 || d[0].Path != "res.body.id" {
+			t.Errorf("%s → %s: differences = %v, want res.body.id", tt[0], tt[1], d)
+		}
+		// The same number written otherwise is the same.
+		jr = &outcome.Job{JobID: "j", StepResults: []outcome.Step{{ID: "s", Response: read(tt[0])}}}
+		compareResponses(jr, base, nil, nil)
+		if d := jr.StepResults[0].Differences; len(d) != 0 {
+			t.Errorf("%s: differences = %v, want none", tt[0], d)
+		}
+	}
+}
+
+func TestWithoutStdoutRead_ExactJSONGiven(t *testing.T) {
+	// An action gave res.json exact, and stdout writes the number otherwise.
+	res := map[string]any{"stdout": `{"id":1.000000000000000128e18}`, "json": map[string]any{"id": int64(1000000000000000128)}}
+	out := withoutStdoutRead(res)
+	if _, ok := out["stdout"]; ok {
+		t.Errorf("withoutStdoutRead = %v, want stdout left out", out)
+	}
+	m := mask.New([]string{"ID"}, map[string]string{"ID": "1000000000000000128"})
+	got, _ := json.Marshal(recorded(res, m))
+	if strings.Contains(string(got), "1000000000000000128") || strings.Contains(string(got), "e18") {
+		t.Errorf("recorded = %s, want the secret hidden", got)
 	}
 }
