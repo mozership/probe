@@ -447,3 +447,18 @@ func TestCompareResponses_BaselineKeptStdoutNumericSecret(t *testing.T) {
 		t.Errorf("differences = %v, want none", d)
 	}
 }
+
+func TestCompareResponses_BaselineKeptStdoutSecretKey(t *testing.T) {
+	// A short secret that is a key, hidden in res.json and not in stdout.
+	m := mask.New([]string{"PIN"}, map[string]string{"PIN": "123"})
+	base := &report.Report{Jobs: []report.Job{{ID: "j", Steps: []report.Step{
+		{ID: "s", Response: map[string]any{"stdout": `{"123":"v"}`, "json": map[string]any{"<secret:PIN>": "v"}}},
+	}}}}
+	jr := &outcome.Job{JobID: "j", StepResults: []outcome.Step{
+		{ID: "s", Response: map[string]any{"stdout": `{"123":"v"}`, "json": map[string]any{"123": "v"}}},
+	}}
+	compareResponses(jr, base, nil, m)
+	if d := jr.StepResults[0].Differences; len(d) != 0 {
+		t.Errorf("differences = %v, want none", d)
+	}
+}

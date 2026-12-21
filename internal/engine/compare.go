@@ -48,7 +48,7 @@ func compareResponses(jr *outcome.Job, base *report.Report, prior *outcome.Run, 
 			// Keys hidden as the same are not told apart: which is which
 			// can change as the credentials do.
 			skip := slices.Concat(maskedPlaces(b.Volatile, place), baseSame, nowSame)
-			if oneKeptStdout(hidden, now) {
+			if oneKeptStdout(hidden, now, m) {
 				// One kept the stdout its res.json was read from and the
 				// other did not, as they were told apart otherwise, such
 				// as with a secret hidden in each its own way.
@@ -189,23 +189,28 @@ func sameJSON(a, b any) bool {
 // res.json was read from and the other did not: the stdout that was kept
 // reads as that res.json, but for the strings a secret was hidden in, as
 // one hidden in the text of stdout is hidden otherwise than in a value.
-func oneKeptStdout(base, now map[string]any) bool {
+func oneKeptStdout(base, now map[string]any, m *mask.Masker) bool {
 	_, bs := base["stdout"]
 	_, ns := now["stdout"]
 	switch {
 	case bs && !ns:
-		return readsAsHidden(base["stdout"], base["json"])
+		return readsAsHidden(base["stdout"], base["json"], m)
 	case ns && !bs:
-		return readsAsHidden(now["stdout"], now["json"])
+		return readsAsHidden(now["stdout"], now["json"], m)
 	}
 	return false
 }
 
-// readsAsHidden reports whether stdout reads as JSON that is json, a string
-// of either that holds a secret hidden standing for any.
-func readsAsHidden(stdout, json any) bool {
+// readsAsHidden reports whether stdout reads as JSON that is json, hidden
+// with m as res.json is, keys too, a string of either that holds a secret
+// hidden standing for any.
+func readsAsHidden(stdout, json any, m *mask.Masker) bool {
 	read, ok := decodeStdoutJSON(stdout)
-	return ok && json != nil && sameButHidden(normalJSON(read), normalJSON(json))
+	if !ok || json == nil {
+		return false
+	}
+	hidden := m.Response(map[string]any{"json": normalJSON(read)})["json"]
+	return sameButHidden(hidden, normalJSON(json))
 }
 
 func sameButHidden(a, b any) bool {
