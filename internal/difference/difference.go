@@ -4,9 +4,11 @@
 package difference
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"maps"
+	"math/big"
 	"reflect"
 	"slices"
 	"strconv"
@@ -159,8 +161,8 @@ func readAsJSON(res map[string]any, k, as string) bool {
 	if !ok {
 		return false
 	}
-	var v any
-	if err := json.Unmarshal([]byte(text), &v); err != nil {
+	v, err := decode([]byte(text))
+	if err != nil {
 		return false
 	}
 	return equal(v, read)
@@ -191,6 +193,8 @@ func describe(v any) string {
 		return strconv.FormatFloat(v, 'f', -1, 64)
 	case bool:
 		return strconv.FormatBool(v)
+	case wholeNumber:
+		return string(v)
 	case map[string]any:
 		return "an object"
 	case []any:
@@ -207,17 +211,62 @@ func items(n int) string {
 }
 
 // normalize returns v as JSON would decode it, so that a response an action
-// returned compares with one read from a report: a number is a float64, a
-// map of another type a map[string]any. One that cannot be written as JSON
+// returned compares with one read from a report: a number is a float64, but
+// a whole one past 2^53 its digits, a map of another type a map[string]any. One that cannot be written as JSON
 // is kept as it is.
 func normalize(v map[string]any) map[string]any {
 	data, err := json.Marshal(v)
 	if err != nil {
 		return v
 	}
-	var out map[string]any
-	if err := json.Unmarshal(data, &out); err != nil {
+	out, err := decode(data)
+	if err != nil {
 		return v
 	}
-	return out
+	if m, ok := out.(map[string]any); ok {
+		return m
+	}
+	return v
+}
+
+// wholeNumber is a whole number past 2^53, which a float64 does not hold
+// exactly, as its digits: two such numbers that differ are told apart.
+type wholeNumber string
+
+// decode reads data as JSON as normalize returns it: each number as a
+// float64, but a whole one past 2^53 as a wholeNumber.
+func decode(data []byte) (any, error) {
+	d := json.NewDecoder(bytes.NewReader(data))
+	d.UseNumber()
+	var v any
+	if err := d.Decode(&v); err != nil {
+		return nil, err
+	}
+	return numbers(v), nil
+}
+
+func numbers(v any) any {
+	switch val := v.(type) {
+	case map[string]any:
+		for k, e := range val {
+			val[k] = numbers(e)
+		}
+	case []any:
+		for i, e := range val {
+			val[i] = numbers(e)
+		}
+	case json.Number:
+		var r big.Rat
+		if _, ok := r.SetString(val.String()); ok && r.IsInt() {
+			if n := r.Num(); n.CmpAbs(big.NewInt(1<<53)) > 0 {
+				return wholeNumber(n.String())
+			}
+		}
+		f, err := val.Float64()
+		if err != nil {
+			return val.String()
+		}
+		return f
+	}
+	return v
 }

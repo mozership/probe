@@ -1,6 +1,7 @@
 package report
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -26,8 +27,12 @@ func Read(path string) (*Report, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to read report: %w", err)
 	}
+	// Numbers a response recorded are read as they are written, so that a
+	// whole one past 2^53, such as an id, is not rounded to another.
+	d := json.NewDecoder(bytes.NewReader(data))
+	d.UseNumber()
 	var r Report
-	if err := json.Unmarshal(data, &r); err != nil {
+	if err := d.Decode(&r); err != nil {
 		return nil, fmt.Errorf("failed to parse report %s: %w", path, err)
 	}
 	return &r, nil

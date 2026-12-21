@@ -2,6 +2,7 @@ package mask
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"math"
 	"net/url"
@@ -211,6 +212,13 @@ func numberForms(v any) ([]string, bool) {
 		f = float64(n)
 	case float64:
 		f = n
+	case json.Number:
+		// Read as it is written, as a report is read back.
+		g, err := n.Float64()
+		if err != nil {
+			return []string{n.String()}, true
+		}
+		f = g
 	default:
 		return nil, false
 	}

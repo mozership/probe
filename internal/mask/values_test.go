@@ -1,6 +1,7 @@
 package mask
 
 import (
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"slices"
@@ -277,5 +278,13 @@ func TestMasker_Response_NumericSecret(t *testing.T) {
 	got := fmt.Sprint(m.Response(map[string]any{"json": []any{123.0, int64(123456789), 123456789.0, 42.0}}))
 	if strings.Contains(got, "123") || !strings.Contains(got, "42") {
 		t.Errorf("Response = %s, want both numeric secrets hidden", got)
+	}
+}
+
+func TestMasker_Response_NumberAsWritten(t *testing.T) {
+	m := New([]string{"PIN"}, map[string]string{"PIN": "123456"})
+	got := fmt.Sprint(m.Response(map[string]any{"json": []any{json.Number("123456")}}))
+	if strings.Contains(got, "123456") {
+		t.Errorf("Response = %s, want the secret read from a report hidden", got)
 	}
 }
