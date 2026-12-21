@@ -33,7 +33,7 @@ type Difference struct {
 // skipped are the fields of a result that are not the response, or that
 // another field holds as well: what Probe itself reads of it, and the text
 // of a JSON body, which is res.body read.
-var skipped = map[string]bool{"report": true, "notes": true, "dump": true, "rawbody": true}
+var skipped = map[string]bool{"report": true, "notes": true, "dump": true}
 
 // readAs are the fields whose text another field holds read as JSON, when
 // it has it: stdout of JSON is res.json too.
@@ -109,6 +109,13 @@ func (f *finder) object(parts []respath.Part, base, now map[string]any, depth in
 			continue
 		}
 		if as, ok := readAs[k]; ok && depth == 0 && readAsJSON(base, k, as) && readAsJSON(now, k, as) {
+			continue
+		}
+		// rawbody is the text of a JSON body, which res.body holds read
+		// and is compared as. It is left out on a side where it is not
+		// there, as a run records it, or where res.body is it read; the
+		// text of a body JSON could not read is compared.
+		if depth == 0 && k == "rawbody" && rawbodyRead(base) && rawbodyRead(now) {
 			continue
 		}
 		at := append(slices.Clone(parts), respath.Key(k))
@@ -272,4 +279,13 @@ func numbers(v any) any {
 		return f
 	}
 	return v
+}
+
+// rawbodyRead reports whether res has no rawbody, or one that res.body is
+// read from.
+func rawbodyRead(res map[string]any) bool {
+	if _, ok := res["rawbody"]; !ok {
+		return true
+	}
+	return readAsJSON(res, "rawbody", "body")
 }

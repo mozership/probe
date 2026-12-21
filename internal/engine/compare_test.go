@@ -589,3 +589,12 @@ func TestJSONSafe_TypedNested(t *testing.T) {
 		t.Errorf("masked = %s, want the secret hidden", got)
 	}
 }
+
+func TestRecorded_FractionalSecret(t *testing.T) {
+	m := mask.New([]string{"PIN"}, map[string]string{"PIN": "0.1234567890123456789"})
+	text := `{"pin":0.1234567890123456789,"n":0.5}`
+	got, _ := json.Marshal(recorded(map[string]any{"rawbody": text, "body": jsonutil.Decode(text)}, m))
+	if strings.Contains(string(got), "0.12345") || !strings.Contains(string(got), "0.5") {
+		t.Errorf("recorded = %s, want the secret hidden", got)
+	}
+}
