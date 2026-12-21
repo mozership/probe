@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -140,5 +141,41 @@ func TestCompareResponses_IterationPlaces(t *testing.T) {
 	}
 	if st := jr.StepResults[1]; !st.Compared || len(st.Differences) != 0 || st.Volatile != nil {
 		t.Errorf("second: compared %t, differences %v, volatile %v, want as the baseline's", st.Compared, st.Differences, st.Volatile)
+	}
+}
+
+func TestCompareResponses_NotJSON(t *testing.T) {
+	// A value JSON cannot hold is compared as the report records it, and
+	// the rest of the response as it is.
+	base := &report.Report{Jobs: []report.Job{{ID: "j", Steps: []report.Step{
+		{ID: "s", Response: jsonSafeMap(map[string]any{"code": 200.0, "x": math.NaN()})},
+	}}}}
+	jr := &outcome.Job{JobID: "j", StepResults: []outcome.Step{
+		{ID: "s", Response: map[string]any{"code": int64(200), "x": math.NaN()}},
+	}}
+	compareResponses(jr, base, nil, nil)
+	if st := jr.StepResults[0]; !st.Compared || len(st.Differences) != 0 {
+		t.Errorf("compared %t, differences %v, want as the baseline's", st.Compared, st.Differences)
+	}
+}
+
+func TestCompareAllResponses_LaterCredential(t *testing.T) {
+	// A credential the masker learns after the job was compared is masked
+	// in what the comparison of the whole run tells.
+	token := "tok-" + strings.Repeat("y", 80)
+	base := &report.Report{Jobs: []report.Job{{ID: "j", Steps: []report.Step{
+		{ID: "s", Response: map[string]any{"token": "<redacted>"}},
+	}}}}
+	rs := outcome.New()
+	rs.Jobs["j"] = &outcome.Job{JobID: "j", StepResults: []outcome.Step{{ID: "s", Response: map[string]any{"token": token}}}}
+	m := mask.New(nil, nil)
+	compareResponses(rs.Jobs["j"], base, nil, m)
+	if len(rs.Jobs["j"].StepResults[0].Differences) == 0 {
+		t.Fatal("no difference before the credential is known")
+	}
+	m.Learn(map[string]any{"headers": map[string]any{"Authorization": "Bearer " + token}})
+	compareAllResponses(rs, base, nil, m)
+	if d := rs.Jobs["j"].StepResults[0].Differences; len(d) != 0 {
+		t.Errorf("differences = %v, want none once the credential is masked", d)
 	}
 }

@@ -187,8 +187,9 @@ func (r *workflowRun) execute() error {
 		return err
 	}
 
-	differs := responsesDiffer(ctx.Outcome)
 	reporter.Finish(ctx.Outcome)
+	compareAllResponses(ctx.Outcome, r.config.Baseline, r.prior, r.printer().Masker())
+	differs := responsesDiffer(ctx.Outcome)
 	r.given = r.evalOutputs(vars, ctx.Outcome)
 	r.finishedAt = time.Now()
 	r.outcome = ctx.Outcome

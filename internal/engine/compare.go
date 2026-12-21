@@ -28,14 +28,28 @@ func compareResponses(jr *outcome.Job, base *report.Report, prior *outcome.Run, 
 		if st.Response == nil {
 			continue
 		}
-		now := m.Map(st.Response)
+		// As the report records them: made safe for JSON, then masked.
+		now := m.Map(jsonSafeMap(st.Response))
 		if p != nil {
-			st.Volatile = difference.Volatile(m.Map(p), now)
+			st.Volatile = difference.Volatile(m.Map(jsonSafeMap(p)), now)
 		}
 		if b != nil && b.Response != nil {
 			st.Compared = true
 			st.Differences = difference.Find(b.Response, now, b.Volatile)
 		}
+	}
+}
+
+// compareAllResponses compares the responses of every job of rs again,
+// once the run is over and the masker knows each credential the run came
+// to hold: a job is compared as it ends, for its block of the report, when
+// a credential a later job learns may not be known yet. What the report
+// files record, and whether the run differs, are of this comparison.
+func compareAllResponses(rs *outcome.Run, base *report.Report, prior *outcome.Run, m *mask.Masker) {
+	for _, jr := range rs.Jobs {
+		jr.Mu.Lock()
+		compareResponses(jr, base, prior, m)
+		jr.Mu.Unlock()
 	}
 }
 
