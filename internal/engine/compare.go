@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"encoding/json"
 	"maps"
 	"slices"
@@ -208,6 +209,13 @@ func readsAsHidden(stdout, json any) bool {
 }
 
 func sameButHidden(a, b any) bool {
+	// A secret hidden stands for any value, a number too.
+	if s, ok := a.(string); ok && mask.Hides(s) {
+		return true
+	}
+	if s, ok := b.(string); ok && mask.Hides(s) {
+		return true
+	}
 	switch av := a.(type) {
 	case map[string]any:
 		bv, ok := b.(map[string]any)
@@ -233,25 +241,47 @@ func sameButHidden(a, b any) bool {
 		}
 		return true
 	case string:
-		if bv, ok := b.(string); ok && (av == bv || mask.Hides(av) || mask.Hides(bv)) {
-			return true
-		}
-		return false
+		bv, ok := b.(string)
+		return ok && av == bv
 	}
 	return sameJSON(a, b)
 }
 
 // normalJSON returns v as JSON reads it back: objects as map[string]any,
-// lists as []any and numbers as float64, whatever types v holds them in.
-// v is returned as it is when JSON cannot write it.
+// lists as []any and numbers as float64, whatever types v holds them in. A
+// number too large for a float64 is held as the text it is written as. v
+// is returned as it is when JSON cannot write it.
 func normalJSON(v any) any {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return v
 	}
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.UseNumber()
 	var out any
-	if json.Unmarshal(b, &out) != nil {
+	if d.Decode(&out) != nil {
 		return v
 	}
-	return out
+	return numbersRead(out)
+}
+
+// numbersRead returns v, read with json.Number, with each number as a
+// float64, or as its text when a float64 cannot hold it.
+func numbersRead(v any) any {
+	switch val := v.(type) {
+	case map[string]any:
+		for k, e := range val {
+			val[k] = numbersRead(e)
+		}
+	case []any:
+		for i, e := range val {
+			val[i] = numbersRead(e)
+		}
+	case json.Number:
+		if f, err := val.Float64(); err == nil {
+			return f
+		}
+		return val.String()
+	}
+	return v
 }

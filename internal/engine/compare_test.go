@@ -420,3 +420,30 @@ func TestRecorded_TypedContainers(t *testing.T) {
 		t.Errorf("recorded = %s, want the token hidden", got)
 	}
 }
+
+func TestRecorded_NumberTooLarge(t *testing.T) {
+	// A number no float64 holds does not keep the values beside it from
+	// being hidden.
+	token := "tok-" + strings.Repeat("t", 20)
+	m := mask.New([]string{"TOKEN"}, map[string]string{"TOKEN": token})
+	res := map[string]any{"json": map[string]any{"big": json.Number("1e400"), "items": []map[string]any{{"token": token}}}}
+	got, _ := json.Marshal(recorded(res, m))
+	if strings.Contains(string(got), "tok-") || !strings.Contains(string(got), "1e400") {
+		t.Errorf("recorded = %s, want the token hidden and the number kept", got)
+	}
+}
+
+func TestCompareResponses_BaselineKeptStdoutNumericSecret(t *testing.T) {
+	// A short numeric secret, hidden in res.json and not in stdout.
+	m := mask.New([]string{"PIN"}, map[string]string{"PIN": "123"})
+	base := &report.Report{Jobs: []report.Job{{ID: "j", Steps: []report.Step{
+		{ID: "s", Response: map[string]any{"stdout": `{"pin":123}`, "json": map[string]any{"pin": "<secret:PIN>"}}},
+	}}}}
+	jr := &outcome.Job{JobID: "j", StepResults: []outcome.Step{
+		{ID: "s", Response: map[string]any{"stdout": `{"pin":123}`, "json": map[string]any{"pin": int64(123)}}},
+	}}
+	compareResponses(jr, base, nil, m)
+	if d := jr.StepResults[0].Differences; len(d) != 0 {
+		t.Errorf("differences = %v, want none", d)
+	}
+}
