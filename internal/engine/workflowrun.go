@@ -187,9 +187,11 @@ func (r *workflowRun) execute() error {
 		return err
 	}
 
-	reporter.Finish(ctx.Outcome)
+	// Before the report is finished, which a buffered one is written at,
+	// so that it tells what the report files record.
 	compareAllResponses(ctx.Outcome, r.config.Baseline, r.prior, r.printer().Masker())
 	differs := responsesDiffer(ctx.Outcome)
+	reporter.Finish(ctx.Outcome)
 	r.given = r.evalOutputs(vars, ctx.Outcome)
 	r.finishedAt = time.Now()
 	r.outcome = ctx.Outcome
