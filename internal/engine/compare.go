@@ -2,6 +2,7 @@ package engine
 
 import (
 	"github.com/mozership/probe/internal/difference"
+	"github.com/mozership/probe/internal/mask"
 	"github.com/mozership/probe/internal/outcome"
 	"github.com/mozership/probe/internal/report"
 )
@@ -11,7 +12,11 @@ import (
 // the same id in the job of the same id, and, in a run that records, with
 // the one the run made before it, prior, returned: where those differ is
 // volatile, and recorded so. Callers hold jr.Mu.
-func compareResponses(jr *outcome.Job, base *report.Report, prior *outcome.Run) {
+//
+// The responses are compared masked with m, as the baseline recorded them:
+// a secret is told by no difference, cut or whole, and a place is written
+// with its keys masked, as the recorded response has them.
+func compareResponses(jr *outcome.Job, base *report.Report, prior *outcome.Run, m *mask.Masker) {
 	baseSteps := base.BaselineResponses(jr.JobID)
 	priorSteps := priorResponses(prior, jr.JobID)
 	for i := range jr.StepResults {
@@ -19,12 +24,13 @@ func compareResponses(jr *outcome.Job, base *report.Report, prior *outcome.Run) 
 		if st.Response == nil {
 			continue
 		}
+		now := m.Map(st.Response)
 		if p := priorSteps.next(st.ID); p != nil {
-			st.Volatile = difference.Volatile(p, st.Response)
+			st.Volatile = difference.Volatile(m.Map(p), now)
 		}
 		if b := baseSteps.Next(st.ID); b != nil {
 			st.Compared = true
-			st.Differences = difference.Find(b.Response, st.Response, b.Volatile)
+			st.Differences = difference.Find(b.Response, now, b.Volatile)
 		}
 	}
 }

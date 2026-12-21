@@ -2,9 +2,11 @@ package engine
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/mozership/probe/internal/difference"
+	"github.com/mozership/probe/internal/mask"
 	"github.com/mozership/probe/internal/outcome"
 	"github.com/mozership/probe/internal/report"
 )
@@ -20,7 +22,7 @@ func TestCompareResponses(t *testing.T) {
 		{ID: "added", Response: map[string]any{"code": 0}},
 		{ID: "hidden"},
 	}}
-	compareResponses(jr, base, nil)
+	compareResponses(jr, base, nil, nil)
 	want := []difference.Difference{{Path: "res.body.admin", Change: "changed from false to true"}}
 	if st := jr.StepResults[0]; !st.Compared || !slices.Equal(st.Differences, want) {
 		t.Errorf("get: compared %t, differences %v, want %v", st.Compared, st.Differences, want)
@@ -47,7 +49,7 @@ func TestCompareResponses_Prior(t *testing.T) {
 		{ID: "s", Response: map[string]any{"pid": 2, "stdout": "hi"}},
 		{ID: "s", Response: map[string]any{"pid": 3, "stdout": "b"}},
 	}}
-	compareResponses(jr, nil, prior)
+	compareResponses(jr, nil, prior, nil)
 	// The entries of an iteration, of one id, are matched in order.
 	if got := jr.StepResults[0].Volatile; !slices.Equal(got, []string{"res.pid"}) {
 		t.Errorf("volatile of the first = %v, want [res.pid]", got)
@@ -91,5 +93,27 @@ func TestStep_keptResponse(t *testing.T) {
 		if got := st.keptResponse(jCtx) != nil; got != tt.want {
 			t.Errorf("%s: kept %t, want %t", tt.name, got, tt.want)
 		}
+	}
+}
+
+func TestCompareResponses_Masked(t *testing.T) {
+	// A secret, long or short, is told by no difference: the responses are
+	// compared masked, as the baseline recorded them.
+	long := "s3cr3t-" + strings.Repeat("x", 80)
+	m := mask.New([]string{"LONG", "PIN"}, map[string]string{"LONG": long, "PIN": "1234"})
+	base := &report.Report{Jobs: []report.Job{{ID: "j", Steps: []report.Step{
+		{ID: "s", Response: m.Map(map[string]any{"token": "old", "pin": "0000"})},
+	}}}}
+	jr := &outcome.Job{JobID: "j", StepResults: []outcome.Step{
+		{ID: "s", Response: map[string]any{"token": long, "pin": "1234"}},
+	}}
+	compareResponses(jr, base, nil, m)
+	for _, d := range jr.StepResults[0].Differences {
+		if strings.Contains(d.Change, "s3cr3t") || strings.Contains(d.Change, "1234") {
+			t.Errorf("difference %+v tells a secret", d)
+		}
+	}
+	if len(jr.StepResults[0].Differences) != 2 {
+		t.Errorf("differences = %v, want token and pin changed", jr.StepResults[0].Differences)
 	}
 }
