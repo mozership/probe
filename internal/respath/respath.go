@@ -40,6 +40,53 @@ func String(parts []Part) string {
 	return b.String()
 }
 
+// Parse reads a place as String writes it back into its parts. It reports
+// false when path is not one String writes.
+func Parse(path string) ([]Part, bool) {
+	rest, ok := strings.CutPrefix(path, "res")
+	if !ok {
+		return nil, false
+	}
+	var parts []Part
+	for rest != "" {
+		switch {
+		case rest[0] == '.':
+			end := strings.IndexAny(rest[1:], ".[")
+			if end < 0 {
+				end = len(rest) - 1
+			}
+			k := rest[1 : 1+end]
+			if !isName(k) {
+				return nil, false
+			}
+			parts = append(parts, Key(k))
+			rest = rest[1+end:]
+		case strings.HasPrefix(rest, `["`):
+			q, err := strconv.QuotedPrefix(rest[1:])
+			if err != nil || !strings.HasPrefix(rest[1+len(q):], "]") {
+				return nil, false
+			}
+			k, err := strconv.Unquote(q)
+			if err != nil {
+				return nil, false
+			}
+			parts = append(parts, Key(k))
+			rest = rest[2+len(q):]
+		case rest[0] == '[':
+			end := strings.IndexByte(rest, ']')
+			i, err := strconv.Atoi(rest[1:max(end, 1)])
+			if end < 0 || err != nil || i < 0 {
+				return nil, false
+			}
+			parts = append(parts, Index(i))
+			rest = rest[end+1:]
+		default:
+			return nil, false
+		}
+	}
+	return parts, true
+}
+
 // Within reports whether the place path is at, or is in, the value at
 // outer, both as String writes them: res.body.id is within res.body, and
 // res.bodyx is not.

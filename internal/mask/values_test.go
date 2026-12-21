@@ -193,3 +193,28 @@ func TestMasker_Response(t *testing.T) {
 		t.Error("Response(nil) != nil")
 	}
 }
+
+func TestMasker_Response_ShortKey(t *testing.T) {
+	m := New([]string{"PIN"}, map[string]string{"PIN": "123"})
+	got := m.Response(map[string]any{"json": map[string]any{"123": "v"}})
+	if _, ok := got["json"].(map[string]any)["123"]; ok {
+		t.Errorf("Response = %v, want the short secret key hidden", got)
+	}
+}
+
+func TestMasker_Response_Collisions(t *testing.T) {
+	m := New(nil, nil)
+	m.Learn(map[string]any{"headers": map[string]any{"Authorization": "Bearer tok-aaaaaaaaaaaaaaaaaaaa"}})
+	m.Learn(map[string]any{"headers": map[string]any{"Authorization": "Bearer tok-bbbbbbbbbbbbbbbbbbbb"}})
+	res := map[string]any{"json": map[string]any{"tok-aaaaaaaaaaaaaaaaaaaa": 1.0, "tok-bbbbbbbbbbbbbbbbbbbb": 2.0}}
+	first := fmt.Sprint(m.Response(res))
+	for range 20 {
+		if got := fmt.Sprint(m.Response(res)); got != first {
+			t.Fatalf("Response = %s, then %s, want the same", first, got)
+		}
+	}
+	got := m.Response(res)["json"].(map[string]any)
+	if len(got) != 2 || strings.Contains(first, "tok-") {
+		t.Errorf("Response = %s, want both entries kept, hidden", first)
+	}
+}

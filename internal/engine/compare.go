@@ -8,6 +8,7 @@ import (
 	"github.com/mozership/probe/internal/mask"
 	"github.com/mozership/probe/internal/outcome"
 	"github.com/mozership/probe/internal/report"
+	"github.com/mozership/probe/internal/respath"
 )
 
 // compareResponses compares the response of each step of jr, a job whose
@@ -39,7 +40,7 @@ func compareResponses(jr *outcome.Job, base *report.Report, prior *outcome.Run, 
 			st.Compared = true
 			// The baseline is masked again, for a credential this run
 			// learned that the run recorded did not.
-			st.Differences = difference.Find(m.Response(b.Response), now, b.Volatile)
+			st.Differences = difference.Find(m.Response(withoutStdoutRead(b.Response)), now, maskedPlaces(b.Volatile, m))
 		}
 	}
 }
@@ -121,5 +122,30 @@ func withoutStdoutRead(res map[string]any) map[string]any {
 	}
 	out := maps.Clone(res)
 	delete(out, "stdout")
+	return out
+}
+
+// maskedPlaces returns the places paths with their keys below the top
+// hidden as Response hides them, for the places a baseline recorded to name
+// the keys of its response once it is masked again. A place that cannot be
+// read is kept as it is.
+func maskedPlaces(paths []string, m *mask.Masker) []string {
+	if len(paths) == 0 {
+		return paths
+	}
+	out := make([]string, len(paths))
+	for i, p := range paths {
+		parts, ok := respath.Parse(p)
+		if !ok {
+			out[i] = p
+			continue
+		}
+		for j := 1; j < len(parts); j++ {
+			if !parts[j].List {
+				parts[j].Key = m.Key(parts[j].Key)
+			}
+		}
+		out[i] = respath.String(parts)
+	}
 	return out
 }

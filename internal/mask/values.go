@@ -1,6 +1,11 @@
 package mask
 
-import "strings"
+import (
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+)
 
 // Map returns a copy of a request or response with secret values hidden in
 // every string, and the values of credential headers replaced outright. The
@@ -142,13 +147,39 @@ func (m *Masker) Response(res map[string]any) map[string]any {
 	return out
 }
 
-// keys returns v with the keys of its objects hidden, at any depth.
+// Key returns k, a key of an object in a response, hidden as Response
+// hides it: whole, a secret shorter than those hidden within a text too.
+func (m *Masker) Key(k string) string {
+	return m.leaf(k)
+}
+
+// keys returns v with the keys of its objects hidden, at any depth. Keys
+// that are hidden as the same, such as two credentials learned, are kept
+// apart as the key, then the key and #2, #3 and so on, in the order of
+// their values, so that the same response is hidden the same way.
 func (m *Masker) keys(v any) any {
 	switch val := v.(type) {
 	case map[string]any:
-		out := make(map[string]any, len(val))
+		type entry struct {
+			v     any
+			order string
+		}
+		hidden := make(map[string][]entry, len(val))
 		for k, e := range val {
-			out[m.String(k)] = m.keys(e)
+			mk := m.Key(k)
+			ev := m.keys(e)
+			hidden[mk] = append(hidden[mk], entry{ev, fmt.Sprintf("%#v", ev)})
+		}
+		out := make(map[string]any, len(val))
+		for mk, es := range hidden {
+			sort.Slice(es, func(i, j int) bool { return es[i].order < es[j].order })
+			for i, e := range es {
+				k := mk
+				if i > 0 {
+					k = mk + "#" + strconv.Itoa(i+1)
+				}
+				out[k] = e.v
+			}
 		}
 		return out
 	case []any:

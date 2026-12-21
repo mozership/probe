@@ -259,3 +259,36 @@ func TestRecorded_StdoutRead(t *testing.T) {
 		t.Error("stdout that is not res.json is left out")
 	}
 }
+
+func TestCompareResponses_VolatileUnderSecretKey(t *testing.T) {
+	// A place the baseline recorded as volatile names a key this run hides:
+	// it names it hidden too, and is left out still.
+	key := "keyname" + strings.Repeat("k", 20)
+	m := mask.New([]string{"KEY"}, map[string]string{"KEY": key})
+	base := &report.Report{Jobs: []report.Job{{ID: "j", Steps: []report.Step{
+		{ID: "s", Response: map[string]any{"json": map[string]any{key: map[string]any{"at": 1.0}}}, Volatile: []string{"res.json." + key + ".at"}},
+	}}}}
+	jr := &outcome.Job{JobID: "j", StepResults: []outcome.Step{
+		{ID: "s", Response: map[string]any{"json": map[string]any{key: map[string]any{"at": 2.0}}}},
+	}}
+	compareResponses(jr, base, nil, m)
+	if d := jr.StepResults[0].Differences; len(d) != 0 {
+		t.Errorf("differences = %v, want none", d)
+	}
+}
+
+func TestCompareResponses_StdoutReadInBaseline(t *testing.T) {
+	// A baseline that kept the stdout res.json is read from is compared
+	// without it, as a response is recorded now.
+	out := `{"a":1}`
+	base := &report.Report{Jobs: []report.Job{{ID: "j", Steps: []report.Step{
+		{ID: "s", Response: map[string]any{"stdout": out, "json": map[string]any{"a": 1.0}}},
+	}}}}
+	jr := &outcome.Job{JobID: "j", StepResults: []outcome.Step{
+		{ID: "s", Response: map[string]any{"stdout": out, "json": map[string]any{"a": 1.0}}},
+	}}
+	compareResponses(jr, base, nil, nil)
+	if d := jr.StepResults[0].Differences; len(d) != 0 {
+		t.Errorf("differences = %v, want none", d)
+	}
+}
