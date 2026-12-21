@@ -82,7 +82,9 @@ func (f *finder) add(parts []respath.Part, change string) {
 			return
 		}
 	}
-	if len(parts) == 2 && parts[0].Key == "headers" && !parts[1].List && volatileHeaders[strings.ToLower(parts[1].Key)] {
+	// A header may hold a list of values, as http.Header does, whose items
+	// are within it.
+	if len(parts) >= 2 && parts[0].Key == "headers" && !parts[1].List && volatileHeaders[strings.ToLower(parts[1].Key)] {
 		return
 	}
 	f.out = append(f.out, Difference{Path: path, Change: change})

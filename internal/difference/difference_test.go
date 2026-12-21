@@ -117,3 +117,13 @@ func TestFind_StdoutReadAsJSON(t *testing.T) {
 		t.Errorf("Find() = %v, want res.json removed and res.stdout changed", got)
 	}
 }
+
+func TestFind_HeaderOfValues(t *testing.T) {
+	// The values of a header given as a list, as http.Header gives them.
+	base := map[string]any{"headers": map[string]any{"Date": []any{"10:00"}, "Vary": []any{"Accept"}}}
+	now := map[string]any{"headers": map[string][]string{"Date": {"10:01"}, "Vary": {"Origin"}}}
+	want := []Difference{{`res.headers.Vary[0]`, `changed from "Accept" to "Origin"`}}
+	if got := Find(base, now, nil); !slices.Equal(got, want) {
+		t.Errorf("Find() = %v, want %v", got, want)
+	}
+}
