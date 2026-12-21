@@ -37,3 +37,17 @@ func TestExactFloat(t *testing.T) {
 		}
 	}
 }
+
+func TestRat(t *testing.T) {
+	a, _ := Rat("0.1")
+	for _, s := range []string{"1e-1", "0.10", "1E-1", "+0.1"} {
+		if b, ok := Rat(s); !ok || a.Cmp(b) != 0 {
+			t.Errorf("Rat(%s) = %v, %t, want 1/10", s, b, ok)
+		}
+	}
+	for _, s := range []string{"", "abc", "1/3", "0x10", "0b101", "0o123", "0X1p-2", "1e1000000000", "1_000", "Inf", "NaN", "1e"} {
+		if _, ok := Rat(s); ok {
+			t.Errorf("Rat(%q) = true, want false", s)
+		}
+	}
+}

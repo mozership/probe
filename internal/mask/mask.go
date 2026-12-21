@@ -3,13 +3,18 @@ package mask
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
+	"math"
+	"math/big"
 	"net/url"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"unicode/utf8"
+
+	"github.com/mozership/probe/internal/jsonutil"
 )
 
 // MinLength is the fewest characters a value must have to be masked inside
@@ -35,6 +40,10 @@ type Masker struct {
 	exact    map[string]string // short value -> its label, masked only whole
 	tooShort []string          // declared secrets too short to mask in text
 	learned  []string          // values Learn registered, once each
+	// numeric are the secrets that are numbers, by their values as exact
+	// rationals, so that a number of a response is hidden however it is
+	// written, such as 1e-1 for a secret 0.1.
+	numeric map[string]string
 	// gen counts the changes of the replacer and of exact, by which a
 	// caller that keeps text masked tells whether it would mask it
 	// otherwise now.
@@ -98,6 +107,15 @@ func tooShort(value string) bool {
 func (m *Masker) addLocked(value, label string) bool {
 	if value == "" {
 		return false
+	}
+	if r, ok := jsonutil.Rat(value); ok {
+		if m.numeric == nil {
+			m.numeric = map[string]string{}
+		}
+		if _, exists := m.numeric[r.RatString()]; !exists {
+			m.numeric[r.RatString()] = label
+			m.gen++
+		}
 	}
 	if tooShort(value) {
 		for _, v := range escapedForms(value) {
@@ -237,7 +255,33 @@ func (m *Masker) number(v any) any {
 			return label
 		}
 	}
+	// A secret that is a number is the same number however either is
+	// written.
+	if len(m.numeric) > 0 {
+		if r, ok := ratOf(v); ok {
+			if label, ok := m.numeric[r.RatString()]; ok {
+				return label
+			}
+		}
+	}
 	return v
+}
+
+// ratOf returns the number v exactly.
+func ratOf(v any) (*big.Rat, bool) {
+	switch n := v.(type) {
+	case json.Number:
+		return jsonutil.Rat(n.String())
+	case float64:
+		if math.IsNaN(n) || math.IsInf(n, 0) {
+			return nil, false
+		}
+		// As a float64 is written, which is what a person declares.
+		return jsonutil.Rat(strconv.FormatFloat(n, 'g', -1, 64))
+	case float32:
+		return jsonutil.Rat(strconv.FormatFloat(float64(n), 'g', -1, 32))
+	}
+	return jsonutil.Rat(fmt.Sprint(v))
 }
 
 // leaf hides the secret values in s, a whole value of a request or a

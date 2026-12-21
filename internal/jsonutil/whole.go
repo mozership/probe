@@ -2,6 +2,7 @@ package jsonutil
 
 import (
 	"math/big"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -49,3 +50,30 @@ func ExactFloat(s string, f float64) bool {
 	}
 	return r.Cmp(&g) == 0
 }
+
+// Rat returns the number s, as JSON or a person writes it, exactly, such as
+// 0.1, 1e-1 and 0.10 as the same. It reports false for text that is not a
+// number, and for one whose exponent is past 100, which is not made into a
+// rational that large.
+func Rat(s string) (*big.Rat, bool) {
+	s = strings.TrimSpace(s)
+	if !decimal.MatchString(s) {
+		return nil, false
+	}
+	if i := strings.IndexAny(s, "eE"); i >= 0 {
+		e, err := strconv.Atoi(strings.TrimPrefix(s[i+1:], "+"))
+		if err != nil || e > maxExponent || e < -maxExponent {
+			return nil, false
+		}
+	}
+	var r big.Rat
+	if _, ok := r.SetString(s); !ok {
+		return nil, false
+	}
+	return &r, true
+}
+
+// decimal matches a number written in decimal, as JSON or a person writes
+// it, and nothing else: big.Rat reads 0b101, 0o17, 0x10 and 1/3 as numbers
+// too.
+var decimal = regexp.MustCompile(`^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$`)
