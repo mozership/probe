@@ -36,3 +36,24 @@ func TestWithin(t *testing.T) {
 		}
 	}
 }
+
+func TestParse(t *testing.T) {
+	for _, parts := range [][]Part{
+		nil,
+		{Key("body")},
+		{Key("json"), Key("items"), Index(0), Key("id")},
+		{Key("headers"), Key("content-type"), Index(12)},
+		{Key("json"), Key(`a "b" [c].d`), Key("")},
+	} {
+		s := String(parts)
+		got, ok := Parse(s)
+		if !ok || String(got) != s || len(got) != len(parts) {
+			t.Errorf("Parse(%q) = %v, %t, want %v", s, got, ok, parts)
+		}
+	}
+	for _, s := range []string{"", "req.body", "res.", "res[", "res[x]", `res["a"`, "res.1a", "res[-1]", "res.a b"} {
+		if got, ok := Parse(s); ok {
+			t.Errorf("Parse(%q) = %v, want false", s, got)
+		}
+	}
+}

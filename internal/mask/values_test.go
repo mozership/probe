@@ -3,7 +3,10 @@ package mask
 import (
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
+
+	"github.com/mozership/probe/internal/respath"
 )
 
 func TestMasker_Map(t *testing.T) {
@@ -174,5 +177,82 @@ func TestMasker_ValueOfStringMapAsMap(t *testing.T) {
 	}
 	if got, want := m.Value(strs), any(m.Map(anys)); !reflect.DeepEqual(got, want) {
 		t.Errorf("Value() = %v, want %v as Map gives", got, want)
+	}
+}
+
+func TestMasker_Response(t *testing.T) {
+	m := New([]string{"KEY"}, map[string]string{"KEY": "key-0123456789"})
+	got := m.Response(map[string]any{
+		"json": map[string]any{"key-0123456789": []any{map[string]any{"key-0123456789": "v"}}},
+	})
+	if strings.Contains(fmt.Sprint(got), "key-0123456789") {
+		t.Errorf("Response = %v, want the key masked at every depth", got)
+	}
+	if _, ok := got["json"]; !ok {
+		t.Errorf("Response = %v, want the top-level key kept", got)
+	}
+	if m.Response(nil) != nil {
+		t.Error("Response(nil) != nil")
+	}
+}
+
+func TestMasker_Response_ShortKey(t *testing.T) {
+	m := New([]string{"PIN"}, map[string]string{"PIN": "123"})
+	got := m.Response(map[string]any{"json": map[string]any{"123": "v"}})
+	if _, ok := got["json"].(map[string]any)["123"]; ok {
+		t.Errorf("Response = %v, want the short secret key hidden", got)
+	}
+}
+
+func TestMasker_Response_Collisions(t *testing.T) {
+	m := New(nil, nil)
+	m.Learn(map[string]any{"headers": map[string]any{"Authorization": "Bearer tok-aaaaaaaaaaaaaaaaaaaa"}})
+	m.Learn(map[string]any{"headers": map[string]any{"Authorization": "Bearer tok-bbbbbbbbbbbbbbbbbbbb"}})
+	res := map[string]any{"json": map[string]any{"tok-aaaaaaaaaaaaaaaaaaaa": 1.0, "tok-bbbbbbbbbbbbbbbbbbbb": 2.0}}
+	first := fmt.Sprint(m.Response(res))
+	for range 20 {
+		if got := fmt.Sprint(m.Response(res)); got != first {
+			t.Fatalf("Response = %s, then %s, want the same", first, got)
+		}
+	}
+	got := m.Response(res)["json"].(map[string]any)
+	if len(got) != 2 || strings.Contains(first, "tok-") {
+		t.Errorf("Response = %s, want both entries kept, hidden", first)
+	}
+}
+
+func TestMasker_Response_LiteralSuffix(t *testing.T) {
+	// A key the object has as it is hidden is not taken by one made apart.
+	m := New(nil, nil)
+	m.Learn(map[string]any{"headers": map[string]any{"Authorization": "Bearer tok-aaaaaaaaaaaaaaaaaaaa"}})
+	m.Learn(map[string]any{"headers": map[string]any{"Authorization": "Bearer tok-bbbbbbbbbbbbbbbbbbbb"}})
+	res := map[string]any{"json": map[string]any{"tok-aaaaaaaaaaaaaaaaaaaa": 1.0, "tok-bbbbbbbbbbbbbbbbbbbb": 2.0, "<redacted>#2": 3.0}}
+	first := fmt.Sprint(m.Response(res))
+	for range 20 {
+		if got := m.Response(res)["json"].(map[string]any); len(got) != 3 || fmt.Sprint(m.Response(res)) != first {
+			t.Fatalf("Response = %v, want three entries, the same each time", got)
+		}
+	}
+	if got := m.Response(res)["json"].(map[string]any)["<redacted>#2"]; got != 3.0 {
+		t.Errorf("<redacted>#2 = %v, want the literal key's value", got)
+	}
+}
+
+func TestMasker_ResponseKeys(t *testing.T) {
+	m := New(nil, nil)
+	m.Learn(map[string]any{"headers": map[string]any{"Authorization": "Bearer tok-aaaaaaaaaaaaaaaaaaaa"}})
+	m.Learn(map[string]any{"headers": map[string]any{"Authorization": "Bearer tok-bbbbbbbbbbbbbbbbbbbb"}})
+	res := map[string]any{"json": map[string]any{
+		"tok-aaaaaaaaaaaaaaaaaaaa": map[string]any{"at": 1.0},
+		"tok-bbbbbbbbbbbbbbbbbbbb": map[string]any{"at": 2.0},
+	}}
+	out, place := m.ResponseKeys(res)
+	for _, k := range []string{"tok-aaaaaaaaaaaaaaaaaaaa", "tok-bbbbbbbbbbbbbbbbbbbb"} {
+		want := res["json"].(map[string]any)[k].(map[string]any)["at"]
+		p := place([]respath.Part{respath.Key("json"), respath.Key(k), respath.Key("at")})
+		got := out["json"].(map[string]any)[p[1].Key].(map[string]any)["at"]
+		if got != want {
+			t.Errorf("place of %s = %v, holding %v, want %v", k, p, got, want)
+		}
 	}
 }

@@ -205,3 +205,110 @@ func TestBuildStepReport_Baseline(t *testing.T) {
 		t.Errorf("baseline = %+v, want nil", none.Baseline)
 	}
 }
+
+func TestCompareResponses_BaselineMaskedAgain(t *testing.T) {
+	// A baseline recorded before the run knew a credential is masked with
+	// what this run knows, so no part of the credential is told.
+	token := "tok-" + strings.Repeat("z", 80)
+	m := mask.New([]string{"TOKEN"}, map[string]string{"TOKEN": token})
+	base := &report.Report{Jobs: []report.Job{{ID: "j", Steps: []report.Step{
+		{ID: "s", Response: map[string]any{"body": map[string]any{"token": token}}},
+	}}}}
+	jr := &outcome.Job{JobID: "j", StepResults: []outcome.Step{
+		{ID: "s", Response: map[string]any{"body": map[string]any{"token": token}}},
+	}}
+	compareResponses(jr, base, nil, m)
+	if d := jr.StepResults[0].Differences; len(d) != 0 {
+		t.Errorf("differences = %v, want none", d)
+	}
+}
+
+func TestCompareResponses_SecretKey(t *testing.T) {
+	// A secret that is a key below the top is masked, as recorded.
+	key := "key-" + strings.Repeat("k", 40)
+	m := mask.New([]string{"KEY"}, map[string]string{"KEY": key})
+	res := map[string]any{"json": map[string]any{key: 1.0}}
+	base := &report.Report{Jobs: []report.Job{{ID: "j", Steps: []report.Step{
+		{ID: "s", Response: m.Response(res)},
+	}}}}
+	jr := &outcome.Job{JobID: "j", StepResults: []outcome.Step{
+		{ID: "s", Response: map[string]any{"json": map[string]any{key: 2.0}}},
+	}}
+	compareResponses(jr, base, nil, m)
+	d := jr.StepResults[0].Differences
+	if len(d) != 1 || strings.Contains(d[0].Path, "key-") {
+		t.Errorf("differences = %v, want one at the masked key", d)
+	}
+}
+
+func TestRecorded_StdoutRead(t *testing.T) {
+	// stdout that res.json is read from is left out before it is masked: a
+	// secret is masked otherwise in its text than in res.json.
+	m := mask.New([]string{"PASS"}, map[string]string{"PASS": "hunter22"})
+	compact := map[string]any{"stdout": `{"password":"hunter22"}`, "json": map[string]any{"password": "hunter22"}}
+	spaced := map[string]any{"stdout": "{\n  \"password\": \"hunter22\"\n}", "json": map[string]any{"password": "hunter22"}}
+	a, b := recorded(compact, m), recorded(spaced, m)
+	if _, ok := a["stdout"]; ok {
+		t.Errorf("recorded = %v, want stdout left out", a)
+	}
+	if d := difference.Find(a, b, nil); len(d) != 0 {
+		t.Errorf("differences = %v, want none for stdout reformatted", d)
+	}
+	other := map[string]any{"stdout": "done", "json": nil}
+	if _, ok := recorded(other, m)["stdout"]; !ok {
+		t.Error("stdout that is not res.json is left out")
+	}
+}
+
+func TestCompareResponses_VolatileUnderSecretKey(t *testing.T) {
+	// A place the baseline recorded as volatile names a key this run hides:
+	// it names it hidden too, and is left out still.
+	key := "keyname" + strings.Repeat("k", 20)
+	m := mask.New([]string{"KEY"}, map[string]string{"KEY": key})
+	base := &report.Report{Jobs: []report.Job{{ID: "j", Steps: []report.Step{
+		{ID: "s", Response: map[string]any{"json": map[string]any{key: map[string]any{"at": 1.0}}}, Volatile: []string{"res.json." + key + ".at"}},
+	}}}}
+	jr := &outcome.Job{JobID: "j", StepResults: []outcome.Step{
+		{ID: "s", Response: map[string]any{"json": map[string]any{key: map[string]any{"at": 2.0}}}},
+	}}
+	compareResponses(jr, base, nil, m)
+	if d := jr.StepResults[0].Differences; len(d) != 0 {
+		t.Errorf("differences = %v, want none", d)
+	}
+}
+
+func TestCompareResponses_StdoutReadInBaseline(t *testing.T) {
+	// A baseline that kept the stdout res.json is read from is compared
+	// without it, as a response is recorded now.
+	out := `{"a":1}`
+	base := &report.Report{Jobs: []report.Job{{ID: "j", Steps: []report.Step{
+		{ID: "s", Response: map[string]any{"stdout": out, "json": map[string]any{"a": 1.0}}},
+	}}}}
+	jr := &outcome.Job{JobID: "j", StepResults: []outcome.Step{
+		{ID: "s", Response: map[string]any{"stdout": out, "json": map[string]any{"a": 1.0}}},
+	}}
+	compareResponses(jr, base, nil, nil)
+	if d := jr.StepResults[0].Differences; len(d) != 0 {
+		t.Errorf("differences = %v, want none", d)
+	}
+}
+
+func TestCompareResponses_VolatileUnderCollidingKeys(t *testing.T) {
+	// Two keys hidden as the same: the volatile place under the second is
+	// left out under the key it was kept apart as.
+	a, b := "tok-"+strings.Repeat("a", 20), "tok-"+strings.Repeat("b", 20)
+	m := mask.New(nil, nil)
+	m.Learn(map[string]any{"headers": map[string]any{"Authorization": "Bearer " + a}})
+	m.Learn(map[string]any{"headers": map[string]any{"Authorization": "Bearer " + b}})
+	base := &report.Report{Jobs: []report.Job{{ID: "j", Steps: []report.Step{
+		{ID: "s", Response: map[string]any{"json": map[string]any{a: map[string]any{"at": 1.0}, b: map[string]any{"at": 2.0}}},
+			Volatile: []string{`res.json["` + b + `"].at`}},
+	}}}}
+	jr := &outcome.Job{JobID: "j", StepResults: []outcome.Step{
+		{ID: "s", Response: map[string]any{"json": map[string]any{a: map[string]any{"at": 1.0}, b: map[string]any{"at": 3.0}}}},
+	}}
+	compareResponses(jr, base, nil, m)
+	if d := jr.StepResults[0].Differences; len(d) != 0 {
+		t.Errorf("differences = %v, want none", d)
+	}
+}

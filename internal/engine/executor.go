@@ -214,9 +214,6 @@ func (e *Executor) finalize(overallSuccess bool, ctx JobContext) {
 	if !overallSuccess {
 		jr.Status = outcome.StatusError
 	}
-	// Compared before the job's report block is final, which tells under
-	// each step where its response differs.
-	compareResponses(jr, ctx.Baseline, ctx.prior, ctx.Printer.Masker())
 	jr.Mu.Unlock()
 
 	ctx.scheduler.Finish(jobID, overallSuccess)

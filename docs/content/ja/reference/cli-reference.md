@@ -245,16 +245,16 @@ PROBE_REPORT=markdown probe workflow.yml
 
 端末では、繰り返したステップの時間の下に、以前の実行のp50、p95、p99と、今回の値がそこからどれだけ変わったかを`baseline p50 120ms (+12.5%), p95 270ms, p99 300ms (-10.0%)`のように示します。`markdown`と`github-summary`には、アクションが時間を返したステップの表が入ります。回数、p50、p95、p99、成功した回の割合を、それぞれ「以前の値 → 今回の値」の形で示し、時間には変化の割合を添えます。以前の実行にないステップには`no baseline`と示します。どちらでも、表示上の値に表れないほど小さな変化には割合を付けません。`json`では、ステップの以前の結果を`repeat`の下の`baseline`として`total`、`success`、`latency`で記録し、比べた実行をレポートの`baseline`として`run_id`と`started_at`で記録します。JUnitには比較を載せませんが、`repeat.baseline_test`は`repeat.test`と同じく1つの`testcase`になります。
 
-以前の実行がレスポンスを記録したステップは、そのレスポンスと比べます。ステップのテストが緩くても、挙動の変化がわかります。比べたステップの下には、レスポンスがベースラインと同じであること、または違う場所を示します。
+以前の実行がレスポンスを記録したステップは、そのレスポンスと比べます。ステップのテストが緩くても、挙動の変化がわかります。ジョブの後に、比べたステップごとに、レスポンスがベースラインと同じであること、または違う場所を示します。レスポンスは実行が終わってから、実行中に知ったシークレットをすべてマスクして比べるので、この表示も実行の最後に出ます。
 
 ```
-⏺ Account (Completed in 0.06s)
-  ⎿ 0. ✓  Get account
-           △ The response differs from the baseline's in 2 places:
-             res.body.admin changed from false to true
-             res.body.role added as "owner"
-     1. ✓  List orders
-           ✓ The response is as the baseline's
+Compared with the baseline
+  Account › Get account
+       △ The response differs from the baseline's in 2 places:
+         res.body.admin changed from false to true
+         res.body.role added as "owner"
+  Account › List orders
+       ✓ The response is as the baseline's
 ```
 
 値は`changed from false to true`、`added as "owner"`、`removed`のように、長さの変わったリストは`had 3 items, has 2`のように示します。文字列は60文字まで示し、オブジェクトやリストは種類だけを示します。実行がマスクするシークレットは`<redacted>`になります。次のものは比べません。

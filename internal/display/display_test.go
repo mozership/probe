@@ -9,6 +9,7 @@ import (
 
 	"github.com/fatih/color"
 
+	"github.com/mozership/probe/internal/difference"
 	"github.com/mozership/probe/internal/outcome"
 	"github.com/mozership/probe/internal/style"
 )
@@ -452,6 +453,8 @@ func newRichTestResult(base time.Time) *outcome.Run {
 		outcome.Step{Index: 1, Name: "Echoes", Status: outcome.StatusSuccess, Echo: "line 1\n  line 2", HasEcho: true},
 		outcome.Step{Index: 2, Name: "Later", Status: outcome.StatusSkipped},
 		outcome.Step{Index: 3, Name: "Untested", Status: outcome.StatusWarning},
+		outcome.Step{Index: 4, Name: "Compared", Status: outcome.StatusSuccess, Compared: true,
+			Differences: []difference.Difference{{Path: "res.code", Change: "changed from 200 to 201"}}},
 	)
 	rs.Jobs["second"].StartTime = base.Add(-time.Second)
 	rs.Jobs["second"].StepResults = []outcome.Step{
@@ -504,6 +507,10 @@ func TestBufferedAndStreamedReportsAreIdentical(t *testing.T) {
 		}
 		// The second job started a second before the first, and the third
 		// ended three seconds after the first started.
+		// The comparison is written once, after the jobs, before the footer.
+		if c, last, f := strings.Index(want, "Compared with the baseline"), strings.LastIndex(want, "Second Step"), strings.Index(want, "Total workflow time"); c < last || f < c || strings.Count(want, "res.code") != 1 {
+			t.Errorf("NoColor %v: the comparison should come once between the jobs and the footer, got:\n%s", noColor, want)
+		}
 		if !strings.Contains(want, "Total workflow time: 4.00s") {
 			t.Errorf("NoColor %v: footer should tell the time from the earliest start to the latest end, got:\n%s", noColor, want)
 		}
