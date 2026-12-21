@@ -24,7 +24,7 @@ func TestReport_WriteMarkdown_Differences(t *testing.T) {
 	want := "## What Changed Since the Baseline\n\n" +
 		"| Job | Step | Differences |\n" +
 		"|---|---|---|\n" +
-		"| Account | 0. Get | `res.body.admin` changed from false to true, `res.body.role` added as &#34;&lt;redacted&gt;&#34; |\n" +
+		"| Account | 0. Get | `res.body.admin` `changed from false to true`, `res.body.role` `added as \"<redacted>\"` |\n" +
 		"\n1 of 2 responses compared are as the baseline's.\n"
 	if !strings.Contains(b.String(), want) {
 		t.Errorf("markdown =\n%s\nwant it to contain\n%s", b.String(), want)

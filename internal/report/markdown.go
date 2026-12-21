@@ -164,7 +164,9 @@ func (r *Report) markdownWithCuts(payloads bool) (string, []int) {
 			}
 			var diffs []string
 			for _, d := range c.Differences {
-				diffs = append(diffs, codeSpan(d.Path)+" "+html.EscapeString(d.Change))
+				// The change holds values of the response, which are shown
+				// as they are, masks too, rather than read as Markdown.
+				diffs = append(diffs, codeSpan(d.Path)+" "+codeSpan(d.Change))
 			}
 			fmt.Fprintf(&b, "| %s | %d. %s | %s |\n",
 				markdownCell(job.Name), st.Index, markdownCell(st.Name),
