@@ -81,7 +81,8 @@ jobs:
       len(filter(split(res.stdout, "\n"), # contains "The test lets through 2 of 3 changes of the fields it reads")) == 2 &&
       res.stdout contains "res.code increased by 1, decreased by 1" &&
       res.stdout contains "The test notices each of 7 changes of the fields it reads" &&
-      !(res.stdout contains "e2e-hidden-key")
+      !(res.stdout contains "e2e-hidden-key") &&
+      !(res.stdout contains "e2e-hidden-value")
     echo: "{{res.stdout}}"
   - name: mutate.yml writes what each test lets through in the reports
     uses: shell
@@ -101,6 +102,7 @@ jobs:
       res.stdout contains "## What the Tests Let Through" &&
       res.stdout contains "| Tests | 0. A loose test | 2 of 3 | `res.code` increased by 1, `res.code` decreased by 1 |" &&
       !(res.stdout contains "| Tests | 2. A response kept out of the output |") &&
+      !(res.stdout contains "e2e-hidden-key") &&
       !(res.stdout contains "e2e-hidden-value")
   - name: file.yml
     uses: shell

@@ -15,12 +15,14 @@ jobs:
       cmd: echo hi
     test: res.code == 0 && res.stdout == "hi\n"
   # hello returns dump: false, which keeps its response out of the output:
-  # the paths changed would tell its keys, so it is not changed.
+  # the paths changed would tell its keys, so it is not changed. The test
+  # reads res whole, so that each key would be told if it were, and names
+  # no key itself, as the reports carry the test.
   - name: A response kept out of the output
     uses: hello
     with:
       e2e-hidden-key: e2e-hidden-value
-    test: res["e2e-hidden-key"] != ""
+    test: len(res) > 0
 
 - name: Repeated
   repeat:
