@@ -292,3 +292,23 @@ func TestCompareResponses_StdoutReadInBaseline(t *testing.T) {
 		t.Errorf("differences = %v, want none", d)
 	}
 }
+
+func TestCompareResponses_VolatileUnderCollidingKeys(t *testing.T) {
+	// Two keys hidden as the same: the volatile place under the second is
+	// left out under the key it was kept apart as.
+	a, b := "tok-"+strings.Repeat("a", 20), "tok-"+strings.Repeat("b", 20)
+	m := mask.New(nil, nil)
+	m.Learn(map[string]any{"headers": map[string]any{"Authorization": "Bearer " + a}})
+	m.Learn(map[string]any{"headers": map[string]any{"Authorization": "Bearer " + b}})
+	base := &report.Report{Jobs: []report.Job{{ID: "j", Steps: []report.Step{
+		{ID: "s", Response: map[string]any{"json": map[string]any{a: map[string]any{"at": 1.0}, b: map[string]any{"at": 2.0}}},
+			Volatile: []string{`res.json["` + b + `"].at`}},
+	}}}}
+	jr := &outcome.Job{JobID: "j", StepResults: []outcome.Step{
+		{ID: "s", Response: map[string]any{"json": map[string]any{a: map[string]any{"at": 1.0}, b: map[string]any{"at": 3.0}}}},
+	}}
+	compareResponses(jr, base, nil, m)
+	if d := jr.StepResults[0].Differences; len(d) != 0 {
+		t.Errorf("differences = %v, want none", d)
+	}
+}

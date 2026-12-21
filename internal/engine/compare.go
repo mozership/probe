@@ -40,7 +40,8 @@ func compareResponses(jr *outcome.Job, base *report.Report, prior *outcome.Run, 
 			st.Compared = true
 			// The baseline is masked again, for a credential this run
 			// learned that the run recorded did not.
-			st.Differences = difference.Find(m.Response(withoutStdoutRead(b.Response)), now, maskedPlaces(b.Volatile, m))
+			hidden, place := m.ResponseKeys(withoutStdoutRead(b.Response))
+			st.Differences = difference.Find(hidden, now, maskedPlaces(b.Volatile, place))
 		}
 	}
 }
@@ -125,11 +126,10 @@ func withoutStdoutRead(res map[string]any) map[string]any {
 	return out
 }
 
-// maskedPlaces returns the places paths with their keys below the top
-// hidden as Response hides them, for the places a baseline recorded to name
-// the keys of its response once it is masked again. A place that cannot be
-// read is kept as it is.
-func maskedPlaces(paths []string, m *mask.Masker) []string {
+// maskedPlaces returns the places paths, which the baseline recorded, as
+// they are in its response hidden again, place giving where each went. A
+// place that cannot be read is kept as it is.
+func maskedPlaces(paths []string, place func([]respath.Part) []respath.Part) []string {
 	if len(paths) == 0 {
 		return paths
 	}
@@ -140,12 +140,7 @@ func maskedPlaces(paths []string, m *mask.Masker) []string {
 			out[i] = p
 			continue
 		}
-		for j := 1; j < len(parts); j++ {
-			if !parts[j].List {
-				parts[j].Key = m.Key(parts[j].Key)
-			}
-		}
-		out[i] = respath.String(parts)
+		out[i] = respath.String(place(parts))
 	}
 	return out
 }

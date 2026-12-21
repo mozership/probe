@@ -2,9 +2,13 @@ package mask
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/mozership/probe/internal/respath"
 )
 
 // Map returns a copy of a request or response with secret values hidden in
@@ -137,14 +141,25 @@ func (m *Masker) value(v any) any {
 // fields of a result, at the top, are names an action chose. The original
 // is left untouched.
 func (m *Masker) Response(res map[string]any) map[string]any {
+	out, _ := m.ResponseKeys(res)
+	return out
+}
+
+// ResponseKeys returns res hidden as Response hides it, and a function that
+// gives the place in it of a place in res: the keys a place names are
+// renamed as they were hidden.
+func (m *Masker) ResponseKeys(res map[string]any) (map[string]any, func([]respath.Part) []respath.Part) {
 	if res == nil {
-		return nil
+		return nil, func(p []respath.Part) []respath.Part { return p }
 	}
 	out := m.Map(res)
+	top := &renamed{keys: map[string]*renamed{}}
 	for k, v := range out {
-		out[k] = m.keys(v)
+		r := &renamed{to: k}
+		out[k] = m.keys(v, r)
+		top.keys[k] = r
 	}
-	return out
+	return out, top.place
 }
 
 // Key returns k, a key of an object in a response, hidden as Response
@@ -153,39 +168,89 @@ func (m *Masker) Key(k string) string {
 	return m.leaf(k)
 }
 
-// keys returns v with the keys of its objects hidden, at any depth. Keys
-// that are hidden as the same, such as two credentials learned, are kept
-// apart as the key, then the key and #2, #3 and so on, in the order of
-// their values, so that the same response is hidden the same way.
-func (m *Masker) keys(v any) any {
+// renamed is where the keys of a value went as it was hidden: to is the
+// key the value is under, keys the same of the values of an object, by
+// their keys before, and items of the items of a list.
+type renamed struct {
+	to    string
+	keys  map[string]*renamed
+	items []*renamed
+}
+
+// place returns parts, a place in a value, as it is in the value hidden.
+// The parts past a key or an item it does not know are kept as they are.
+func (r *renamed) place(parts []respath.Part) []respath.Part {
+	out := slices.Clone(parts)
+	for i, p := range out {
+		var next *renamed
+		switch {
+		case p.List && p.Index < len(r.items):
+			next = r.items[p.Index]
+		case !p.List && r.keys[p.Key] != nil:
+			next = r.keys[p.Key]
+			out[i].Key = next.to
+		}
+		if next == nil {
+			break
+		}
+		r = next
+	}
+	return out
+}
+
+// keys returns v with the keys of its objects hidden, at any depth, and
+// tells r where they went. Keys that are hidden as the same, such as two
+// credentials learned, are kept apart as the key, then the key and #2, #3
+// and so on, in the order of their values, past any key the object has
+// hidden already, so that the same response is hidden the same way.
+func (m *Masker) keys(v any, r *renamed) any {
 	switch val := v.(type) {
 	case map[string]any:
 		type entry struct {
+			from  string
 			v     any
+			r     *renamed
 			order string
 		}
 		hidden := make(map[string][]entry, len(val))
 		for k, e := range val {
 			mk := m.Key(k)
-			ev := m.keys(e)
-			hidden[mk] = append(hidden[mk], entry{ev, fmt.Sprintf("%#v", ev)})
+			er := &renamed{}
+			ev := m.keys(e, er)
+			hidden[mk] = append(hidden[mk], entry{k, ev, er, fmt.Sprintf("%#v", ev)})
 		}
+		r.keys = make(map[string]*renamed, len(val))
 		out := make(map[string]any, len(val))
-		for mk, es := range hidden {
+		names := slices.Sorted(maps.Keys(hidden))
+		for _, mk := range names {
+			es := hidden[mk]
 			sort.Slice(es, func(i, j int) bool { return es[i].order < es[j].order })
+			n := 1
 			for i, e := range es {
 				k := mk
 				if i > 0 {
-					k = mk + "#" + strconv.Itoa(i+1)
+					for {
+						n++
+						k = mk + "#" + strconv.Itoa(n)
+						if _, taken := hidden[k]; !taken {
+							if _, used := out[k]; !used {
+								break
+							}
+						}
+					}
 				}
 				out[k] = e.v
+				e.r.to = k
+				r.keys[e.from] = e.r
 			}
 		}
 		return out
 	case []any:
 		out := make([]any, len(val))
+		r.items = make([]*renamed, len(val))
 		for i, e := range val {
-			out[i] = m.keys(e)
+			r.items[i] = &renamed{}
+			out[i] = m.keys(e, r.items[i])
 		}
 		return out
 	}
