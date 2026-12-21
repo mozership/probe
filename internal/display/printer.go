@@ -137,6 +137,22 @@ func (p *Printer) AddSpinnerSuffix(txt string) {
 
 // Every write goes through write, so that secrets are hidden and concurrent
 // jobs do not interleave or race on the writer.
+// LogWriter returns a writer to the standard error of the printer that
+// writes under the lock its own output is written under, so that the log
+// records of actions, which run at the same time, do not mix with it. What
+// is written is not masked again: the records are masked as they are made.
+func (p *Printer) LogWriter() io.Writer {
+	return lockedWriter{p}
+}
+
+type lockedWriter struct{ p *Printer }
+
+func (l lockedWriter) Write(b []byte) (int, error) {
+	l.p.writeMu.Lock()
+	defer l.p.writeMu.Unlock()
+	return l.p.errWriter.Write(b)
+}
+
 func (p *Printer) write(w io.Writer, s string) error {
 	p.writeMu.Lock()
 	defer p.writeMu.Unlock()

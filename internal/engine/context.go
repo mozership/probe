@@ -126,6 +126,9 @@ type runEnv struct {
 	Printer *Printer
 	// Outcome is what the run comes to, which every job records its steps in
 	Outcome *outcome.Run
+	// prior is what the run made before this one, unseen, came to, in a
+	// run that records its responses; nil in any other.
+	prior *outcome.Run
 	// scheduler tells which jobs can start, and is told when each is over
 	scheduler *schedule.Scheduler
 	// Processes that steps left running in the background, stopped once the

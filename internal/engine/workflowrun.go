@@ -49,6 +49,10 @@ type workflowRun struct {
 	// every job is over.
 	given map[string]any
 
+	// prior is what the run made before this one, unseen, came to, in a
+	// run that records its responses; nil in any other.
+	prior *outcome.Run
+
 	// What execute leaves for the report files.
 	outcome    *outcome.Run
 	startedAt  time.Time
@@ -183,11 +187,18 @@ func (r *workflowRun) execute() error {
 		return err
 	}
 
+	// Before the report is finished, which a buffered one is written at,
+	// so that it tells what the report files record.
+	compareAllResponses(ctx.Outcome, r.config.Baseline, r.prior, r.printer().Masker())
+	differs := responsesDiffer(ctx.Outcome)
 	reporter.Finish(ctx.Outcome)
 	r.given = r.evalOutputs(vars, ctx.Outcome)
 	r.finishedAt = time.Now()
 	r.outcome = ctx.Outcome
 	r.exitStatus = runExitCode(ctx.Outcome, r.failed.Load())
+	if differs && r.config.StrictBaseline && r.exitStatus == ExitOK {
+		r.exitStatus = ExitTestFailed
+	}
 	return nil
 }
 
@@ -283,6 +294,7 @@ func (r *workflowRun) newJobContext(vars map[string]any, reporter outcome.Report
 			Config:     r.config,
 			Printer:    p,
 			Outcome:    rs,
+			prior:      r.prior,
 			scheduler:  r.scheduler,
 			background: newBackground(),
 			cleanups:   newCleanups(r.id, p, r.config.Trace),
@@ -405,6 +417,10 @@ func (r *workflowRun) writeReports() error {
 		rep.Selection = r.selection.report()
 	}
 	rep.Compare(r.config.Baseline)
+	if !r.config.Record {
+		// Kept only to be compared with the baseline's.
+		rep.DropResponses()
+	}
 	rep.Mask(r.printer().Masker())
 	// Made safe for JSON once masked, so that a value turned into its text
 	// is not one the masker could no longer see the secrets in.

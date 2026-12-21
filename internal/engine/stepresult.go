@@ -15,6 +15,7 @@ func (st *stepRun) createStepResult(name string, jCtx *JobContext, status outcom
 		result.Failure = st.failure
 	}
 	result.Mutation = st.mutation
+	result.Response = st.keptResponse(jCtx)
 	// The notes are read only of an action that returned: what the context
 	// holds after an error is what an earlier attempt of a retry returned.
 	var errs []error

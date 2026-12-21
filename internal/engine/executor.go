@@ -214,6 +214,9 @@ func (e *Executor) finalize(overallSuccess bool, ctx JobContext) {
 	if !overallSuccess {
 		jr.Status = outcome.StatusError
 	}
+	// Compared before the job's report block is final, which tells under
+	// each step where its response differs.
+	compareResponses(jr, ctx.Baseline, ctx.prior, ctx.Printer.Masker())
 	jr.Mu.Unlock()
 
 	ctx.scheduler.Finish(jobID, overallSuccess)
@@ -302,6 +305,7 @@ func repeatStepResult(index int, counter outcome.RepeatCounter, readByTest bool)
 		Contract:      counter.Contract,
 		Notes:         counter.Notes,
 		Mutation:      counter.Mutation,
+		Response:      counter.Response,
 	}
 	if counter.Failure != nil {
 		// The runs the step was not run in are runs of the job too, as the

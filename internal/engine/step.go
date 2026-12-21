@@ -234,6 +234,9 @@ func (st *stepRun) executeSingleAction(runner ActionRunner, expW map[string]any,
 	// The action is given ctx, so that it is stopped once the step times out
 	// rather than run on unseen.
 	opts := RunOptions{Verbose: jCtx.Verbose, Trace: jCtx.Trace, Quiet: quiet, Masker: masker, BaseDir: jCtx.baseDir, cleanups: jCtx.cleanups, ctx: ctx}
+	if jCtx.Printer != nil {
+		opts.logs = jCtx.Printer.LogWriter()
+	}
 	call := sdk.Call{With: expW, State: jCtx.states.Get(st.Uses), Step: st.stepInfo(jCtx), Guard: jCtx.Guard, Actions: jCtx.actions, Processes: &sdk.Processes{}, Contract: &sdk.Contract{}, Prompter: jCtx.stepPrompter()}
 	// The attempt is recorded in the step's history, when it has one, from
 	// just before the action runs to when its result comes back.
@@ -611,6 +614,9 @@ func (st *stepRun) handleRepeatExecution(jCtx *JobContext, name string, hasError
 			counter.MutationClaimed = true
 			mutate = true
 		}
+		if counter.Response == nil && !hasError {
+			counter.Response = st.keptResponse(jCtx)
+		}
 		if counter.Failure == nil {
 			counter.KeepNotes(runNotes, jCtx.RepeatCurrent-jCtx.repeat.warmup+1, failure != nil)
 			counter.Failure = failure
@@ -734,6 +740,20 @@ func (st *stepRun) check(printer *Printer) bool {
 		return true
 	}
 	return st.runTest(printer)
+}
+
+// keptResponse returns what the step's action returned, when the run keeps
+// the responses, to record them or to compare them with a baseline; nil
+// when it does not, or when the action keeps its response out of the
+// output with dump: false.
+func (st *stepRun) keptResponse(jCtx *JobContext) map[string]any {
+	if !jCtx.Record && jCtx.Baseline == nil {
+		return nil
+	}
+	if dump, ok := st.ctx.Res["dump"].(bool); ok && !dump {
+		return nil
+	}
+	return st.ctx.Res
 }
 
 // mutate changes what the action returned, one place at a time, and

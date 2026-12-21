@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"os"
 	"slices"
 	"sync"
 	"time"
@@ -59,7 +58,7 @@ func newCleanups(runID string, printer *Printer, trace bool) *cleanups {
 		if err != nil {
 			return err
 		}
-		log := actionlog.New(c.nameOf(uses), os.Stderr, printer.Masker(), actionlog.Level(printer.Verbose(), trace), printer.Verbose())
+		log := actionlog.New(c.nameOf(uses), printer.LogWriter(), printer.Masker(), actionlog.Level(printer.Verbose(), trace), printer.Verbose())
 		ctx, cancel := context.WithTimeout(context.Background(), cleanupTimeout)
 		defer cancel()
 		return sdk.CleanupExecutable(ctx, exe.Path, exe.SHA256, sdk.CleanupCall{RunID: runID}, log)

@@ -112,6 +112,8 @@ func buildStepReport(sr outcome.Step, m *mask.Masker) report.Step {
 
 	step.Contract = sr.Contract
 	step.Mutation = buildMutationReport(sr.Mutation, m)
+	step.Response = jsonSafeMap(sr.Response)
+	step.Volatile = sr.Volatile
 
 	if f := sr.Failure; f != nil && step.Status == report.Failed {
 		step.Failure = &report.Failure{

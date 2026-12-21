@@ -1,9 +1,11 @@
 package display
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/fatih/color"
+	"github.com/mozership/probe/internal/difference"
 	"github.com/mozership/probe/internal/mutation"
 	"github.com/mozership/probe/internal/outcome"
 )
@@ -66,5 +68,26 @@ func TestRenderer_writeMutation(t *testing.T) {
 				t.Errorf("stepResultsText() =\n%s\nwant\n%s", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestRenderer_writeDifferences(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		st   outcome.Step
+		want string
+	}{
+		{"not compared", outcome.Step{}, ""},
+		{"as the baseline's", outcome.Step{Compared: true}, "       ✓ The response is as the baseline's\n"},
+		{"one place", outcome.Step{Compared: true, Differences: []difference.Difference{{Path: "res.code", Change: "changed from 200 to 201"}}},
+			"       △ The response differs from the baseline's in 1 place:\n" +
+				"         res.code changed from 200 to 201\n"},
+	} {
+		r := NewRenderer(nil, nil, nil)
+		var b strings.Builder
+		r.writeDifferences(&b, tt.st)
+		if got := b.String(); got != tt.want {
+			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
+		}
 	}
 }

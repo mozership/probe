@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 
@@ -32,6 +33,8 @@ func (c *Cmd) configure(cfg *probe.Config) error {
 		cfg.Timing = true
 	}
 	cfg.Mutate = c.Mutate
+	cfg.Record = c.Record
+	cfg.StrictBaseline = c.BaselineStrict
 
 	// A flag wins over PROBE_OUTPUT, which in turn wins over auto detection.
 	mode, err := probe.ParseOutputMode(flagOrEnv(c.Output, "PROBE_OUTPUT"))
@@ -45,6 +48,9 @@ func (c *Cmd) configure(cfg *probe.Config) error {
 		return err
 	}
 	cfg.Reports = reports
+	if c.Record && !writesJSON(reports) {
+		return errors.New("--record writes the responses in the JSON report: give --report json too")
+	}
 
 	// The file is read before the run, so that a run is not made for
 	// reports that cannot be compared.
@@ -54,6 +60,14 @@ func (c *Cmd) configure(cfg *probe.Config) error {
 			return fmt.Errorf("--baseline: %w", err)
 		}
 		cfg.Baseline = r
+	}
+	if c.BaselineStrict {
+		switch {
+		case cfg.Baseline == nil:
+			return errors.New("--baseline-strict compares the responses with those of --baseline: give --baseline too")
+		case !cfg.Baseline.HasResponses():
+			return errors.New("--baseline-strict: the baseline records no response; write it with --record")
+		}
 	}
 
 	guard, err := c.guard()
@@ -184,4 +198,15 @@ func (c *Cmd) guard() (sdk.Guard, error) {
 		AllowActions: splitList(allowed),
 		Keeps:        actions.Keeps(),
 	}, nil
+}
+
+// writesJSON reports whether targets has a JSON report, which --record
+// writes the responses in.
+func writesJSON(targets []report.Target) bool {
+	for _, t := range targets {
+		if t.Format == report.JSON {
+			return true
+		}
+	}
+	return false
 }
