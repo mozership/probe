@@ -160,3 +160,11 @@ func TestFind_LargeWholeNumbers(t *testing.T) {
 		t.Errorf("Find = %v, want none", got)
 	}
 }
+
+func TestFind_StdoutWithMoreAfterJSON(t *testing.T) {
+	base := map[string]any{"stdout": "{\"id\":1}\nlog before", "json": map[string]any{"id": 1.0}}
+	now := map[string]any{"stdout": "{\"id\":1}\nlog after", "json": map[string]any{"id": 1.0}}
+	if got := Find(base, now, nil); len(got) != 1 || got[0].Path != "res.stdout" {
+		t.Errorf("Find = %v, want res.stdout", got)
+	}
+}

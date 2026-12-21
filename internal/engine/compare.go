@@ -3,11 +3,14 @@ package engine
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/mozership/probe/internal/difference"
+	"github.com/mozership/probe/internal/jsonutil"
 	"github.com/mozership/probe/internal/mask"
 	"github.com/mozership/probe/internal/outcome"
 	"github.com/mozership/probe/internal/report"
@@ -141,7 +144,15 @@ func recordedKeys(res map[string]any, m *mask.Masker) (map[string]any, []string)
 // in the types JSON reads back, so that a value an action returned in a
 // type of its own, such as []map[string]any, is hidden as any other.
 func responseForm(res map[string]any) map[string]any {
-	safe := jsonSafeMap(withoutStdoutRead(res))
+	res = withoutStdoutRead(res)
+	// A JSON body was read with its numbers as float64: it is read again
+	// from res.rawbody, the text it was read from, so that a whole number
+	// past 2^53 is exact.
+	if exact, ok := exactJSON(res["rawbody"]); ok && sameJSON(jsonutil.Decode(res["rawbody"].(string)), res["body"]) {
+		res = maps.Clone(res)
+		res["body"] = exact
+	}
+	safe := jsonSafeMap(res)
 	if out, ok := normalJSON(safe).(map[string]any); ok {
 		return out
 	}
@@ -157,7 +168,28 @@ func withoutStdoutRead(res map[string]any) map[string]any {
 	}
 	out := maps.Clone(res)
 	delete(out, "stdout")
+	// res.json was read with its numbers as float64: it is read again from
+	// stdout, so that a whole number past 2^53, such as an id, is exact.
+	if exact, ok := exactJSON(res["stdout"]); ok {
+		out["json"] = exact
+	}
 	return out
+}
+
+// exactJSON reads v, text that is a JSON object or list and nothing more,
+// as normalJSON reads a value back: whole numbers past 2^53 exact.
+func exactJSON(v any) (any, bool) {
+	s, ok := v.(string)
+	if !ok || !jsonutil.LooksLikeJSON(s) {
+		return nil, false
+	}
+	d := json.NewDecoder(strings.NewReader(s))
+	d.UseNumber()
+	var out any
+	if d.Decode(&out) != nil || d.Decode(new(any)) != io.EOF {
+		return nil, false
+	}
+	return numbersRead(out), true
 }
 
 // maskedPlaces returns the places paths, which the baseline recorded, as

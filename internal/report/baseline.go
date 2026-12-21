@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"time"
 )
@@ -34,6 +35,9 @@ func Read(path string) (*Report, error) {
 	var r Report
 	if err := d.Decode(&r); err != nil {
 		return nil, fmt.Errorf("failed to parse report %s: %w", path, err)
+	}
+	if err := d.Decode(new(any)); err != io.EOF {
+		return nil, fmt.Errorf("failed to parse report %s: more follows the report", path)
 	}
 	return &r, nil
 }

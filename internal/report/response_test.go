@@ -88,3 +88,13 @@ func TestRead_LargeWholeNumbers(t *testing.T) {
 		t.Errorf("id = %s, want it as written", got)
 	}
 }
+
+func TestReadBaseline_MoreAfterReport(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "r.json")
+	if err := os.WriteFile(path, []byte(`{"started_at":"2026-01-01T00:00:00Z"} garbage`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadBaseline(path); err == nil {
+		t.Error("ReadBaseline accepted a report with more after it")
+	}
+}

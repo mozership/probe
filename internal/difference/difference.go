@@ -6,7 +6,9 @@ package difference
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"math/big"
 	"reflect"
@@ -241,6 +243,10 @@ func decode(data []byte) (any, error) {
 	var v any
 	if err := d.Decode(&v); err != nil {
 		return nil, err
+	}
+	// The whole text is the value: one with more after it is not JSON.
+	if err := d.Decode(new(any)); err != io.EOF {
+		return nil, errors.New("more than one JSON value")
 	}
 	return numbers(v), nil
 }

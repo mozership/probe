@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/mozership/probe/internal/difference"
+	"github.com/mozership/probe/internal/jsonutil"
 	"github.com/mozership/probe/internal/mask"
 	"github.com/mozership/probe/internal/outcome"
 	"github.com/mozership/probe/internal/report"
@@ -485,5 +486,29 @@ func TestRecorded_NumericSecretPast2To53(t *testing.T) {
 		if strings.Contains(string(got), tt.secret[:10]) || !strings.Contains(string(got), `"n":5`) {
 			t.Errorf("recorded = %s, want %s hidden", got, tt.secret)
 		}
+	}
+}
+
+func TestCompareResponses_LargeIDsReadFromText(t *testing.T) {
+	// A body and stdout read as ReadActionResult reads them, with numbers
+	// as float64: ids past 2^53 that differ by one are told apart.
+	read := func(id string) map[string]any {
+		text := `{"id":` + id + `}`
+		return map[string]any{
+			"rawbody": text, "body": jsonutil.Decode(text),
+			"stdout": text, "json": jsonutil.Decode(text),
+		}
+	}
+	base := &report.Report{Jobs: []report.Job{{ID: "j", Steps: []report.Step{
+		{ID: "s", Response: recorded(read("9007199254740992"), nil)},
+	}}}}
+	jr := &outcome.Job{JobID: "j", StepResults: []outcome.Step{{ID: "s", Response: read("9007199254740993")}}}
+	compareResponses(jr, base, nil, nil)
+	var paths []string
+	for _, d := range jr.StepResults[0].Differences {
+		paths = append(paths, d.Path)
+	}
+	if !slices.Equal(paths, []string{"res.body.id", "res.json.id"}) {
+		t.Errorf("differences = %v, want res.body.id and res.json.id", jr.StepResults[0].Differences)
 	}
 }
