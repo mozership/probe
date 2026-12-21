@@ -1,8 +1,6 @@
 package engine
 
 import (
-	"bytes"
-	"encoding/json"
 	"maps"
 	"slices"
 
@@ -48,6 +46,12 @@ func compareResponses(jr *outcome.Job, base *report.Report, prior *outcome.Run, 
 			// Keys hidden as the same are not told apart: which is which
 			// can change as the credentials do.
 			skip := slices.Concat(maskedPlaces(b.Volatile, place), baseSame, nowSame)
+			if oneKeptStdout(hidden, now) {
+				// One kept the stdout its res.json was read from and the
+				// other did not, as they were told apart otherwise, such
+				// as with a secret hidden in each its own way.
+				skip = append(skip, "res.stdout")
+			}
 			st.Differences = difference.Find(hidden, now, skip)
 		}
 	}
@@ -160,14 +164,19 @@ func maskedPlaces(paths []string, place func([]respath.Part) []respath.Part) []s
 	return out
 }
 
-// sameJSON reports whether a and b are written the same as JSON, as an
-// action's res.json is read back with whole numbers as int64 and stdout
-// read with them as float64.
+// sameJSON reports whether a and b are the same as JSON: an action's
+// res.json is read back with whole numbers as int64 and stdout read with
+// them as float64, and -0 is 0.
 func sameJSON(a, b any) bool {
-	ja, err := json.Marshal(a)
-	if err != nil {
-		return false
-	}
-	jb, err := json.Marshal(b)
-	return err == nil && bytes.Equal(ja, jb)
+	return len(difference.Find(map[string]any{"v": a}, map[string]any{"v": b}, nil)) == 0
+}
+
+// oneKeptStdout reports whether one of base and now, both with res.json,
+// kept stdout and the other did not.
+func oneKeptStdout(base, now map[string]any) bool {
+	_, bs := base["stdout"]
+	_, ns := now["stdout"]
+	_, bj := base["json"]
+	_, nj := now["json"]
+	return bs != ns && bj && nj && base["json"] != nil && now["json"] != nil
 }

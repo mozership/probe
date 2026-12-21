@@ -360,3 +360,26 @@ func TestCompareResponses_CollidingKeysRotated(t *testing.T) {
 		}
 	}
 }
+
+func TestWithoutStdoutRead_NegativeZero(t *testing.T) {
+	res := map[string]any{"stdout": `{"n":-0}`, "json": map[string]any{"n": int64(0)}}
+	if _, ok := withoutStdoutRead(res)["stdout"]; ok {
+		t.Error("stdout read as res.json, -0 as 0, is kept")
+	}
+}
+
+func TestCompareResponses_BaselineKeptStdout(t *testing.T) {
+	// A baseline kept the stdout its res.json was read from, a secret
+	// hidden in each its own way: the stdout is not compared.
+	m := mask.New([]string{"PASS"}, map[string]string{"PASS": "hunter22"})
+	base := &report.Report{Jobs: []report.Job{{ID: "j", Steps: []report.Step{
+		{ID: "s", Response: map[string]any{"stdout": `{"password":"<secret:PASS>"}`, "json": map[string]any{"password": "<redacted>"}}},
+	}}}}
+	jr := &outcome.Job{JobID: "j", StepResults: []outcome.Step{
+		{ID: "s", Response: map[string]any{"stdout": `{"password":"hunter22"}`, "json": map[string]any{"password": "hunter22"}}},
+	}}
+	compareResponses(jr, base, nil, m)
+	if d := jr.StepResults[0].Differences; len(d) != 0 {
+		t.Errorf("differences = %v, want none", d)
+	}
+}
