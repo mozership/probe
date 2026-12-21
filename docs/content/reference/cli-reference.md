@@ -245,16 +245,16 @@ A step is compared to the step of the same `id`, in the job of the same `id`, in
 
 The terminal shows under the times of each repeated step its p50, p95 and p99 in the earlier run, and how much this run's changed from them, as `baseline p50 120ms (+12.5%), p95 270ms, p99 300ms (-10.0%)`. `markdown` and `github-summary` have a table of the steps whose action returned times, with the runs, p50, p95, p99 and the share of the runs that succeeded, each as the earlier value → this run's, and how much the times changed. A step the earlier run has none of is marked `no baseline`. In both, a change too small to show in the times as they are written gets no share. `json` records the earlier outcome of a step as `baseline` under its `repeat`, with `total`, `success` and `latency`, and the run compared to as `baseline` of the report, with its `run_id` and `started_at`. JUnit has no comparison, but a `repeat.baseline_test` is a testcase of its own, as `repeat.test` is.
 
-A step whose response the earlier run recorded is compared with it, so that a change of behaviour shows however loose the step's test is. Each such step says under it that its response is as the baseline's, or where it differs:
+A step whose response the earlier run recorded is compared with it, so that a change of behaviour shows however loose the step's test is. After the jobs, the run says of each such step that its response is as the baseline's, or where it differs. It says so once the run is over, as the responses are compared then, with every secret the run came to know masked:
 
 ```
-⏺ Account (Completed in 0.06s)
-  ⎿ 0. ✓  Get account
-           △ The response differs from the baseline's in 2 places:
-             res.body.admin changed from false to true
-             res.body.role added as "owner"
-     1. ✓  List orders
-           ✓ The response is as the baseline's
+Compared with the baseline
+  Account › Get account
+       △ The response differs from the baseline's in 2 places:
+         res.body.admin changed from false to true
+         res.body.role added as "owner"
+  Account › List orders
+       ✓ The response is as the baseline's
 ```
 
 A value is told as `changed from false to true`, `added as "owner"` or `removed`, and a list whose length changed as `had 3 items, has 2`. A string is shown up to 60 characters, and an object or a list by what it is; a secret the run masks is `<redacted>`. The places the earlier run recorded as `volatile` are not compared, nor the headers that differ from one response to the next as a rule, such as `Date`, `ETag` and `X-Request-Id`, nor `res.rawbody` and the `res.stdout` of JSON, whose values `res.body` and `res.json` hold. `json` records how each step compared as `baseline` with its `differences`, and `markdown` and `github-summary` have a table of the steps whose responses differ. The responses that differ change neither whether a job passes nor the exit status, unless [`--baseline-strict`](#--baseline-strict) is given.

@@ -1,6 +1,9 @@
 package engine
 
 import (
+	"maps"
+	"reflect"
+
 	"github.com/mozership/probe/internal/difference"
 	"github.com/mozership/probe/internal/mask"
 	"github.com/mozership/probe/internal/outcome"
@@ -28,23 +31,22 @@ func compareResponses(jr *outcome.Job, base *report.Report, prior *outcome.Run, 
 		if st.Response == nil {
 			continue
 		}
-		// As the report records them: made safe for JSON, then masked.
-		now := m.Map(jsonSafeMap(st.Response))
+		now := recorded(st.Response, m)
 		if p != nil {
-			st.Volatile = difference.Volatile(m.Map(jsonSafeMap(p)), now)
+			st.Volatile = difference.Volatile(recorded(p, m), now)
 		}
 		if b != nil && b.Response != nil {
 			st.Compared = true
-			st.Differences = difference.Find(b.Response, now, b.Volatile)
+			// The baseline is masked again, for a credential this run
+			// learned that the run recorded did not.
+			st.Differences = difference.Find(m.Response(b.Response), now, b.Volatile)
 		}
 	}
 }
 
-// compareAllResponses compares the responses of every job of rs again,
-// once the run is over and the masker knows each credential the run came
-// to hold: a job is compared as it ends, for its block of the report, when
-// a credential a later job learns may not be known yet. What the report
-// files record, and whether the run differs, are of this comparison.
+// compareAllResponses compares the responses of every job of rs once the
+// run is over, when the masker knows each credential the run came to hold:
+// a job compared as it ended could tell a credential a later job learns.
 func compareAllResponses(rs *outcome.Run, base *report.Report, prior *outcome.Run, m *mask.Masker) {
 	for _, jr := range rs.Jobs {
 		jr.Mu.Lock()
@@ -100,4 +102,24 @@ func (s stepResponses) next(id string) map[string]any {
 	r := s[id][0]
 	s[id] = s[id][1:]
 	return r
+}
+
+// recorded returns res as a run records it and compares it: without the
+// stdout that res.json holds read, made safe for JSON, and masked, its keys
+// too. Whether stdout is res.json is told before it is masked, as a secret
+// is masked otherwise in the text of stdout than in a value of res.json.
+func recorded(res map[string]any, m *mask.Masker) map[string]any {
+	return m.Response(jsonSafeMap(withoutStdoutRead(res)))
+}
+
+// withoutStdoutRead returns res without stdout when res.json is stdout
+// read as JSON, as ReadActionResult reads it; res itself otherwise.
+func withoutStdoutRead(res map[string]any) map[string]any {
+	read, ok := decodeStdoutJSON(res["stdout"])
+	if !ok || !reflect.DeepEqual(read, res["json"]) {
+		return res
+	}
+	out := maps.Clone(res)
+	delete(out, "stdout")
+	return out
 }

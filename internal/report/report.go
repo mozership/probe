@@ -438,7 +438,7 @@ func (r *Report) Mask(m *mask.Masker) {
 				}
 			}
 			if st.Response != nil {
-				st.Response = m.Map(st.Response)
+				st.Response = m.Response(st.Response)
 			}
 			for k := range st.Volatile {
 				st.Volatile[k] = m.String(st.Volatile[k])

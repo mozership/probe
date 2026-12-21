@@ -125,3 +125,38 @@ func (m *Masker) value(v any) any {
 		return m.number(v)
 	}
 }
+
+// Response returns res, a response kept to be recorded or compared, hidden
+// as Map hides it, and its keys below the top too, at any depth: a key of a
+// response may be a secret, such as a token a response is keyed by. The
+// fields of a result, at the top, are names an action chose. The original
+// is left untouched.
+func (m *Masker) Response(res map[string]any) map[string]any {
+	if res == nil {
+		return nil
+	}
+	out := m.Map(res)
+	for k, v := range out {
+		out[k] = m.keys(v)
+	}
+	return out
+}
+
+// keys returns v with the keys of its objects hidden, at any depth.
+func (m *Masker) keys(v any) any {
+	switch val := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(val))
+		for k, e := range val {
+			out[m.String(k)] = m.keys(e)
+		}
+		return out
+	case []any:
+		out := make([]any, len(val))
+		for i, e := range val {
+			out[i] = m.keys(e)
+		}
+		return out
+	}
+	return v
+}

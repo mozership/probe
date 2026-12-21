@@ -3,6 +3,7 @@ package mask
 import (
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -174,5 +175,21 @@ func TestMasker_ValueOfStringMapAsMap(t *testing.T) {
 	}
 	if got, want := m.Value(strs), any(m.Map(anys)); !reflect.DeepEqual(got, want) {
 		t.Errorf("Value() = %v, want %v as Map gives", got, want)
+	}
+}
+
+func TestMasker_Response(t *testing.T) {
+	m := New([]string{"KEY"}, map[string]string{"KEY": "key-0123456789"})
+	got := m.Response(map[string]any{
+		"json": map[string]any{"key-0123456789": []any{map[string]any{"key-0123456789": "v"}}},
+	})
+	if strings.Contains(fmt.Sprint(got), "key-0123456789") {
+		t.Errorf("Response = %v, want the key masked at every depth", got)
+	}
+	if _, ok := got["json"]; !ok {
+		t.Errorf("Response = %v, want the top-level key kept", got)
+	}
+	if m.Response(nil) != nil {
+		t.Error("Response(nil) != nil")
 	}
 }

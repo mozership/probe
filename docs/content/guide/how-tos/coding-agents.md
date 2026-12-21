@@ -179,10 +179,11 @@ jobs:
 The baseline is a report written with `probe --record --report json=probe/baseline.json probe/signup.yml` and committed. A pull request that changes the behaviour on purpose writes it again, and its diff shows what changed. `--record` runs the workflow twice, and does not compare the places that differed between the two runs, such as an id made anew.
 
 ```
-     0. ✓  Get account
-           △ The response differs from the baseline's in 2 places:
-             res.body.admin changed from false to true
-             res.body.role added as "owner"
+Compared with the baseline
+  Account › Get account
+       △ The response differs from the baseline's in 2 places:
+         res.body.admin changed from false to true
+         res.body.role added as "owner"
 ```
 
 A difference is not a failure: a change of behaviour may be what the pull request is for. Ask the agent to say in the pull request why each response changed, and add `--baseline-strict` to fail a run whose responses must not change, as for a refactoring. [`--baseline`](/reference/cli-reference#--baseline) lists what is compared.

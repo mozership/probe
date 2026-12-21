@@ -322,6 +322,7 @@ func (r *Renderer) reportText(rs *outcome.Run) string {
 			output.WriteString(r.jobText(jr, &totals))
 		}
 	}
+	r.writeComparison(&output, rs)
 	r.writeFooter(&output, totals, len(rs.Jobs))
 
 	return output.String()
@@ -373,7 +374,6 @@ func (r *Renderer) stepResultsText(jobID string, stepResults []outcome.Step) str
 				writeEcho(&output, echo)
 			}
 			r.writeMutation(&output, stepResult.Mutation)
-			r.writeDifferences(&output, stepResult)
 		} else {
 			num := ColorDim().Sprintf("%2d.", stepResult.Index)
 
@@ -433,7 +433,6 @@ func (r *Renderer) stepResultsText(jobID string, stepResults []outcome.Step) str
 				writeEcho(&output, stepResult.Echo)
 			}
 			r.writeMutation(&output, stepResult.Mutation)
-			r.writeDifferences(&output, stepResult)
 		}
 	}
 
@@ -466,6 +465,34 @@ func (r *Renderer) writeMutation(b *strings.Builder, m *mutation.Result) {
 		text.WriteString("\n" + ColorDim().Sprintf("  %d more changes were not tried", m.Untried))
 	}
 	r.fprintf(b, "%s", indentDetail(text.String()))
+}
+
+// writeComparison writes, after the blocks of the jobs, how the response of
+// each step compared with the baseline's. It is written once the run is
+// over, as the responses are compared then: a credential a later job
+// learns is masked in the response of an earlier one only then.
+func (r *Renderer) writeComparison(b *strings.Builder, rs *outcome.Run) {
+	var text strings.Builder
+	for _, id := range r.order {
+		jr, ok := rs.Jobs[id]
+		if !ok {
+			continue
+		}
+		jr.Mu.Lock()
+		for _, st := range jr.StepResults {
+			if st.Compared {
+				r.fprintf(&text, "  %s %s %s\n", jr.JobName, ColorDim().Sprint("›"), st.Name)
+				r.writeDifferences(&text, st)
+			}
+		}
+		jr.Mu.Unlock()
+	}
+	if text.Len() == 0 {
+		return
+	}
+	r.fprintf(b, "%s\n", color.New(color.Bold).Sprint("Compared with the baseline"))
+	b.WriteString(text.String())
+	b.WriteString("\n")
 }
 
 // writeDifferences writes under a step where its response differs from the

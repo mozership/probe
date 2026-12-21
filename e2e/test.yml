@@ -109,6 +109,7 @@ jobs:
       cmd: ACCOUNT={{vars.baseline_dir}}/old.json ./probe --baseline {{vars.baseline_dir}}/base.json --baseline-strict e2e/baseline-responses.yml
     test: |
       res.code == 0 &&
+      res.stdout contains "Compared with the baseline" &&
       len(filter(split(res.stdout, "\n"), # contains "The response is as the baseline's")) == 2 &&
       !(res.stdout contains "differs from the baseline")
     echo: "{{res.stdout}}"

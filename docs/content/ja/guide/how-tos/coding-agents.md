@@ -199,10 +199,11 @@ jobs:
 ベースラインは、`probe --record --report json=probe/baseline.json probe/signup.yml`で書いてコミットしたレポートです。意図して挙動を変えるプルリクエストではベースラインを書き直し、その差分に変化が表れます。`--record`はワークフローを2回実行し、新しく作られるidなど、2回で違った場所は比べません。
 
 ```
-     0. ✓  Get account
-           △ The response differs from the baseline's in 2 places:
-             res.body.admin changed from false to true
-             res.body.role added as "owner"
+Compared with the baseline
+  Account › Get account
+       △ The response differs from the baseline's in 2 places:
+         res.body.admin changed from false to true
+         res.body.role added as "owner"
 ```
 
 違いがあっても失敗にはなりません。挙動を変えることがプルリクエストの目的である場合もあるからです。AIエージェントには、各レスポンスが変わった理由をプルリクエストで説明するよう頼みます。リファクタリングのようにレスポンスが変わってはいけない実行は、`--baseline-strict`を付けて失敗にします。比べる対象は[`--baseline`](/ja/reference/cli-reference#--baseline)を参照してください。
