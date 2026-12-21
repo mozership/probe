@@ -2,6 +2,7 @@ package jsonutil
 
 import (
 	"math/big"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -56,7 +57,7 @@ func ExactFloat(s string, f float64) bool {
 // rational that large.
 func Rat(s string) (*big.Rat, bool) {
 	s = strings.TrimSpace(s)
-	if s == "" || strings.ContainsAny(s, "/xXpP_") {
+	if !decimal.MatchString(s) {
 		return nil, false
 	}
 	if i := strings.IndexAny(s, "eE"); i >= 0 {
@@ -71,3 +72,8 @@ func Rat(s string) (*big.Rat, bool) {
 	}
 	return &r, true
 }
+
+// decimal matches a number written in decimal, as JSON or a person writes
+// it, and nothing else: big.Rat reads 0b101, 0o17, 0x10 and 1/3 as numbers
+// too.
+var decimal = regexp.MustCompile(`^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$`)
