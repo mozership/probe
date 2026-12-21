@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -306,6 +307,76 @@ func TestCompareResponses_VolatileUnderCollidingKeys(t *testing.T) {
 	}}}}
 	jr := &outcome.Job{JobID: "j", StepResults: []outcome.Step{
 		{ID: "s", Response: map[string]any{"json": map[string]any{a: map[string]any{"at": 1.0}, b: map[string]any{"at": 3.0}}}},
+	}}
+	compareResponses(jr, base, nil, m)
+	if d := jr.StepResults[0].Differences; len(d) != 0 {
+		t.Errorf("differences = %v, want none", d)
+	}
+	// The volatile value turned smaller than the other: each key is still
+	// hidden as it was.
+	jr = &outcome.Job{JobID: "j", StepResults: []outcome.Step{
+		{ID: "s", Response: map[string]any{"json": map[string]any{a: map[string]any{"at": 1.0}, b: map[string]any{"at": 0.0}}}},
+	}}
+	compareResponses(jr, base, nil, m)
+	if d := jr.StepResults[0].Differences; len(d) != 0 {
+		t.Errorf("differences = %v, want none once the values change order", d)
+	}
+}
+
+func TestWithoutStdoutRead_WholeNumbers(t *testing.T) {
+	// res.json an action returned holds whole numbers as int64, and stdout
+	// reads them as float64: they are the same JSON.
+	res := map[string]any{"stdout": `{"n":1,"xs":[2]}`, "json": map[string]any{"n": int64(1), "xs": []any{int64(2)}}}
+	if _, ok := withoutStdoutRead(res)["stdout"]; ok {
+		t.Error("stdout read as res.json is kept")
+	}
+	res["json"] = map[string]any{"n": int64(2)}
+	if _, ok := withoutStdoutRead(res)["stdout"]; !ok {
+		t.Error("stdout that is not res.json is left out")
+	}
+}
+
+func TestCompareResponses_CollidingKeysRotated(t *testing.T) {
+	// The credentials the keys are changed, and which is hidden as #2 with
+	// them: the keys hidden as the same are not compared.
+	learn := func(tokens ...string) *mask.Masker {
+		m := mask.New(nil, nil)
+		m.LearnValues(tokens)
+		return m
+	}
+	a, b := "tok-"+strings.Repeat("a", 20), "tok-"+strings.Repeat("b", 20)
+	old := learn(a, b)
+	base := &report.Report{Jobs: []report.Job{{ID: "j", Steps: []report.Step{
+		{ID: "s", Response: old.Response(map[string]any{"json": map[string]any{a: "reader", b: "writer", "n": 1.0}})},
+	}}}}
+	for i := range 20 {
+		c, d := fmt.Sprintf("tok-%020d", i), fmt.Sprintf("tok-x%019d", i)
+		jr := &outcome.Job{JobID: "j", StepResults: []outcome.Step{
+			{ID: "s", Response: map[string]any{"json": map[string]any{c: "reader", d: "writer", "n": 2.0}}},
+		}}
+		compareResponses(jr, base, nil, learn(c, d))
+		if d := jr.StepResults[0].Differences; len(d) != 1 || d[0].Path != "res.json.n" {
+			t.Fatalf("differences = %v, want res.json.n alone", d)
+		}
+	}
+}
+
+func TestWithoutStdoutRead_NegativeZero(t *testing.T) {
+	res := map[string]any{"stdout": `{"n":-0}`, "json": map[string]any{"n": int64(0)}}
+	if _, ok := withoutStdoutRead(res)["stdout"]; ok {
+		t.Error("stdout read as res.json, -0 as 0, is kept")
+	}
+}
+
+func TestCompareResponses_BaselineKeptStdout(t *testing.T) {
+	// A baseline kept the stdout its res.json was read from, a secret
+	// hidden in each its own way: the stdout is not compared.
+	m := mask.New([]string{"PASS"}, map[string]string{"PASS": "hunter22"})
+	base := &report.Report{Jobs: []report.Job{{ID: "j", Steps: []report.Step{
+		{ID: "s", Response: map[string]any{"stdout": `{"password":"<secret:PASS>"}`, "json": map[string]any{"password": "<redacted>"}}},
+	}}}}
+	jr := &outcome.Job{JobID: "j", StepResults: []outcome.Step{
+		{ID: "s", Response: map[string]any{"stdout": `{"password":"hunter22"}`, "json": map[string]any{"password": "hunter22"}}},
 	}}
 	compareResponses(jr, base, nil, m)
 	if d := jr.StepResults[0].Differences; len(d) != 0 {

@@ -41,6 +41,28 @@ func (m *Masker) Learn(data map[string]any) {
 	}
 }
 
+// LearnValues hides values as Learn hides those it finds: the credentials
+// another run learned, such as the run --record makes unseen before.
+func (m *Masker) LearnValues(values []string) {
+	if m == nil || len(values) == 0 {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	added := false
+	for _, v := range values {
+		if v != "" && !slices.Contains(m.learned, v) {
+			m.learned = append(m.learned, v)
+		}
+		if m.addLocked(v, redactedValue) {
+			added = true
+		}
+	}
+	if added {
+		m.rebuildLocked()
+	}
+}
+
 // Learned returns the values Learn registered, in the order it found them,
 // so that the run an embedded job is part of can learn them too.
 func (m *Masker) Learned() []string {

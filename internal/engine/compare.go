@@ -2,7 +2,7 @@ package engine
 
 import (
 	"maps"
-	"reflect"
+	"slices"
 
 	"github.com/mozership/probe/internal/difference"
 	"github.com/mozership/probe/internal/mask"
@@ -32,16 +32,27 @@ func compareResponses(jr *outcome.Job, base *report.Report, prior *outcome.Run, 
 		if st.Response == nil {
 			continue
 		}
-		now := recorded(st.Response, m)
+		now, nowSame := recordedKeys(st.Response, m)
 		if p != nil {
-			st.Volatile = difference.Volatile(recorded(p, m), now)
+			// p was recorded as the run that made it ended; it is hidden
+			// again with what this run knows.
+			st.Volatile = difference.Volatile(m.Response(p), now)
 		}
 		if b != nil && b.Response != nil {
 			st.Compared = true
 			// The baseline is masked again, for a credential this run
 			// learned that the run recorded did not.
-			hidden, place := m.ResponseKeys(withoutStdoutRead(b.Response))
-			st.Differences = difference.Find(hidden, now, maskedPlaces(b.Volatile, place))
+			hidden, place, baseSame := m.ResponseKeys(withoutStdoutRead(b.Response))
+			// Keys hidden as the same are not told apart: which is which
+			// can change as the credentials do.
+			skip := slices.Concat(maskedPlaces(b.Volatile, place), baseSame, nowSame)
+			if oneKeptStdout(hidden, now) {
+				// One kept the stdout its res.json was read from and the
+				// other did not, as they were told apart otherwise, such
+				// as with a secret hidden in each its own way.
+				skip = append(skip, "res.stdout")
+			}
+			st.Differences = difference.Find(hidden, now, skip)
 		}
 	}
 }
@@ -111,14 +122,22 @@ func (s stepResponses) next(id string) map[string]any {
 // too. Whether stdout is res.json is told before it is masked, as a secret
 // is masked otherwise in the text of stdout than in a value of res.json.
 func recorded(res map[string]any, m *mask.Masker) map[string]any {
-	return m.Response(jsonSafeMap(withoutStdoutRead(res)))
+	out, _ := recordedKeys(res, m)
+	return out
+}
+
+// recordedKeys returns res as recorded returns it, and the places in it of
+// the keys hidden as the same.
+func recordedKeys(res map[string]any, m *mask.Masker) (map[string]any, []string) {
+	out, _, same := m.ResponseKeys(jsonSafeMap(withoutStdoutRead(res)))
+	return out, same
 }
 
 // withoutStdoutRead returns res without stdout when res.json is stdout
 // read as JSON, as ReadActionResult reads it; res itself otherwise.
 func withoutStdoutRead(res map[string]any) map[string]any {
 	read, ok := decodeStdoutJSON(res["stdout"])
-	if !ok || !reflect.DeepEqual(read, res["json"]) {
+	if !ok || !sameJSON(read, res["json"]) {
 		return res
 	}
 	out := maps.Clone(res)
@@ -143,4 +162,21 @@ func maskedPlaces(paths []string, place func([]respath.Part) []respath.Part) []s
 		out[i] = respath.String(place(parts))
 	}
 	return out
+}
+
+// sameJSON reports whether a and b are the same as JSON: an action's
+// res.json is read back with whole numbers as int64 and stdout read with
+// them as float64, and -0 is 0.
+func sameJSON(a, b any) bool {
+	return len(difference.Find(map[string]any{"v": a}, map[string]any{"v": b}, nil)) == 0
+}
+
+// oneKeptStdout reports whether one of base and now, both with res.json,
+// kept stdout and the other did not.
+func oneKeptStdout(base, now map[string]any) bool {
+	_, bs := base["stdout"]
+	_, ns := now["stdout"]
+	_, bj := base["json"]
+	_, nj := now["json"]
+	return bs != ns && bj && nj && base["json"] != nil && now["json"] != nil
 }

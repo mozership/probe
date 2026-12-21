@@ -3,6 +3,7 @@ package mask
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -246,7 +247,10 @@ func TestMasker_ResponseKeys(t *testing.T) {
 		"tok-aaaaaaaaaaaaaaaaaaaa": map[string]any{"at": 1.0},
 		"tok-bbbbbbbbbbbbbbbbbbbb": map[string]any{"at": 2.0},
 	}}
-	out, place := m.ResponseKeys(res)
+	out, place, same := m.ResponseKeys(res)
+	if want := []string{`res.json["<redacted>"]`, `res.json["<redacted>#2"]`}; !slices.Equal(same, want) {
+		t.Errorf("same = %v, want %v", same, want)
+	}
 	for _, k := range []string{"tok-aaaaaaaaaaaaaaaaaaaa", "tok-bbbbbbbbbbbbbbbbbbbb"} {
 		want := res["json"].(map[string]any)[k].(map[string]any)["at"]
 		p := place([]respath.Part{respath.Key("json"), respath.Key(k), respath.Key("at")})
@@ -254,5 +258,16 @@ func TestMasker_ResponseKeys(t *testing.T) {
 		if got != want {
 			t.Errorf("place of %s = %v, holding %v, want %v", k, p, got, want)
 		}
+	}
+}
+
+func TestMasker_LearnValues(t *testing.T) {
+	m := New(nil, nil)
+	m.LearnValues([]string{"tok-cccccccccccccccccccc", ""})
+	if got := m.String("key tok-cccccccccccccccccccc"); strings.Contains(got, "tok-") {
+		t.Errorf("String = %q, want the value learned hidden", got)
+	}
+	if got := m.Learned(); len(got) != 1 {
+		t.Errorf("Learned = %v, want the one value", got)
 	}
 }

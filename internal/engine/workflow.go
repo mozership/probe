@@ -81,9 +81,10 @@ func newRunID() string {
 // the ID of the last run.
 func (w *Workflow) Start(c Config) error {
 	var prior *outcome.Run
+	var learned []string
 	if c.Record {
 		var err error
-		if prior, err = w.runUnseen(c); err != nil {
+		if prior, learned, err = w.runUnseen(c); err != nil {
 			return err
 		}
 	}
@@ -92,6 +93,7 @@ func (w *Workflow) Start(c Config) error {
 		return err
 	}
 	r.prior = prior
+	r.priorLearned = learned
 	w.runID = r.id
 	if err := r.execute(); err != nil {
 		return err
@@ -270,7 +272,7 @@ func unknownAction(uses string, builtin []string) error {
 // one that records its responses, which tells the places of them that
 // differ from one run to the next. The printer of the workflow is left as
 // it was.
-func (w *Workflow) runUnseen(c Config) (*outcome.Run, error) {
+func (w *Workflow) runUnseen(c Config) (*outcome.Run, []string, error) {
 	c.Reports = nil
 	c.Mutate = false
 	c.Warn = io.Discard
@@ -282,10 +284,20 @@ func (w *Workflow) runUnseen(c Config) (*outcome.Run, error) {
 	defer func() { w.printer = saved }()
 	r, err := w.prepare(c)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := r.execute(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return r.outcome, nil
+	// Its responses are kept as they are recorded, hidden with what this
+	// run learned: the run after it may not learn the same credentials.
+	m := r.printer().Masker()
+	for _, jr := range r.outcome.Jobs {
+		for i := range jr.StepResults {
+			if res := jr.StepResults[i].Response; res != nil {
+				jr.StepResults[i].Response = recorded(res, m)
+			}
+		}
+	}
+	return r.outcome, m.Learned(), nil
 }
