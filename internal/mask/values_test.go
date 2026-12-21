@@ -288,3 +288,13 @@ func TestMasker_Response_NumberAsWritten(t *testing.T) {
 		t.Errorf("Response = %s, want the secret read from a report hidden", got)
 	}
 }
+
+func TestMasker_Response_LargeNumericSecretWritten(t *testing.T) {
+	m := New([]string{"PIN"}, map[string]string{"PIN": "9007199254740993"})
+	for _, n := range []json.Number{"9007199254740993", "9007199254740993.0", "9.007199254740993e15"} {
+		got := fmt.Sprint(m.Response(map[string]any{"json": []any{n}}))
+		if strings.Contains(got, "9007") {
+			t.Errorf("Response(%s) = %s, want the secret hidden", n, got)
+		}
+	}
+}

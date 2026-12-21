@@ -320,7 +320,7 @@ func numbersRead(v any) any {
 		// A whole number past 2^53, however it is written, such as
 		// 9007199254740993.0 or 1e30, is kept exact, so that it is told
 		// apart from its neighbours, and a secret it is is hidden.
-		if n, ok := difference.LargeWhole(val.String()); ok {
+		if n, ok := jsonutil.LargeWhole(val.String()); ok {
 			switch {
 			case n.IsInt64():
 				return n.Int64()

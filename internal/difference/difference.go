@@ -10,13 +10,13 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"math/big"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/mozership/probe/internal/jsonutil"
 	"github.com/mozership/probe/internal/respath"
 )
 
@@ -262,7 +262,7 @@ func numbers(v any) any {
 			val[i] = numbers(e)
 		}
 	case json.Number:
-		if n, ok := LargeWhole(val.String()); ok {
+		if n, ok := jsonutil.LargeWhole(val.String()); ok {
 			return wholeNumber(n.String())
 		}
 		f, err := val.Float64()
@@ -272,30 +272,4 @@ func numbers(v any) any {
 		return f
 	}
 	return v
-}
-
-// maxExponent bounds the exponent of a number LargeWhole reads, so that one
-// written as 1e1000000000 is not made into a billion digits.
-const maxExponent = 100
-
-// LargeWhole returns the number s, as JSON writes it, when it is whole and
-// past 2^53, which a float64 does not hold exactly, however it is written,
-// such as 9007199254740993.0 or 9.007199254740993e15. It reports false for
-// any other, and for one whose exponent is past 100.
-func LargeWhole(s string) (*big.Int, bool) {
-	if i := strings.IndexAny(s, "eE"); i >= 0 {
-		e, err := strconv.Atoi(strings.TrimPrefix(s[i+1:], "+"))
-		if err != nil || e > maxExponent || e < -maxExponent {
-			return nil, false
-		}
-	}
-	var r big.Rat
-	if _, ok := r.SetString(s); !ok || !r.IsInt() {
-		return nil, false
-	}
-	n := r.Num()
-	if n.CmpAbs(big.NewInt(1<<53)) <= 0 {
-		return nil, false
-	}
-	return n, true
 }
