@@ -6,7 +6,6 @@ import (
 	"io"
 	"maps"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/mozership/probe/internal/difference"
@@ -304,8 +303,9 @@ func normalJSON(v any) any {
 }
 
 // numbersRead returns v, read with json.Number, with each number as a
-// float64, a whole one past 2^53 as an int64 or a uint64, and one too
-// large for any as its text.
+// float64, but a whole one past 2^53 exact: as an int64 or a uint64, or as
+// a json.Number of its digits past those, and one too large for a float64
+// otherwise as its text.
 func numbersRead(v any) any {
 	switch val := v.(type) {
 	case map[string]any:
@@ -317,14 +317,17 @@ func numbersRead(v any) any {
 			val[i] = numbersRead(e)
 		}
 	case json.Number:
-		// A whole number past 2^53 is kept as it is written, so that a
-		// secret it is is hidden whatever a float64 would make of it.
-		const exact = 1 << 53
-		if i, err := val.Int64(); err == nil && (i > exact || i < -exact) {
-			return i
-		}
-		if u, err := strconv.ParseUint(val.String(), 10, 64); err == nil && u > exact {
-			return u
+		// A whole number past 2^53, however it is written, such as
+		// 9007199254740993.0 or 1e30, is kept exact, so that it is told
+		// apart from its neighbours, and a secret it is is hidden.
+		if n, ok := difference.LargeWhole(val.String()); ok {
+			switch {
+			case n.IsInt64():
+				return n.Int64()
+			case n.IsUint64():
+				return n.Uint64()
+			}
+			return json.Number(n.String())
 		}
 		if f, err := val.Float64(); err == nil {
 			return f

@@ -512,3 +512,31 @@ func TestCompareResponses_LargeIDsReadFromText(t *testing.T) {
 		t.Errorf("differences = %v, want res.body.id and res.json.id", jr.StepResults[0].Differences)
 	}
 }
+
+func TestCompareResponses_LargeWholeNumbersWritten(t *testing.T) {
+	// Whole numbers past 2^53 however written, past uint64 too.
+	for _, tt := range [][2]string{
+		{"9007199254740992.0", "9007199254740993.0"},
+		{"9.007199254740992e15", "9.007199254740993e15"},
+		{"100000000000000000000000000000", "100000000000000000000000000001"},
+	} {
+		read := func(id string) map[string]any {
+			text := `{"id":` + id + `}`
+			return map[string]any{"rawbody": text, "body": jsonutil.Decode(text)}
+		}
+		base := &report.Report{Jobs: []report.Job{{ID: "j", Steps: []report.Step{
+			{ID: "s", Response: recorded(read(tt[0]), nil)},
+		}}}}
+		jr := &outcome.Job{JobID: "j", StepResults: []outcome.Step{{ID: "s", Response: read(tt[1])}}}
+		compareResponses(jr, base, nil, nil)
+		if d := jr.StepResults[0].Differences; len(d) != 1 || d[0].Path != "res.body.id" {
+			t.Errorf("%s → %s: differences = %v, want res.body.id", tt[0], tt[1], d)
+		}
+		// The same number written otherwise is the same.
+		jr = &outcome.Job{JobID: "j", StepResults: []outcome.Step{{ID: "s", Response: read(tt[0])}}}
+		compareResponses(jr, base, nil, nil)
+		if d := jr.StepResults[0].Differences; len(d) != 0 {
+			t.Errorf("%s: differences = %v, want none", tt[0], d)
+		}
+	}
+}
