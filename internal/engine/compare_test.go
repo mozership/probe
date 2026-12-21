@@ -462,3 +462,11 @@ func TestCompareResponses_BaselineKeptStdoutSecretKey(t *testing.T) {
 		t.Errorf("differences = %v, want none", d)
 	}
 }
+
+func TestRecorded_NumericSecret(t *testing.T) {
+	m := mask.New([]string{"PIN"}, map[string]string{"PIN": "123456"})
+	got, _ := json.Marshal(recorded(map[string]any{"json": []any{int64(123456)}}, m))
+	if strings.Contains(string(got), "123456") {
+		t.Errorf("recorded = %s, want the numeric secret hidden", got)
+	}
+}
