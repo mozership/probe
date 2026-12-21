@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -332,5 +333,30 @@ func TestWithoutStdoutRead_WholeNumbers(t *testing.T) {
 	res["json"] = map[string]any{"n": int64(2)}
 	if _, ok := withoutStdoutRead(res)["stdout"]; !ok {
 		t.Error("stdout that is not res.json is left out")
+	}
+}
+
+func TestCompareResponses_CollidingKeysRotated(t *testing.T) {
+	// The credentials the keys are changed, and which is hidden as #2 with
+	// them: the keys hidden as the same are not compared.
+	learn := func(tokens ...string) *mask.Masker {
+		m := mask.New(nil, nil)
+		m.LearnValues(tokens)
+		return m
+	}
+	a, b := "tok-"+strings.Repeat("a", 20), "tok-"+strings.Repeat("b", 20)
+	old := learn(a, b)
+	base := &report.Report{Jobs: []report.Job{{ID: "j", Steps: []report.Step{
+		{ID: "s", Response: old.Response(map[string]any{"json": map[string]any{a: "reader", b: "writer", "n": 1.0}})},
+	}}}}
+	for i := range 20 {
+		c, d := fmt.Sprintf("tok-%020d", i), fmt.Sprintf("tok-x%019d", i)
+		jr := &outcome.Job{JobID: "j", StepResults: []outcome.Step{
+			{ID: "s", Response: map[string]any{"json": map[string]any{c: "reader", d: "writer", "n": 2.0}}},
+		}}
+		compareResponses(jr, base, nil, learn(c, d))
+		if d := jr.StepResults[0].Differences; len(d) != 1 || d[0].Path != "res.json.n" {
+			t.Fatalf("differences = %v, want res.json.n alone", d)
+		}
 	}
 }

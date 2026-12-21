@@ -49,6 +49,10 @@ type workflowRun struct {
 	// every job is over.
 	given map[string]any
 
+	// priorLearned are the credentials the run made before this one
+	// learned, which this one hides too, so that none it holds unknowing,
+	// as a key of a response, is recorded.
+	priorLearned []string
 	// prior is what the run made before this one, unseen, came to, in a
 	// run that records its responses; nil in any other.
 	prior *outcome.Run
@@ -257,6 +261,7 @@ func (r *workflowRun) startReport() outcome.Reporter {
 	// It masks the secrets in the environment the run's vars read, which
 	// the variables read from files are part of.
 	p.SetMasker(mask.New(r.w.Secrets, r.env))
+	p.Masker().LearnValues(r.priorLearned)
 	// A secret too short to mask inside other text is shown there as it is.
 	// Say so once, by name, so that the user can lengthen it rather than
 	// trust it to be hidden.

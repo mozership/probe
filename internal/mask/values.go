@@ -142,25 +142,28 @@ func (m *Masker) value(v any) any {
 // fields of a result, at the top, are names an action chose. The original
 // is left untouched.
 func (m *Masker) Response(res map[string]any) map[string]any {
-	out, _ := m.ResponseKeys(res)
+	out, _, _ := m.ResponseKeys(res)
 	return out
 }
 
-// ResponseKeys returns res hidden as Response hides it, and a function that
-// gives the place in it of a place in res: the keys a place names are
-// renamed as they were hidden.
-func (m *Masker) ResponseKeys(res map[string]any) (map[string]any, func([]respath.Part) []respath.Part) {
+// ResponseKeys returns res hidden as Response hides it, a function that
+// gives the place in it of a place in res, the keys a place names renamed
+// as they were hidden, and the places in it of the keys hidden as the same,
+// which one response does not tell apart from another's.
+func (m *Masker) ResponseKeys(res map[string]any) (map[string]any, func([]respath.Part) []respath.Part, []string) {
 	if res == nil {
-		return nil, func(p []respath.Part) []respath.Part { return p }
+		return nil, func(p []respath.Part) []respath.Part { return p }, nil
 	}
 	out := m.Map(res)
 	top := &renamed{keys: map[string]*renamed{}}
+	var same []string
 	for k, v := range out {
 		r := &renamed{to: k}
-		out[k] = m.keys(v, r)
+		out[k] = m.keys(v, r, []respath.Part{respath.Key(k)}, &same)
 		top.keys[k] = r
 	}
-	return out, top.place
+	slices.Sort(same)
+	return out, top.place, same
 }
 
 // Key returns k, a key of an object in a response, hidden as Response
@@ -202,11 +205,11 @@ func (r *renamed) place(parts []respath.Part) []respath.Part {
 // keys returns v with the keys of its objects hidden, at any depth, and
 // tells r where they went. Keys that are hidden as the same, such as two
 // credentials learned, are kept apart as the key, then the key and #2, #3
-// and so on, past any key the object has hidden already. They are put in
-// the order of the digests of the keys they were, which tells nothing of
-// them, so that a key is hidden the same way whatever its value, and the
-// same response the same way.
-func (m *Masker) keys(v any, r *renamed) any {
+// and so on, past any key the object has hidden already, in the order of
+// the digests of the keys they were, which tells nothing of them, so that
+// the same response is hidden the same way. Which is which can change with
+// the credentials, so their places are added to same.
+func (m *Masker) keys(v any, r *renamed, at []respath.Part, same *[]string) any {
 	switch val := v.(type) {
 	case map[string]any:
 		type entry struct {
@@ -219,7 +222,7 @@ func (m *Masker) keys(v any, r *renamed) any {
 		for k, e := range val {
 			mk := m.Key(k)
 			er := &renamed{}
-			ev := m.keys(e, er)
+			ev := m.keys(e, er, append(slices.Clip(at), respath.Key(mk)), same)
 			hidden[mk] = append(hidden[mk], entry{k, ev, er, sha256.Sum256([]byte(k))})
 		}
 		r.keys = make(map[string]*renamed, len(val))
@@ -245,6 +248,9 @@ func (m *Masker) keys(v any, r *renamed) any {
 				out[k] = e.v
 				e.r.to = k
 				r.keys[e.from] = e.r
+				if len(es) > 1 {
+					*same = append(*same, respath.String(append(slices.Clip(at), respath.Key(k))))
+				}
 			}
 		}
 		return out
@@ -253,7 +259,7 @@ func (m *Masker) keys(v any, r *renamed) any {
 		r.items = make([]*renamed, len(val))
 		for i, e := range val {
 			r.items[i] = &renamed{}
-			out[i] = m.keys(e, r.items[i])
+			out[i] = m.keys(e, r.items[i], append(slices.Clip(at), respath.Index(i)), same)
 		}
 		return out
 	}

@@ -262,6 +262,7 @@ Compared with the baseline
 - 以前の実行が`volatile`として記録した場所
 - `Date`、`ETag`、`X-Request-Id`など、レスポンスごとに変わるのが普通のヘッダー
 - `res.rawbody`と、JSONの`res.stdout`（値は`res.body`と`res.json`で比べます）
+- キーが実行の知ったクレデンシャルで、マスクすると同じ`<redacted>`になるオブジェクトの項目（`<redacted>#2`のように分けて記録します）。どれがどれかはクレデンシャルが変わると入れ替わるためです
 
 `json`には各ステップの比較を`baseline`として`differences`付きで記録し、`markdown`と`github-summary`にはレスポンスが違ったステップの表が入ります。レスポンスが違っても、[`--baseline-strict`](#--baseline-strict)を付けない限り、ジョブの成否と終了ステータスは変わりません。
 

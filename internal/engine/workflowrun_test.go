@@ -2,10 +2,13 @@ package engine
 
 import (
 	"errors"
+	"io"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mozership/probe/internal/display"
 )
 
 // operation returns the operation of the ProbeError err is, or holds.
@@ -311,5 +314,17 @@ func TestWorkflowRun_runJobsStopsWhenNothingCanRun(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("runJobs() waited for a job that nothing runs")
+	}
+}
+
+func TestWorkflowRun_startReport_PriorLearned(t *testing.T) {
+	// What the run --record makes unseen learned is hidden in the run
+	// after it, which may not learn it.
+	w := &Workflow{}
+	w.printer = display.NewPrinterTo(false, io.Discard, io.Discard)
+	r := &workflowRun{w: w, priorLearned: []string{"tok-" + strings.Repeat("u", 20)}}
+	r.startReport()
+	if got := w.printer.Masker().String("key tok-" + strings.Repeat("u", 20)); strings.Contains(got, "tok-") {
+		t.Errorf("String = %q, want the credential the unseen run learned hidden", got)
 	}
 }
