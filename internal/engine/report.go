@@ -204,20 +204,21 @@ func jsonSafe(v any) any {
 	}
 	// A map or a list of a type of its own, such as []map[string]any, keeps
 	// its shape, so that only the values JSON cannot hold are made text,
-	// and a secret beside them is hidden as a whole value still.
+	// and a secret beside them is hidden as a whole value still. What it
+	// holds is put in the types JSON reads back, for a masker to reach.
 	switch rv := reflect.ValueOf(v); rv.Kind() {
 	case reflect.Map:
 		if rv.Type().Key().Kind() == reflect.String {
 			safe := make(map[string]any, rv.Len())
 			for it := rv.MapRange(); it.Next(); {
-				safe[it.Key().String()] = jsonSafe(it.Value().Interface())
+				safe[it.Key().String()] = normalJSON(jsonSafe(it.Value().Interface()))
 			}
 			return safe
 		}
 	case reflect.Slice, reflect.Array:
 		safe := make([]any, rv.Len())
 		for i := range rv.Len() {
-			safe[i] = jsonSafe(rv.Index(i).Interface())
+			safe[i] = normalJSON(jsonSafe(rv.Index(i).Interface()))
 		}
 		return safe
 	}

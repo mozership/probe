@@ -572,3 +572,20 @@ func TestRecorded_RawbodyLeftOut(t *testing.T) {
 		t.Errorf("recorded = %s, want rawbody left out and the secret hidden", got)
 	}
 }
+
+func TestJSONSafe_TypedNested(t *testing.T) {
+	// A typed map with NaN beside a typed list JSON can hold: the list is
+	// made of the types JSON reads back, for the masker to reach.
+	m := mask.New([]string{"PIN"}, map[string]string{"PIN": "123"})
+	v := map[string]float64{"x": math.NaN()}
+	safe := jsonSafe(map[string]any{"a": []map[string]any{{"pin": 123, "t": v}}})
+	got, _ := json.Marshal(m.Value(safe))
+	if strings.Contains(string(got), "123") {
+		t.Errorf("masked = %s, want the secret hidden", got)
+	}
+	typed := jsonSafe(map[string]map[string]any{"k": {"n": math.NaN(), "l": []map[string]any{{"pin": 123}}}})
+	got, _ = json.Marshal(m.Value(typed))
+	if strings.Contains(string(got), "123") {
+		t.Errorf("masked = %s, want the secret hidden", got)
+	}
+}
