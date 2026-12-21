@@ -235,7 +235,7 @@ func (st *stepRun) executeSingleAction(runner ActionRunner, expW map[string]any,
 	// rather than run on unseen.
 	opts := RunOptions{Verbose: jCtx.Verbose, Trace: jCtx.Trace, Quiet: quiet, Masker: masker, BaseDir: jCtx.baseDir, cleanups: jCtx.cleanups, ctx: ctx}
 	if jCtx.Printer != nil {
-		opts.logs = jCtx.Printer.Err()
+		opts.logs = jCtx.Printer.LogWriter()
 	}
 	call := sdk.Call{With: expW, State: jCtx.states.Get(st.Uses), Step: st.stepInfo(jCtx), Guard: jCtx.Guard, Actions: jCtx.actions, Processes: &sdk.Processes{}, Contract: &sdk.Contract{}, Prompter: jCtx.stepPrompter()}
 	// The attempt is recorded in the step's history, when it has one, from
