@@ -598,3 +598,12 @@ func TestRecorded_FractionalSecret(t *testing.T) {
 		t.Errorf("recorded = %s, want the secret hidden", got)
 	}
 }
+
+func TestRecorded_SecretWithLargeExponent(t *testing.T) {
+	m := mask.New([]string{"PIN"}, map[string]string{"PIN": "1.234567890123456789e-101"})
+	text := `{"pin":1.234567890123456789e-101}`
+	got, _ := json.Marshal(recorded(map[string]any{"rawbody": text, "body": jsonutil.Decode(text)}, m))
+	if strings.Contains(string(got), "1.2345") {
+		t.Errorf("recorded = %s, want the secret hidden", got)
+	}
+}

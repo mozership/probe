@@ -34,12 +34,13 @@ func LargeWhole(s string) (*big.Int, bool) {
 
 // ExactFloat reports whether f is the number s, as JSON writes it, exactly:
 // whether a float64 holds s without rounding. One whose exponent is past
-// 100 is taken as held, as it is not read exactly at all.
+// 100 is not read exactly, so as not to make a rational of it that large:
+// it is taken as rounded, and kept as it is written.
 func ExactFloat(s string, f float64) bool {
 	if i := strings.IndexAny(s, "eE"); i >= 0 {
 		e, err := strconv.Atoi(strings.TrimPrefix(s[i+1:], "+"))
 		if err != nil || e > maxExponent || e < -maxExponent {
-			return true
+			return false
 		}
 	}
 	var r, g big.Rat
