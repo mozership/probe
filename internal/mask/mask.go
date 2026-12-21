@@ -228,7 +228,12 @@ func (m *Masker) number(v any) any {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	for _, f := range forms {
+		// A secret long enough to be hidden inside text is a whole number
+		// here, which no text holds: it is hidden as one too short is.
 		if label, ok := m.exact[f]; ok {
+			return label
+		}
+		if label, ok := m.labels[f]; ok {
 			return label
 		}
 	}

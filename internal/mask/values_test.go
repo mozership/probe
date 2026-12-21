@@ -271,3 +271,11 @@ func TestMasker_LearnValues(t *testing.T) {
 		t.Errorf("Learned = %v, want the one value", got)
 	}
 }
+
+func TestMasker_Response_NumericSecret(t *testing.T) {
+	m := New([]string{"PIN", "LONG"}, map[string]string{"PIN": "123", "LONG": "123456789"})
+	got := fmt.Sprint(m.Response(map[string]any{"json": []any{123.0, int64(123456789), 123456789.0, 42.0}}))
+	if strings.Contains(got, "123") || !strings.Contains(got, "42") {
+		t.Errorf("Response = %s, want both numeric secrets hidden", got)
+	}
+}
