@@ -1,0 +1,22 @@
+name: Mutation of an HTTP response
+description: What --mutate tells of tests that read the JSON body httpbin returns for /json
+
+jobs:
+- name: Slideshow
+  defaults:
+    http:
+      url: http://localhost:8080
+  steps:
+  - name: The author is there
+    uses: http
+    with:
+      get: /json
+    test: res.code == 200 && res.body.slideshow.author != ""
+  - name: The author and the title
+    uses: http
+    with:
+      get: /json
+    test: |
+      res.code == 200 &&
+      res.body.slideshow.author == "Yours Truly" &&
+      res.body.slideshow.title == "Sample Slide Show"

@@ -1,5 +1,5 @@
 name: Mutation
-description: What --mutate tells of a test that lets changes through, and of one that notices them
+description: What --mutate tells of a test that lets changes through, of one that notices them, and of the steps it leaves unchanged
 
 jobs:
 - name: Tests
@@ -14,3 +14,20 @@ jobs:
     with:
       cmd: echo hi
     test: res.code == 0 && res.stdout == "hi\n"
+  # hello returns dump: false, which keeps its response out of the output:
+  # the paths changed would tell its keys, so it is not changed.
+  - name: A response kept out of the output
+    uses: hello
+    with:
+      e2e-hidden-key: e2e-hidden-value
+    test: res["e2e-hidden-key"] != ""
+
+- name: Repeated
+  repeat:
+    count: 3
+  steps:
+  - name: A repeated loose test
+    uses: shell
+    with:
+      cmd: echo hi
+    test: res.code < 500
