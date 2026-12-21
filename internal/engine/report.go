@@ -3,6 +3,7 @@ package engine
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"time"
 
@@ -200,9 +201,27 @@ func jsonSafe(v any) any {
 			safe[i] = jsonSafe(e)
 		}
 		return safe
-	default:
-		return fmt.Sprintf("%v", v)
 	}
+	// A map or a list of a type of its own, such as []map[string]any, keeps
+	// its shape, so that only the values JSON cannot hold are made text,
+	// and a secret beside them is hidden as a whole value still.
+	switch rv := reflect.ValueOf(v); rv.Kind() {
+	case reflect.Map:
+		if rv.Type().Key().Kind() == reflect.String {
+			safe := make(map[string]any, rv.Len())
+			for it := rv.MapRange(); it.Next(); {
+				safe[it.Key().String()] = jsonSafe(it.Value().Interface())
+			}
+			return safe
+		}
+	case reflect.Slice, reflect.Array:
+		safe := make([]any, rv.Len())
+		for i := range rv.Len() {
+			safe[i] = jsonSafe(rv.Index(i).Interface())
+		}
+		return safe
+	}
+	return fmt.Sprintf("%v", v)
 }
 
 // buildMutationReport is what the report files hold of what a step's test

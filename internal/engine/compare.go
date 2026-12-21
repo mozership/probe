@@ -150,6 +150,10 @@ func responseForm(res map[string]any) map[string]any {
 	if exact, ok := exactJSON(res["rawbody"]); ok && sameJSON(jsonutil.Decode(res["rawbody"].(string)), res["body"]) {
 		res = maps.Clone(res)
 		res["body"] = exact
+		// The text is left out once the body is read from it: it is not
+		// compared, and a secret written in it otherwise than as the
+		// body's value, such as 9.007199254740993e15, is not hidden there.
+		delete(res, "rawbody")
 	}
 	safe := jsonSafeMap(res)
 	if out, ok := normalJSON(safe).(map[string]any); ok {
