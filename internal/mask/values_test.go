@@ -298,3 +298,19 @@ func TestMasker_Response_LargeNumericSecretWritten(t *testing.T) {
 		}
 	}
 }
+
+func TestMasker_Response_NumericSecretSpellings(t *testing.T) {
+	m := New([]string{"PIN"}, map[string]string{"PIN": "0.1234567890123456789"})
+	for _, n := range []json.Number{"0.1234567890123456789", "1.234567890123456789e-1", "0.12345678901234567890", "12345678901234567.89e-17"} {
+		got := fmt.Sprint(m.Response(map[string]any{"json": []any{n, json.Number("0.5")}}))
+		if strings.Contains(got, "1234") || !strings.Contains(got, "0.5") {
+			t.Errorf("Response(%s) = %s, want the secret hidden and 0.5 kept", n, got)
+		}
+	}
+	m = New([]string{"RATE"}, map[string]string{"RATE": "0.25"})
+	for _, v := range []any{0.25, json.Number("2.5e-1"), float32(0.25)} {
+		if got := fmt.Sprint(m.Response(map[string]any{"json": []any{v}})); strings.Contains(got, "25") {
+			t.Errorf("Response(%v) = %s, want the secret hidden", v, got)
+		}
+	}
+}
