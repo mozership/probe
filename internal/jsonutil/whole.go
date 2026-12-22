@@ -33,22 +33,19 @@ func LargeWhole(s string) (*big.Int, bool) {
 	return n, true
 }
 
-// ExactFloat reports whether f is the number s, as JSON writes it, exactly:
-// whether a float64 holds s without rounding. One whose exponent is past
-// 100 is not read exactly, so as not to make a rational of it that large:
-// it is taken as rounded, and kept as it is written.
-func ExactFloat(s string, f float64) bool {
-	if i := strings.IndexAny(s, "eE"); i >= 0 {
-		e, err := strconv.Atoi(strings.TrimPrefix(s[i+1:], "+"))
-		if err != nil || e > maxExponent || e < -maxExponent {
-			return false
-		}
+// ShortestFloat reports whether s, a number as JSON writes it, is f written
+// in the shortest way that reads back as f, or another way to write that,
+// as 0.10 or 1e-1 for 0.1: whether f, which JSON writes so, is the decimal
+// s is. 0.1000000000000000055511151231257827021181583404541015625, which a
+// float64 reads as 0.1 too, is not, and neither is a number whose exponent
+// is past 100, which is taken as not.
+func ShortestFloat(s string, f float64) bool {
+	a, ok := Rat(s)
+	if !ok {
+		return false
 	}
-	var r, g big.Rat
-	if _, ok := r.SetString(s); !ok || g.SetFloat64(f) == nil {
-		return true
-	}
-	return r.Cmp(&g) == 0
+	b, ok := Rat(strconv.FormatFloat(f, 'g', -1, 64))
+	return ok && a.Cmp(b) == 0
 }
 
 // Rat returns the number s, as JSON or a person writes it, exactly, such as
