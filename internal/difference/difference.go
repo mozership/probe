@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math/big"
 	"reflect"
 	"slices"
 	"strconv"
@@ -202,7 +203,7 @@ func describe(v any) string {
 		return strconv.FormatFloat(v, 'f', -1, 64)
 	case bool:
 		return strconv.FormatBool(v)
-	case wholeNumber:
+	case exactNumber:
 		return string(v)
 	case map[string]any:
 		return "an object"
@@ -221,8 +222,8 @@ func items(n int) string {
 
 // normalize returns v as JSON would decode it, so that a response an action
 // returned compares with one read from a report: a number is a float64, but
-// a whole one past 2^53 its digits, a map of another type a map[string]any. One that cannot be written as JSON
-// is kept as it is.
+// one a float64 rounds an exactNumber, a map of another type a
+// map[string]any. One that cannot be written as JSON is kept as it is.
 func normalize(v map[string]any) map[string]any {
 	data, err := json.Marshal(v)
 	if err != nil {
@@ -238,12 +239,14 @@ func normalize(v map[string]any) map[string]any {
 	return v
 }
 
-// wholeNumber is a whole number past 2^53, which a float64 does not hold
-// exactly, as its digits: two such numbers that differ are told apart.
-type wholeNumber string
+// exactNumber is a number a float64 does not hold exactly, such as a whole
+// one past 2^53 or 0.12345678901234567891, written in decimal as short as
+// it is exact: two such numbers that differ are told apart, and the same
+// number written otherwise, as 1.50e1 and 15.0, is the same.
+type exactNumber string
 
 // decode reads data as JSON as normalize returns it: each number as a
-// float64, but a whole one past 2^53 as a wholeNumber.
+// float64, but one a float64 rounds as an exactNumber.
 func decode(data []byte) (any, error) {
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.UseNumber()
@@ -269,12 +272,14 @@ func numbers(v any) any {
 			val[i] = numbers(e)
 		}
 	case json.Number:
-		if n, ok := jsonutil.LargeWhole(val.String()); ok {
-			return wholeNumber(n.String())
-		}
 		f, err := val.Float64()
 		if err != nil {
 			return val.String()
+		}
+		if !jsonutil.ExactFloat(val.String(), f) {
+			if r, ok := jsonutil.Rat(val.String()); ok {
+				return exactNumber(decimalString(r))
+			}
 		}
 		return f
 	}
@@ -288,4 +293,27 @@ func rawbodyRead(res map[string]any) bool {
 		return true
 	}
 	return readAsJSON(res, "rawbody", "body")
+}
+
+// decimalString writes r, a number written in decimal, as short as it is
+// exact: its denominator is 2^a·5^b, so max(a, b) digits after the point
+// hold it.
+func decimalString(r *big.Rat) string {
+	if r.IsInt() {
+		return r.Num().String()
+	}
+	d := new(big.Int).Set(r.Denom())
+	twos := int(d.TrailingZeroBits())
+	d.Rsh(d, uint(twos))
+	fives := 0
+	five, m := big.NewInt(5), new(big.Int)
+	for {
+		q, rem := new(big.Int).QuoRem(d, five, m)
+		if rem.Sign() != 0 {
+			break
+		}
+		d = q
+		fives++
+	}
+	return r.FloatString(max(twos, fives))
 }

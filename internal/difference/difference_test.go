@@ -182,3 +182,19 @@ func TestFind_Rawbody(t *testing.T) {
 		t.Errorf("Find = %v, want none for a JSON body recorded without its text", got)
 	}
 }
+
+func TestFind_FractionsAFloatRounds(t *testing.T) {
+	// The two differ past what a float64 holds.
+	base := map[string]any{"body": map[string]any{"rate": json.Number("0.12345678901234567891"), "same": json.Number("1.00000000000000000001")}}
+	now := map[string]any{"body": map[string]any{"rate": json.Number("0.12345678901234567892"), "same": json.Number("100000000000000000001e-20")}}
+	got := Find(base, now, nil)
+	if len(got) != 1 || got[0].Path != "res.body.rate" || got[0].Change != "changed from 0.12345678901234567891 to 0.12345678901234567892" {
+		t.Errorf("Find = %v, want res.body.rate changed alone", got)
+	}
+	// A number a float64 holds exactly compares with one given as a float64.
+	base = map[string]any{"body": map[string]any{"half": json.Number("0.50")}}
+	now = map[string]any{"body": map[string]any{"half": 0.5}}
+	if got := Find(base, now, nil); len(got) != 0 {
+		t.Errorf("Find = %v, want none", got)
+	}
+}

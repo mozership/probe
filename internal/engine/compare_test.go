@@ -513,12 +513,16 @@ func TestCompareResponses_LargeIDsReadFromText(t *testing.T) {
 	}
 }
 
-func TestCompareResponses_LargeWholeNumbersWritten(t *testing.T) {
-	// Whole numbers past 2^53 however written, past uint64 too.
+func TestCompareResponses_NumbersAFloatRounds(t *testing.T) {
+	// Numbers a float64 rounds, however written: whole ones past 2^53, past
+	// uint64 too, and fractions.
 	for _, tt := range [][2]string{
 		{"9007199254740992.0", "9007199254740993.0"},
 		{"9.007199254740992e15", "9.007199254740993e15"},
 		{"100000000000000000000000000000", "100000000000000000000000000001"},
+		// Fractions that differ past what a float64 holds.
+		{"0.12345678901234567891", "0.12345678901234567892"},
+		{"1.2345678901234567891e-5", "1.2345678901234567892e-5"},
 	} {
 		read := func(id string) map[string]any {
 			text := `{"id":` + id + `}`
