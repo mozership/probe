@@ -177,46 +177,9 @@ func readAsJSON(res map[string]any, k, as string) bool {
 }
 
 // equal reports whether a and b, values as JSON decodes them, are the
-// same: numbers by their values, so that -0 is 0 and 0.5 written longer is
-// 0.5, and objects and lists by what they hold.
+// same: numbers by their values, so that -0 is 0, and objects and lists by
+// what they hold.
 func equal(a, b any) bool {
-	switch a := a.(type) {
-	case map[string]any:
-		b, ok := b.(map[string]any)
-		if !ok || len(a) != len(b) {
-			return false
-		}
-		for k, v := range a {
-			w, ok := b[k]
-			if !ok || !equal(v, w) {
-				return false
-			}
-		}
-		return true
-	case []any:
-		b, ok := b.([]any)
-		if !ok || len(a) != len(b) {
-			return false
-		}
-		for i := range a {
-			if !equal(a[i], b[i]) {
-				return false
-			}
-		}
-		return true
-	case float64:
-		switch b := b.(type) {
-		case float64:
-			return a == b
-		case exactNumber:
-			return b.is(a)
-		}
-		return false
-	case exactNumber:
-		if f, ok := b.(float64); ok {
-			return a.is(f)
-		}
-	}
 	return reflect.DeepEqual(a, b)
 }
 

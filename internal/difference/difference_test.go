@@ -201,8 +201,9 @@ func TestFind_FractionsAFloatRounds(t *testing.T) {
 
 func TestFind_NumbersWrittenOtherwise(t *testing.T) {
 	same := [][2]any{
-		// The exact decimal of 0.1 read as a float64 is 0.1.
-		{json.Number("0.1000000000000000055511151231257827021181583404541015625"), 0.1},
+		{json.Number("0.10"), 0.1},
+		{json.Number("0e99999999999999999999"), 0.0},
+		{json.Number("-0.0e-99999999999999999999"), json.Number("0")},
 		{json.Number("0.1e-100"), json.Number("1e-101")},
 		{json.Number("1" + strings.Repeat("0", 309)), json.Number("1" + strings.Repeat("0", 309) + ".0")},
 		{json.Number("1e400"), json.Number("10e399")},
@@ -217,6 +218,10 @@ func TestFind_NumbersWrittenOtherwise(t *testing.T) {
 	differ := [][2]any{
 		{json.Number("1.2345678901234567891e-101"), json.Number("1.2345678901234567892e-101")},
 		{json.Number("0.10000000000000000001"), 0.1},
+		// A float64 reads them the same.
+		{json.Number("1000000000000000100"), json.Number("1000000000000000128")},
+		// A float64 is the decimal JSON writes it as.
+		{json.Number("0.1000000000000000055511151231257827021181583404541015625"), 0.1},
 		{json.Number("1e400"), json.Number("1e401")},
 		{json.Number("1" + strings.Repeat("0", 309)), "1" + strings.Repeat("0", 309)},
 	}

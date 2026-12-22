@@ -1,7 +1,6 @@
 package difference
 
 import (
-	"math/big"
 	"regexp"
 	"strconv"
 	"strings"
@@ -16,8 +15,12 @@ import (
 type exactNumber string
 
 // number returns s, a number as JSON writes it, as a float64 when it is the
-// float64 it reads as, written in the shortest way or another, and as an
-// exactNumber when it is not, or is past what a float64 holds.
+// shortest decimal of the float64 it reads as, written that way or another,
+// and as an exactNumber when it is not, or is past what a float64 holds.
+// Each number is so its decimal value: two that differ are told apart, though
+// a float64 reads them the same, as 1000000000000000100 and
+// 1000000000000000128, and a float64 an action gives is the decimal JSON
+// writes it as, as a report records it.
 func number(s string) any {
 	d, ok := readDecimal(s)
 	if !ok {
@@ -31,25 +34,6 @@ func number(s string) any {
 		}
 	}
 	return exactNumber(d.String())
-}
-
-// is reports whether n is f, exactly: whether n is one of the ways to write
-// f other than its shortest, as 0.1000000000000000055511151231257827021181583404541015625
-// is 0.1 read as a float64.
-func (n exactNumber) is(f float64) bool {
-	d, ok := readDecimal(string(n))
-	if !ok {
-		return false
-	}
-	// The exact decimal of a float64 is within 10^-1075 and 10^309.
-	if top := d.exp + len(d.digits); top < -1100 || top > 400 {
-		return false
-	}
-	var r, g big.Rat
-	if _, ok := r.SetString(d.sign() + d.digits + "e" + strconv.Itoa(d.exp)); !ok || g.SetFloat64(f) == nil {
-		return false
-	}
-	return r.Cmp(&g) == 0
 }
 
 // decimal is a number as digits times 10^exp, with no zero at either end
@@ -69,6 +53,10 @@ func readDecimal(s string) (decimal, bool) {
 	if m == nil || m[2]+m[3] == "" {
 		return decimal{}, false
 	}
+	if strings.Trim(m[2]+m[3], "0") == "" {
+		// Zero, whatever its exponent.
+		return decimal{digits: "0"}, true
+	}
 	exp := 0
 	if m[4] != "" {
 		e, err := strconv.Atoi(m[4])
@@ -78,9 +66,6 @@ func readDecimal(s string) (decimal, bool) {
 		exp = e
 	}
 	digits := strings.TrimLeft(m[2]+m[3], "0")
-	if digits == "" {
-		return decimal{digits: "0"}, true
-	}
 	trimmed := strings.TrimRight(digits, "0")
 	shift := len(digits) - len(trimmed)
 	// exp - len(frac) + shift, with no int overflow.
