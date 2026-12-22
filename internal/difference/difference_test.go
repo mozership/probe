@@ -198,3 +198,43 @@ func TestFind_FractionsAFloatRounds(t *testing.T) {
 		t.Errorf("Find = %v, want none", got)
 	}
 }
+
+func TestFind_NumbersWrittenOtherwise(t *testing.T) {
+	same := [][2]any{
+		// The exact decimal of 0.1 read as a float64 is 0.1.
+		{json.Number("0.1000000000000000055511151231257827021181583404541015625"), 0.1},
+		{json.Number("0.1e-100"), json.Number("1e-101")},
+		{json.Number("1" + strings.Repeat("0", 309)), json.Number("1" + strings.Repeat("0", 309) + ".0")},
+		{json.Number("1e400"), json.Number("10e399")},
+		{json.Number("1e99999999999999999999"), json.Number("1e99999999999999999999")},
+		{json.Number("-0.0"), 0.0},
+	}
+	for _, tt := range same {
+		if got := Find(map[string]any{"n": tt[0]}, map[string]any{"n": tt[1]}, nil); len(got) != 0 {
+			t.Errorf("%v and %v: Find = %v, want none", tt[0], tt[1], got)
+		}
+	}
+	differ := [][2]any{
+		{json.Number("1.2345678901234567891e-101"), json.Number("1.2345678901234567892e-101")},
+		{json.Number("0.10000000000000000001"), 0.1},
+		{json.Number("1e400"), json.Number("1e401")},
+		{json.Number("1" + strings.Repeat("0", 309)), "1" + strings.Repeat("0", 309)},
+	}
+	for _, tt := range differ {
+		if got := Find(map[string]any{"n": tt[0]}, map[string]any{"n": tt[1]}, nil); len(got) != 1 {
+			t.Errorf("%v and %v: Find = %v, want res.n", tt[0], tt[1], got)
+		}
+	}
+}
+
+func TestDecimalString(t *testing.T) {
+	for in, want := range map[string]string{
+		"1.50e1": "15", "0.000123": "0.000123", "-12.5": "-12.5", "1e400": "1e400",
+		"1.2345678901234567891e-101": "1.2345678901234567891e-101", "0": "0", "-0.0e5": "0",
+	} {
+		d, ok := readDecimal(in)
+		if !ok || d.String() != want {
+			t.Errorf("readDecimal(%q) = %v, %v, want %s", in, d, ok, want)
+		}
+	}
+}
