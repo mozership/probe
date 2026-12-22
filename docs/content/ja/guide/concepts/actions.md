@@ -1055,7 +1055,7 @@ Probeとあわせて公開している外部アクションです。それぞれ
 
 | アクション | 内容 |
 |---|---|
-| [agent](/ja/reference/actions/agent) | 自然言語で書いたタスク、またはペルソナと目標からWebアプリケーションをテストします。モデルが実際のChromeで操作し、別に呼び出したモデルがページに表示された内容から判定します。Anthropic、OpenAI、xAI、Gemini、さくらのAI Engineのモデルで動きます |
+| [agent](/ja/reference/actions/agent) | 自然言語で書いたタスク、またはペルソナと目標からアプリケーションをテストします。モデルが実際のChromeやアプリ、API、メールボックス、データベースを操作し、別に呼び出したモデルがそこに表示された内容や応答から判定します。Anthropic、OpenAI、xAI、Gemini、さくらのAI Engineのモデルで動きます |
 | [android](/ja/reference/actions/android) | adbを通して、Androidのエミュレーターやデバイスでアプリを操作します。アプリを起動し、タップや入力をし、要素を待ち、そのテキストを読み、スクリーンショットを撮ります |
 | [aws](/ja/reference/actions/aws) | AWSのサービスと、それと互換のあるサービスを呼びます。リクエストの署名はアクション自身が行います。S3、MinIO、Cloudflare R2のオブジェクトを読み書きし、SQSのメッセージをロングポーリングで待って受信し、送信し、削除し、ほかのAWSのAPIには自分で書いたリクエストを送ります |
 | [browser](/ja/reference/actions/browser) | chromedpを通して実際のChromeを操作します。ページを開き、内容を読み、入力し、スクリーンショットを撮ります。Probe v1.21.0までは組み込みアクションでした |

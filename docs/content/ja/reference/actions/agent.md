@@ -1,10 +1,10 @@
 # Agentアクション
 
-Agentアクションは、自然言語で書いたタスクからWebアプリケーションをテストします。テスターと呼ぶモデルが実際のChromeでアプリケーションを操作してタスクを行い、そのあと別に呼び出したモデル、ジャッジが、ページに表示された内容から期待どおりかどうかを判定します。Probeを実行する環境にChromeかChromiumが必要で、モデルはそのプロバイダーのAPIキーで呼び出します。
+Agentアクションは、自然言語で書いたタスクからアプリケーションをテストします。テスターと呼ぶモデルがアプリケーションを操作してタスクを行い、そのあと別に呼び出したモデル、ジャッジが、そこに表示された内容や応答から期待どおりかどうかを判定します。操作できるのは、実際のChrome、iOSやAndroidのアプリ、API、メールボックス、データベースで、組み合わせることもできます。詳しくは[ターゲット](#ターゲット)を参照してください。ブラウザのテストには、Probeを実行する環境にChromeかChromiumが必要です。モデルはそのプロバイダーのAPIキーで呼び出します。
 
-[外部アクション](/ja/guide/concepts/actions#外部アクション)として[mozership/probe-agent](https://github.com/mozership/probe-agent)で公開しています。ワークフローが初めて使うときにProbeがダウンロードし、固定したコミットの`action.yml`が示すSHA-256と一致する実行ファイルだけを実行します。Probe v1.21.0以降が必要です。後続のステップで[ノート](#ノート)を読むには、v1.32.0以降が必要です。例の`<commit SHA>`には、固定するコミットを書きます。最新リリースの`uses`の行は`probe guide agent`が表示し、各リリースのノートにもあります。
+[外部アクション](/ja/guide/concepts/actions#外部アクション)として[mozership/probe-agent](https://github.com/mozership/probe-agent)で公開しています。ワークフローが初めて使うときにProbeがダウンロードし、固定したコミットの`action.yml`が示すSHA-256と一致する実行ファイルだけを実行します。Probe v1.37.0以降が必要です。例の`<commit SHA>`には、固定するコミットを書きます。最新リリースの`uses`の行は`probe guide agent`が表示し、各リリースのノートにもあります。
 
-このアクションは、ページが何をするかも、モデルが何をクリックするかも判定できないため、[ガード](/ja/guide/concepts/guard)に従いません。`--read-only`や`--allow-host`の下では、`--allow-action`で指定しない限り、このアクションを使うステップを拒否します。テスターは`allow_hosts`の範囲にとどめます。ほかのホストのページは開かず、クリックでほかのホストに移ったときはブラウザを戻します。
+このアクションは、ページが何をするかも、モデルが何をクリックするかも判定できないため、[ガード](/ja/guide/concepts/guard)に従いません。`--read-only`や`--allow-host`の下では、`--allow-action`で指定しない限り、このアクションを使うステップを拒否します。ターゲットを操作するアクションは、実行のガードの下で呼び出します。そのため、`--read-only`の下では、テスターが送る書き込みのリクエストは引き続き拒否されます。ブラウザのようにガードに従わないアクションは、`--allow-action`でそのアクションも指定する必要があります。ブラウザでは、テスターを`targets.browser.allow_hosts`の範囲にとどめます。ほかのホストのページは開かず、クリックでほかのホストに移ったときはブラウザを戻します。
 
 モードは2つあります。
 
@@ -15,12 +15,13 @@ Agentアクションは、自然言語で書いたタスクからWebアプリケ
 
 ## 基本的な構文
 
-ワークフローでは、アクションを完全なコミットSHAで固定します。各[リリース](https://github.com/mozership/probe-agent/releases)のノートの先頭に、コピーして使うアクションとコミットがあります。ここでの例では、[`actions`](/ja/reference/yaml-configuration#actions)で一度だけ名前を付けています。これにはProbe v1.24.0以降が必要です。それより前のバージョンでは、`uses`ごとにアクションを省略せずに書きます。
+ワークフローでは、アクションを完全なコミットSHAで固定します。各[リリース](https://github.com/mozership/probe-agent/releases)のノートの先頭に、コピーして使うアクションとコミットがあります。ここでの例では、[`actions`](/ja/reference/yaml-configuration#actions)で一度だけ名前を付けています。ブラウザなら[browser](/ja/reference/actions/browser)のように、ターゲットを操作するアクションもここに書きます。agentは名前ではなく参照先でそのアクションを見つけるので、名前は何でも構いません。ブラウザのテストでは、書いていないとすぐに失敗します。
 
 ```yaml
 name: Sign-up
 actions:
   agent: github.com/mozership/probe-agent@<commit SHA>
+  browser: github.com/mozership/probe-browser@<commit SHA>
 secrets:
   - ANTHROPIC_API_KEY
   - TEST_PASSWORD
@@ -32,7 +33,9 @@ jobs:
   - name: A new user signs up
     uses: agent
     with:
-      url: https://staging.example.com/
+      targets:
+        browser:
+          url: https://staging.example.com/
       task: |
         As a new user of this service, sign up with the email address
         {secret:EMAIL} and the password {secret:PASSWORD}.
@@ -51,7 +54,9 @@ jobs:
   - name: A first-time visitor writes a first note
     uses: agent
     with:
-      url: https://staging.example.com/
+      targets:
+        browser:
+          url: https://staging.example.com/
       persona: |
         Carol, who has never used a notes app and is not technical. She signs
         up with {secret:EMAIL} and the password {secret:PASSWORD}.
@@ -69,12 +74,14 @@ jobs:
 
 ## 仕組み
 
-1. Chromeが`url`を開きます。
+1. Chromeが`targets.browser.url`を開きます。
 2. テスターには`task`と`expect`、そしてブラウザのツールを渡します。テスターはページをrefの付いた要素の木として読み、クリックし、入力し、フォームを埋め、スクリーンショットを撮り、最後に`finish`を呼びます。
 3. ジャッジには、タスク、期待、ステップ、ページに表示されたテキスト、最後のページとそのスクリーンショット、コンソールのエラーと失敗したリクエストを渡します。ジャッジはページから引用して`pass`か`fail`を返します。
 4. 引用はそれぞれ、ページに表示された内容の中から探します。ページに表示されたものを何も引用していない`pass`は採らず、判定は`blocked`になります。
 
 テスターには判定せずに見たものを説明するよう指示しています。作業をしていない呼び出しが判定を下すためです。
+
+これはブラウザのテストの流れです。ほかのターゲットでは、テスターにはそのターゲットのツールを、ジャッジにはターゲットの応答を渡します。
 
 ペルソナのテストでは、テスターは問題に気づいたらすぐに書き留めます。レビュアーはジャッジの代わりに、記録に加えて書き留めた内容と最も遅かったリクエストを受け取ります。記録が裏付ける内容だけを残し、テスター自身の操作ミスによるものは除き、サーバーのエラーのようにテスターが書き留めていないが記録に表れているものを加えます。指摘はそれぞれ記録を引用し、引用が記録に見つかったものは`verified`になります。
 
@@ -84,26 +91,85 @@ jobs:
 
 | パラメータ | 型 | デフォルト | 説明 |
 |-----------|------|---------|-------------|
-| `url` | String | 必須 | ブラウザが最初に開くページ。`http`か`https` |
+| `targets` | Object | 必須 | テストで操作する対象。ブラウザ、iOSやAndroidのアプリ、HTTP・gRPC・GraphQLのAPI、メールボックス、データベースのうち1つ以上。[ターゲット](#ターゲット)を参照 |
 | `task` | String | シナリオでは必須 | テスターが行うこと |
 | `expect` | String | シナリオでは必須 | 終わったあとに成り立っているべきこと |
 | `persona` | String | ペルソナでは必須 | テスターが演じる人物。何を知っていて、どう振る舞うか |
 | `goal` | String | ペルソナでは必須 | ペルソナが目指すこと |
 | `secrets` | Object | なし | モデルに見せない値を名前ごとに指定する。`task`や`persona`には`{secret:NAME}`と書く。[シークレット](#シークレット)を参照 |
-| `allow_hosts` | List、または文字列 | `url`のホスト | テスターが開いてよいホスト。`host`、`host:port`、`*.domain`のいずれか。リスト、またはカンマ区切りの文字列 |
 | `provider` | String | `anthropic` | `anthropic`、`openai`、`xai`、`gemini`、`sakura`のいずれか。[モデル](#モデル)を参照 |
 | `model` | String | `anthropic`では`claude-opus-5-5`、それ以外では必須 | モデルのID |
 | `effort` | String | `medium` | `low`、`medium`、`high`、`xhigh`、`max`のいずれか |
-| `base_url` | String | プロバイダーのもの | プロバイダーのAPIのURL。プロキシを通すときなどに指定する |
+| `language` | String | 英語、または`task`や`goal`の言語 | 判定の理由、指摘、要約、ノートをモデルが書く言語。`Japanese`など |
+| `base_url` | String | プロバイダーのもの | プロバイダーのAPIのURL。プロキシを通すときや、`openai`でResponses API互換の別のAPIを使うときに指定する |
 | `vision` | Boolean | `sakura`では`false`、それ以外では`true` | モデルが画像を読めるかどうか。`anthropic`では指定できない |
-| `max_steps` | Integer | `40` | テスターがブラウザを呼び出せる回数 |
+| `max_steps` | Integer | `40` | テスターがターゲットを呼び出せる回数 |
 | `timeout` | 期間の文字列、または秒数 | `4m` | ジャッジを含むテスト全体の制限時間。ステップの`timeout`（指定しなければ`5m`）より短くする |
-| `headless` | Boolean | `true` | ウィンドウを表示せずにChromeを動かす |
-| `window_w`、`window_h` | Integer | `1280`、`800` | ビューポートの大きさ（ピクセル） |
-| `storage_state` | String | なし | ブラウザの起動時に読み込むCookieとlocalStorageのファイル。browserアクションの`save_storage_state`が書く形式。[ログインした状態で始める](#ログインした状態で始める)を参照 |
 | `cache` | String | なし | 通ったシナリオテストのステップを保存し、そこから再生するファイル。[リプレイ](#リプレイ)を参照 |
 | `cache_mode` | String | `auto` | `auto`、`read`、`strict`、`refresh`のいずれか。[リプレイ](#リプレイ)を参照 |
+| `cache_judge` | String | `checks` | `checks`では、最後まで再生できて記録のチェックを満たせば、モデルを使わずに合格にする。`always`では毎回ジャッジが判定する。[リプレイ](#リプレイ)を参照 |
 | `evidence_dir` | String | 一時ディレクトリ | スクリーンショットとレポートを書き出す場所。テストごとにディレクトリを分ける |
+| `job_summary` | Boolean | `true` | モデルの使用量をGitHub Actionsのジョブサマリーに加えるかどうか |
+
+以前のリリースでは、`url`、`allow_hosts`、`storage_state`、`headless`、`window_w`、`window_h`を`with`の直下に書けました。今は`targets.browser`の下に書きます。直下に書いたステップは拒否されます。
+
+## ターゲット
+
+`targets`には、テストで操作する対象を種類ごとに書きます。1つのテストで複数のターゲットを操作できます。
+
+| キー | ターゲット | 必須のキー | 操作に使うアクション |
+|---|---|---|---|
+| `browser` | Chrome | `url` | [browser](/ja/reference/actions/browser) |
+| `ios` | iOSシミュレーターのアプリ | `app`（バンドルID） | [ios](/ja/reference/actions/ios) |
+| `android` | Androidのエミュレーターか実機のアプリ | `app`（パッケージ名） | [android](/ja/reference/actions/android) |
+| `http` | HTTPのAPI | `url`（ベースURL） | 組み込みの[http](/ja/reference/actions/http) |
+| `grpc` | gRPCのAPI | `addr` | [grpc](/ja/reference/actions/grpc) |
+| `graphql` | GraphQLのAPI | `url`（エンドポイント） | [graphql](/ja/reference/actions/graphql) |
+| `mail` | JMAPで読むメールボックス | `url`（JMAPサーバー） | [jmap](/ja/reference/actions/jmap) |
+| `db` | データベース（読み取りのみ） | `dsn` | [db](/ja/reference/actions/db) |
+
+ターゲットの操作に使う外部アクションは、`actions`に書きます。複数のターゲットを使うと、あるターゲットで行ったことを別のターゲットで確かめられます。次の例では、ブラウザで行った注文がデータベースに保存されたことを確かめます。
+
+```yaml
+actions:
+  agent: github.com/mozership/probe-agent@<commit SHA>
+  browser: github.com/mozership/probe-browser@<commit SHA>
+  db: github.com/mozership/probe-db@<commit SHA>
+secrets:
+  - ANTHROPIC_API_KEY
+  - DB_PASSWORD
+vars:
+  db_password: "{{DB_PASSWORD}}"
+jobs:
+- name: shop
+  steps:
+  - name: An order is saved
+    uses: agent
+    with:
+      task: Order two of item 7 as alice@example.com
+      expect: The database holds an order of two of item 7 for alice@example.com, paid
+      targets:
+        browser:
+          url: https://staging.example.com/shop
+        db:
+          dsn: "postgres://reader:{{vars.db_password}}@db.staging.example.com/shop"
+    timeout: 5m
+    test: res.verdict == "pass"
+```
+
+`dsn`には、アプリケーションのテーブルを読むことしかできないユーザーを指定してください。読み取り専用のトランザクションでも、関数がその外側に及ぼす作用は防げないためです。
+
+`browser`には次のキーを書きます。
+
+| キー | 型 | デフォルト | 説明 |
+|---|---|---|---|
+| `url` | String | 必須 | ブラウザが最初に開くページ。`http`か`https` |
+| `allow_hosts` | List、または文字列 | `url`のホスト | テスターが開いてよいホスト。`host`、`host:port`、`*.domain`のいずれか。リスト、またはカンマ区切りの文字列 |
+| `storage_state` | String | なし | ブラウザの起動時に読み込むCookieとlocalStorageのファイル。browserアクションの`save_storage_state`が書く形式。[ログインした状態で始める](#ログインした状態で始める)を参照 |
+| `headless` | Boolean | `true` | ウィンドウを表示せずにChromeを動かす |
+| `window_w`、`window_h` | Integer | `1280`、`800` | ビューポートの大きさ（ピクセル） |
+
+ほかのターゲットのキーと必要な環境は、`probe guide agent`で読めます。
 
 ## モデル
 
@@ -123,6 +189,7 @@ APIキーはProbeの環境から読みます。Probeの出力で値を隠すよ�
 name: Sign-up
 actions:
   agent: github.com/mozership/probe-agent@<commit SHA>
+  browser: github.com/mozership/probe-browser@<commit SHA>
 secrets:
   - OPENAI_API_KEY
   - TEST_PASSWORD
@@ -136,7 +203,9 @@ jobs:
     with:
       provider: openai
       model: gpt-5.4
-      url: https://staging.example.com/
+      targets:
+        browser:
+          url: https://staging.example.com/
       task: Sign up with {secret:EMAIL} and the password {secret:PASSWORD}.
       expect: The dashboard greets the user.
       secrets:
@@ -160,12 +229,13 @@ jobs:
 | `res.evidence` | List | ジャッジの引用。`quote`と、それがページに表示されていたかを示す`verified` |
 | `res.stopped` | String | テスターの止まり方。`done`、`blocked`、`max_steps`、`timeout`、`no_finish`、`refused`、または`cache_mode: strict`で記録が合わなくなったときの`stale` |
 | `res.summary` | String | テスターが行ったこと、見たことの要約 |
-| `res.steps` | List | ブラウザの呼び出しごとの`index`、`tool`、`input`、`result`か`error`、`url`、`screenshot`、テスターの`notes` |
-| `res.url`、`res.title` | String | テスターが最後にブラウザを置いたページ |
+| `res.steps` | List | ターゲットの呼び出しごとの`index`、`tool`、ターゲットの種類の`target`、`input`、`result`か`error`、`url`、`screenshot`、テスターの`notes` |
+| `res.targets` | List | 各ターゲットの最後の状態。種類の`kind`と、ブラウザなら`url`と`title`、HTTPのAPIなら最後のリクエストの`method`、`url`、`status`など |
+| `res.url`、`res.title` | String | テスターが最後にブラウザを置いたページ。ブラウザを使わないテストでは空 |
 | `res.console_errors` | List | ページがコンソールに書いたエラー |
 | `res.network_errors` | List | 失敗したリクエストと、400以上で応答されたリクエスト。`method`、`url`、`status`、`error` |
-| `res.cache` | Object | `cache`を指定したときの使われ方。`path`、`mode`、`status`（`miss`、`hit`、`partial`）、再生したステップ数の`replayed`、記録が止まった位置と理由の`diverged_at`と`reason`、アプリケーションが記録と合わなくなって止まったかを示す`stale`、その実行を記録したかを示す`saved` |
-| `res.metrics` | Object | 実行どうしを比べるための、モデルに左右されない数値。`steps`、`duration_ms`、`requests`、`failed_requests`、`console_errors`、時間のかかった上位10件のリクエストの`slowest_requests`（`method`、`url`、`status`、`duration_ms`） |
+| `res.cache` | Object | `cache`を指定したときの使われ方。`path`、`mode`、`status`（`miss`、`hit`、`partial`）、再生したステップ数の`replayed`、記録が止まった位置と理由の`diverged_at`と`reason`、アプリケーションが記録と合わなくなって止まったかを示す`stale`、最後まで再生してチェックを満たし、モデルを使わずに合格したかを示す`checked`、その実行を記録したかを示す`saved` |
+| `res.metrics` | Object | 実行どうしを比べるための、モデルに左右されない数値。`steps`、`duration_ms`、`requests`、`failed_requests`、`console_errors`、時間のかかった上位5件のリクエストの`slowest_requests`（`method`、`url`、`status`、`duration_ms`） |
 | `res.usage` | Object | モデルへのリクエスト数`requests`と、使ったトークン数 |
 | `res.model` | String | モデルのID |
 | `res.filepaths` | Object | ステップごとのスクリーンショットを含むMarkdownのレポート`report`、結果のJSON`trace`、最後のページの`screenshot` |
@@ -199,6 +269,7 @@ findingのノートのタイトルは、findingのタイトルです。本文に
 name: Staging
 actions:
   agent: github.com/mozership/probe-agent@<commit SHA>
+  browser: github.com/mozership/probe-browser@<commit SHA>
   slack: github.com/mozership/probe-slack@<commit SHA>
 secrets:
   - ANTHROPIC_API_KEY
@@ -212,7 +283,9 @@ jobs:
   - name: A first-time visitor writes a first note
     uses: agent
     with:
-      url: https://staging.example.com/
+      targets:
+        browser:
+          url: https://staging.example.com/
       persona: Carol, who has never used a notes app and is not technical.
       goal: Write a first note that says "Buy milk".
     timeout: 5m
@@ -245,27 +318,35 @@ error · step 9 · https://staging.example.com/notes/new
 
 ## リプレイ
 
-毎回同じ手順で通るシナリオテストなら、毎回モデルに手順を考えさせる必要はありません。`cache`を指定すると、通った実行のステップをファイルに保存し、次の実行ではモデルを使わずにそれを再生します。ページに表示された内容は引き続き判定するため、ジャッジだけは呼び出します。
+毎回同じ手順で通るシナリオテストなら、毎回モデルに手順を考えさせる必要はありません。`cache`を指定すると、通った実行のステップをファイルに保存し、次の実行ではモデルを使わずにそれを再生します。最後まで再生でき、後で説明する記録のチェックを満たせば、そのまま合格です。満たさないときは、ジャッジを呼び出して判定します。
 
 ```yaml
     with:
-      url: https://staging.example.com/
+      targets:
+        browser:
+          url: https://staging.example.com/
       task: Sign up with {secret:EMAIL} and the password {secret:PASSWORD}.
       expect: The dashboard greets the new user.
       cache: .probe-agent/signup.json
-      cache_mode: "{{CACHE_MODE ?? 'auto'}}"
+      cache_mode: "{{vars.cache_mode}}"
 ```
 
-リプレイは次のように進みます。
+この例の`cache_mode`は、CIで別の値を渡せるようにワークフローの変数にしています。[`vars`](/ja/reference/yaml-configuration#vars)に`cache_mode: "{{CACHE_MODE ?? 'auto'}}"`と書くと、環境変数から読みます。
+
+ブラウザのリプレイは次のように進みます。
 
 1. 記録が始まったページから始まるときだけ再生します。開始URLがログインなどにリダイレクトすることがあるためです。
-2. ステップが操作した要素を、`button "Create account"`のようにロールと名前で探し直します。同じロールと名前の要素がほかにもあった場合はその数も数え、同じ数のうちの同じ順番の要素を選びます。数が違えば曖昧として、推測せずに再生を止めます。
+2. ステップが操作した要素を、`button "Create account"`のようにロールと名前で探し直します。同じロールと名前の要素がほかにもあった場合はその数も数え、同じ数のうちの同じ順番の要素を選びます。数が違えば曖昧として、推測せずに再生を止めます。同じロールの要素がほかにもある、名前のない要素は記録しません。
 3. ステップのたびに、記録したときと同じルートに着いたこと、記録にないアラートが出ていないことを確かめます。ルートはページのパスとクエリで、IDやトークン、日付のようにレコードごとに発行される値は1つとして扱います。`/orders/42`と`/orders/7`は同じルートで、`/companies`と`/companies?tab=notes`は別のルートです。
 4. モデルを使わずに終わるか、止まったところからテスターに引き継ぎます。引き継ぐときは、何を再生し、なぜ止まったかをテスターに伝えます。テストが通れば、その実行をあらためて記録します。
 
+記録のチェックは、記録した実行をジャッジが合格にした根拠です。ジャッジの引用のうち最後のページに表示されていたものと、その実行で出たコンソールのエラーや失敗したリクエストを保存します。再生の最後のページに引用がすべて表示されていて、記録になかったエラーが出ていなければ、チェックを満たします。このときはモデルをまったく使わずに合格し、`res.cache.checked`が`true`になります。名前だけのような短い引用は、前後の内容が違うページでも満たされることがあるので、記録をコミットする前にチェックを読んでください。レイアウトのように引用では表せないことを期待に書いたときは、`cache_judge: always`で毎回ジャッジに判定させます。
+
+ほかのターゲットのテストも、呼び出しを送り直したり操作をやり直したりして再生します。
+
 タスクに書かれた値や、名前のようにテスターが考えた値は、再生でもう一度入力します。画面に表示されたコードや日付のように、テスターが画面から読み取った可能性のある値は、その実行に固有の値です。そのステップは値を保存せずに記録し、再生はそこでテスターに引き継ぎます。
 
-記録はタスク、期待、開始URLに結びついていて、どれかが変われば再生しません。シークレットはプレースホルダーのまま、`url`と同じホストのURLはパスとして保存するため、あるホストで作った記録を別のホストで再生できます。記録するのはステップであってモデルではないので、あるモデルで記録したテストを別のモデルで再生できます。記録が変わったときだけ書き込むので、コミットした記録は再生しているあいだ変更されません。ペルソナのテストは毎回違う道をたどるためのものなので、`cache`は指定できません。
+記録はタスク、期待、開始URLに結びついていて、どれかが変われば再生しません。シークレットはプレースホルダーのまま、`targets.browser.url`と同じホストのURLはパスとして保存するため、あるホストで作った記録を別のホストで再生できます。記録するのはステップであってモデルではないので、あるモデルで記録したテストを別のモデルで再生できます。記録が変わったときだけ書き込むので、コミットした記録は再生しているあいだ変更されません。ペルソナのテストは毎回違う道をたどるためのものなので、`cache`は指定できません。
 
 | `cache_mode` | 再生 | 記録 | 記録が合わなくなったとき |
 |---|---|---|---|
@@ -274,11 +355,11 @@ error · step 9 · https://staging.example.com/notes/new
 | `strict` | する | しない | モデルを使わずに`blocked`（`stopped: stale`）にする |
 | `refresh` | しない | 通った実行 | |
 
-記録ファイルをコミットし、CIでは`strict`で実行してください。記録が合わなくなったとき、誰かが記録し直すまで毎回テスターの費用を払うのではなく、テストを失敗させるためです。記録し直すのは、変更を人が確かめられる場所で`auto`を使って行います。
+記録ファイルをコミットし、CIでは`strict`で実行してください。記録が合わなくなったとき、誰かが記録し直すまで毎回テスターの費用を払うのではなく、テストを失敗させるためです。記録し直すのは、変更を人が確かめられる場所で`auto`を使って行います。値を保存せずに記録したステップはアプリケーションの変更ではないので、`strict`でもテスターに引き継ぎます。
 
 ## ログインした状態で始める
 
-ログインしたユーザーの操作をテストするとき、テスターに毎回ログインさせる必要はありません。[browserアクション](/ja/reference/actions/browser)の決定的なステップでログインし、その`save_storage_state`でログイン状態を保存して、そのファイルを`storage_state`に指定します。agentのブラウザは、そのCookie（`HttpOnly`のものも含む）とlocalStorageを読み込んで起動し、テスターはログインした状態で`url`から始めます。
+ログインしたユーザーの操作をテストするとき、テスターに毎回ログインさせる必要はありません。[browserアクション](/ja/reference/actions/browser)の決定的なステップでログインし、その`save_storage_state`でログイン状態を保存して、そのファイルを`targets.browser.storage_state`に指定します。agentのブラウザは、そのCookie（`HttpOnly`のものも含む）とlocalStorageを読み込んで起動し、テスターはログインした状態で`targets.browser.url`から始めます。
 
 ```yaml
 name: Orders
@@ -321,8 +402,10 @@ jobs:
   - name: A signed-in user cancels an order
     uses: agent
     with:
-      url: https://staging.example.com/orders
-      storage_state: "{{outputs.login.state}}"
+      targets:
+        browser:
+          url: https://staging.example.com/orders
+          storage_state: "{{outputs.login.state}}"
       task: Cancel the most recent order.
       expect: The order shows as cancelled, and the list no longer offers to cancel it.
     timeout: 5m
@@ -342,4 +425,4 @@ jobs:
 - ランナーにChromeかChromiumをインストールし、`headless: true`のままにします。
 - APIキーはCIのシークレットから設定し、ワークフローの`secrets`に書きます。
 - `evidence_dir`をアーティファクトとしてアップロードすると、失敗したテストのレポートとスクリーンショットを読めます。
-- `cache`を指定したテストは`cache_mode: strict`で実行します。記録が合っているあいだ、モデルには判定だけを頼みます。
+- `cache`を指定したテストは`cache_mode: strict`で実行します。記録とチェックの両方が合っているあいだはモデルをまったく使わず、記録だけが合っているときは判定だけを頼みます。

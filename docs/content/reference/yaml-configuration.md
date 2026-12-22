@@ -965,6 +965,9 @@ jobs:
       - name: First-time shopper
         uses: agent
         with:
+          targets:
+            browser:
+              url: https://staging.example.com/
           persona: Someone who has never used the site, on a phone
           goal: Find a gift under $30 and check out
         test: res.verdict == "pass"
