@@ -18,7 +18,7 @@ hold for all of them are at the end of this page.
 
 These are published alongside Probe, each in a repository of its own. A step names one by repository and commit, and Probe downloads it the first time a workflow uses it. See [External Actions](/guide/concepts/actions#external-actions). Their pages are not built into Probe: `probe guide <name>` reads the description of each from its repository, at its latest release, and with a workflow file, at the commit the workflow pins.
 
-- **[agent](/reference/actions/agent)** - Test a web application from a task written in natural language, with a model that uses it through a real Chrome
+- **[agent](/reference/actions/agent)** - Test an application from a task written in natural language, with a model that uses it through a real Chrome, an app or an API
 - **[android](/reference/actions/android)** - Drive an app on an Android emulator or device through adb
 - **[aws](/reference/actions/aws)** - Call AWS services, such as S3 and SQS, and any API of AWS, signed with Signature Version 4
 - **[browser](/reference/actions/browser)** - Drive a real Chrome with chromedp

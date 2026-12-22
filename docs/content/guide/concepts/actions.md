@@ -852,7 +852,7 @@ These external actions are published alongside Probe, each in a repository of it
 
 | Action | What it does |
 |---|---|
-| [agent](/reference/actions/agent) | Tests a web application from a task, or a persona and a goal, written in natural language: a model uses it through a real Chrome, and another call of the model judges it from what the pages showed. It runs with models of Anthropic, OpenAI, xAI, Gemini or the Sakura AI Engine |
+| [agent](/reference/actions/agent) | Tests an application from a task, or a persona and a goal, written in natural language: a model uses it through a real Chrome, an app, an API, a mailbox or a database, and another call of the model judges it from what they showed. It runs with models of Anthropic, OpenAI, xAI, Gemini or the Sakura AI Engine |
 | [android](/reference/actions/android) | Drives an app on an Android emulator or device through adb: launches it, taps and types into it, waits for elements, reads their text and takes screenshots |
 | [aws](/reference/actions/aws) | Calls AWS services and the services compatible with them, signing each request itself: reads and writes objects in S3, MinIO or Cloudflare R2, receives, sends and deletes messages in SQS, waiting for them with a long poll, and sends a request of your own to any other API of AWS |
 | [browser](/reference/actions/browser) | Drives a real Chrome through chromedp: opens pages, reads and types into them, and takes screenshots. It was built into Probe up to v1.21.0 |
