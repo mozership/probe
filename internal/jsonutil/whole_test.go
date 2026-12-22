@@ -29,11 +29,15 @@ func TestLargeWhole(t *testing.T) {
 	}
 }
 
-func TestExactFloat(t *testing.T) {
-	for s, want := range map[string]bool{"0.5": true, "200": true, "1e400": false, "1.234567890123456789e-101": false, "0.1": false, "0.1234567890123456789": false} {
+func TestShortestFloat(t *testing.T) {
+	for s, want := range map[string]bool{
+		"0.5": true, "200": true, "0.1": true, "0.10": true, "1e-1": true, "1000000000000000100": true,
+		"1e400": false, "1.234567890123456789e-101": false, "0.1234567890123456789": false,
+		"0.1000000000000000055511151231257827021181583404541015625": false, "1000000000000000128": false,
+	} {
 		f, _ := strconv.ParseFloat(s, 64)
-		if got := ExactFloat(s, f); got != want {
-			t.Errorf("ExactFloat(%s) = %t, want %t", s, got, want)
+		if got := ShortestFloat(s, f); got != want {
+			t.Errorf("ShortestFloat(%s) = %t, want %t", s, got, want)
 		}
 	}
 }

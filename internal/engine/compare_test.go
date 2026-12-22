@@ -523,6 +523,9 @@ func TestCompareResponses_NumbersAFloatRounds(t *testing.T) {
 		// Fractions that differ past what a float64 holds.
 		{"0.12345678901234567891", "0.12345678901234567892"},
 		{"1.2345678901234567891e-5", "1.2345678901234567892e-5"},
+		// A float64 reads them the same.
+		{"0.1", "0.1000000000000000055511151231257827021181583404541015625"},
+		{"1000000000000000100", "1000000000000000128"},
 	} {
 		read := func(id string) map[string]any {
 			text := `{"id":` + id + `}`
