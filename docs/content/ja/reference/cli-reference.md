@@ -551,6 +551,8 @@ workflow.yml:40: warning: job 1 "Other", step 0 "Reads users": with: vars.api_ur
 4 errors, 2 warnings
 ```
 
+端末では、`error`とエラーの件数を赤で、`warning`と警告の件数を黄色で表示します。ファイルやパイプへの出力には、[`FORCE_COLOR`](#force_color)が`1`の場合を除いて色を付けません。`NO_COLOR`を設定すると、端末でも色を付けません。
+
 **エラー**として報告するもの:
 
 - ワークフロー、ジョブ、ステップ、`retry`、`history`、`repeat`が受け付けないキー。実行時は無視されます。後に読むファイルのためにYAMLのアンカーを持つキーは対象外です

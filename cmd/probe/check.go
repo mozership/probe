@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/mozership/probe"
 	"github.com/mozership/probe/internal/actionref"
 	"github.com/mozership/probe/internal/actions"
+	"github.com/mozership/probe/internal/check"
 	"github.com/mozership/probe/internal/gittree"
 	"github.com/mozership/probe/internal/workflowfile"
 )
@@ -52,26 +54,15 @@ func (c *Cmd) runCheck() int {
 
 	// On GitHub Actions each finding is also an annotation, shown on its
 	// line of the pull request's diff.
-	annotate := os.Getenv("GITHUB_ACTIONS") == "true"
-	workspace := os.Getenv("GITHUB_WORKSPACE")
-	errs, warnings := 0, 0
-	for _, f := range findings {
-		_, _ = fmt.Fprintln(c.outWriter, f.String())
-		if annotate {
-			_, _ = fmt.Fprintln(c.outWriter, annotation(f, workspace))
-		}
-		if f.Severity == probe.SeverityError {
-			errs++
-		} else {
-			warnings++
-		}
+	var annotate func(probe.Finding) string
+	if os.Getenv("GITHUB_ACTIONS") == "true" {
+		workspace := os.Getenv("GITHUB_WORKSPACE")
+		annotate = func(f probe.Finding) string { return annotation(f, workspace) }
 	}
-	if len(findings) == 0 {
-		_, _ = fmt.Fprintln(c.outWriter, "No problems found")
-		return 0
+	if err := check.Write(c.outWriter, findings, annotate); err != nil {
+		return c.fail(err)
 	}
-	_, _ = fmt.Fprintf(c.outWriter, "\n%s, %s\n", plural(errs, "error"), plural(warnings, "warning"))
-	if errs > 0 {
+	if slices.ContainsFunc(findings, func(f probe.Finding) bool { return f.Severity == probe.SeverityError }) {
 		return probe.ExitConfigError
 	}
 	return 0
@@ -253,11 +244,4 @@ func escapeData(s string) string {
 // escapeProperty escapes s, a property of a workflow command.
 func escapeProperty(s string) string {
 	return strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A", ":", "%3A", ",", "%2C").Replace(s)
-}
-
-func plural(n int, word string) string {
-	if n == 1 {
-		return "1 " + word
-	}
-	return fmt.Sprintf("%d %ss", n, word)
 }
