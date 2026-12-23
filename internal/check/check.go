@@ -36,12 +36,12 @@ type Finding struct {
 
 // String is the finding on one line, as probe check prints it without color.
 func (f Finding) String() string {
-	return Format(f, func(severity string) string { return severity })
+	return f.line(f.Severity)
 }
 
-// Format is f on one line, as its String is, with its severity as paint
-// returns it, so that a terminal can show it in color.
-func Format(f Finding, paint func(severity string) string) string {
+// line is the finding on one line, with severity in place of its own, which
+// may be in color.
+func (f Finding) line(severity string) string {
 	var b strings.Builder
 	if f.File != "" {
 		b.WriteString(f.File)
@@ -50,7 +50,7 @@ func Format(f Finding, paint func(severity string) string) string {
 		}
 		b.WriteString(": ")
 	}
-	b.WriteString(paint(f.Severity))
+	b.WriteString(severity)
 	b.WriteString(": ")
 	if f.Where != "" {
 		b.WriteString(f.Where)

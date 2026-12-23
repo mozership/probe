@@ -3,20 +3,16 @@ package main
 import (
 	"context"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
-
-	"github.com/fatih/color"
-	"github.com/mattn/go-isatty"
 
 	"github.com/mozership/probe"
 	"github.com/mozership/probe/internal/actionref"
 	"github.com/mozership/probe/internal/actions"
 	"github.com/mozership/probe/internal/check"
 	"github.com/mozership/probe/internal/gittree"
-	"github.com/mozership/probe/internal/style"
 	"github.com/mozership/probe/internal/workflowfile"
 )
 
@@ -58,72 +54,18 @@ func (c *Cmd) runCheck() int {
 
 	// On GitHub Actions each finding is also an annotation, shown on its
 	// line of the pull request's diff.
-	annotate := os.Getenv("GITHUB_ACTIONS") == "true"
-	workspace := os.Getenv("GITHUB_WORKSPACE")
-	paint := severityPainter(colors(c.outWriter))
-	errs, warnings := 0, 0
-	for _, f := range findings {
-		_, _ = fmt.Fprintln(c.outWriter, check.Format(f, func(s string) string { return paint(f.Severity, s) }))
-		if annotate {
-			_, _ = fmt.Fprintln(c.outWriter, annotation(f, workspace))
-		}
-		if f.Severity == probe.SeverityError {
-			errs++
-		} else {
-			warnings++
-		}
+	var annotate func(probe.Finding) string
+	if os.Getenv("GITHUB_ACTIONS") == "true" {
+		workspace := os.Getenv("GITHUB_WORKSPACE")
+		annotate = func(f probe.Finding) string { return annotation(f, workspace) }
 	}
-	if len(findings) == 0 {
-		_, _ = fmt.Fprintln(c.outWriter, "No problems found")
-		return 0
+	if err := check.Write(c.outWriter, findings, annotate); err != nil {
+		return c.fail(err)
 	}
-	// A count of none is left as it is, so that a color says there is one.
-	errCount, warnCount := plural(errs, "error"), plural(warnings, "warning")
-	if errs > 0 {
-		errCount = paint(probe.SeverityError, errCount)
-	}
-	if warnings > 0 {
-		warnCount = paint(probe.SeverityWarning, warnCount)
-	}
-	_, _ = fmt.Fprintf(c.outWriter, "\n%s, %s\n", errCount, warnCount)
-	if errs > 0 {
+	if slices.ContainsFunc(findings, func(f probe.Finding) bool { return f.Severity == probe.SeverityError }) {
 		return probe.ExitConfigError
 	}
 	return 0
-}
-
-// colors tells whether what is written to out is colored: when FORCE_COLOR
-// is 1, and otherwise when out is a terminal, unless NO_COLOR is set or the
-// terminal is dumb. PROBE_TTY is not read, as it tells of the terminal of
-// the run a probe check may be a step of, and not of out, which the step
-// reads.
-func colors(out io.Writer) bool {
-	if os.Getenv("FORCE_COLOR") == "1" {
-		return true
-	}
-	if os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb" {
-		return false
-	}
-	f, ok := out.(*os.File)
-	return ok && isatty.IsTerminal(f.Fd())
-}
-
-// severityPainter returns what shows s in the color of a severity, bold: red
-// for an error and yellow for a warning. It returns s as it is when colored
-// is false.
-func severityPainter(colored bool) func(severity, s string) string {
-	return func(severity, s string) string {
-		if !colored {
-			return s
-		}
-		mark := style.Warning
-		if severity == probe.SeverityError {
-			mark = style.Failure
-		}
-		c := mark.Color().Add(color.Bold)
-		c.EnableColor()
-		return c.Sprint(s)
-	}
 }
 
 // exportBase writes the files of rev, a commit of the git repository that
@@ -302,11 +244,4 @@ func escapeData(s string) string {
 // escapeProperty escapes s, a property of a workflow command.
 func escapeProperty(s string) string {
 	return strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A", ":", "%3A", ",", "%2C").Replace(s)
-}
-
-func plural(n int, word string) string {
-	if n == 1 {
-		return "1 " + word
-	}
-	return fmt.Sprintf("%d %ss", n, word)
 }

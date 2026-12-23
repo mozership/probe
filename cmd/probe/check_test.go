@@ -65,50 +65,6 @@ func TestCmd_check(t *testing.T) {
 	}
 }
 
-// TestCmd_checkColor tests that the severities and the counts of what was
-// found are colored when color is asked for, and that what is written to
-// anything but a terminal is not colored otherwise.
-func TestCmd_checkColor(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "w.yml")
-	// Step 0 has no test, a warning, and step 1 an unknown action, an error.
-	both := "name: both\njobs:\n- name: J\n  steps:\n  - uses: shell\n    with:\n      cmd: echo\n  - uses: htp\n    test: res.code == 0\n"
-	weak := "name: weak\njobs:\n- name: J\n  steps:\n  - uses: shell\n    with:\n      cmd: echo\n"
-	const red, yellow = "\x1b[31;1m", "\x1b[33;1m"
-
-	tests := []struct {
-		name     string
-		workflow string
-		env      map[string]string
-		contains []string
-	}{
-		{"forced", both, map[string]string{"FORCE_COLOR": "1"}, []string{": " + red + "error\x1b[", ": " + yellow + "warning\x1b[", "\n" + red + "1 error\x1b[", ", " + yellow + "1 warning\x1b["}},
-		{"a count of none", weak, map[string]string{"FORCE_COLOR": "1"}, []string{"\n0 errors, " + yellow + "1 warning\x1b["}},
-		{"not a terminal", both, nil, nil},
-		{"a step of a run on a terminal", both, map[string]string{"PROBE_TTY": "1"}, nil},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			for _, name := range []string{"FORCE_COLOR", "NO_COLOR", "PROBE_TTY", "GITHUB_ACTIONS"} {
-				t.Setenv(name, tt.env[name])
-			}
-			if err := os.WriteFile(path, []byte(tt.workflow), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			c := newBufferCmd()
-			c.start([]string{"probe", "check", path})
-			out := fmt.Sprintf("%s", c.outWriter)
-			for _, want := range tt.contains {
-				if !strings.Contains(out, want) {
-					t.Errorf("output should contain %q, got: %q", want, out)
-				}
-			}
-			if tt.contains == nil && strings.Contains(out, "\x1b") {
-				t.Errorf("output should have no color, got: %q", out)
-			}
-		})
-	}
-}
-
 // gitRepo makes a git repository in a directory of its own with a commit of
 // files, and returns its directory.
 func gitRepo(t *testing.T, files map[string]string) string {

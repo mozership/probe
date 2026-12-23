@@ -1,6 +1,11 @@
 package style_test
 
 import (
+	"bytes"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/fatih/color"
@@ -103,6 +108,31 @@ func TestColored(t *testing.T) {
 	noColor(t, false)
 	if !style.Colored() {
 		t.Error("Colored() = false without color.NoColor")
+	}
+}
+
+// TestColoredOn tests what is no terminal: it is colored only by FORCE_COLOR,
+// and not by PROBE_TTY, which tells of the terminal of a run.
+func TestColoredOn(t *testing.T) {
+	file, err := os.Create(filepath.Join(t.TempDir(), "out"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = file.Close() }()
+
+	for _, w := range []io.Writer{&bytes.Buffer{}, file} {
+		for env, want := range map[string]bool{"": false, "PROBE_TTY": false, "FORCE_COLOR": true} {
+			t.Run(fmt.Sprintf("%T %s", w, env), func(t *testing.T) {
+				t.Setenv("PROBE_TTY", "")
+				t.Setenv("FORCE_COLOR", "")
+				if env != "" {
+					t.Setenv(env, "1")
+				}
+				if got := style.ColoredOn(w); got != want {
+					t.Errorf("ColoredOn() = %v, want %v", got, want)
+				}
+			})
+		}
 	}
 }
 

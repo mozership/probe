@@ -10,9 +10,11 @@
 package style
 
 import (
+	"io"
 	"os"
 
 	"github.com/fatih/color"
+	"github.com/mattn/go-isatty"
 )
 
 // Mark is a status as Probe shows it.
@@ -77,6 +79,14 @@ func (m Mark) Paint(s string) string {
 	return c.Sprint(s)
 }
 
+// Emphasize is s in the color of m and bold, whatever Colored says: the
+// caller asks ColoredOn first.
+func (m Mark) Emphasize(s string) string {
+	c := m.Color().Add(color.Bold)
+	c.EnableColor()
+	return c.Sprint(s)
+}
+
 // String is the icon of m in its color when Colored.
 func (m Mark) String() string {
 	return m.Paint(m.Icon())
@@ -104,4 +114,20 @@ func Colored() bool {
 		return true
 	}
 	return !color.NoColor
+}
+
+// ColoredOn tells whether what a command prints to w itself is colored: when
+// FORCE_COLOR is 1, and otherwise when w is a terminal, unless NO_COLOR is
+// set or the terminal is dumb. It does not read PROBE_TTY, which tells of
+// the terminal of a run: a command that is a step of one is read by the
+// step, not shown on that terminal.
+func ColoredOn(w io.Writer) bool {
+	if os.Getenv("FORCE_COLOR") == "1" {
+		return true
+	}
+	if os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb" {
+		return false
+	}
+	f, ok := w.(*os.File)
+	return ok && isatty.IsTerminal(f.Fd())
 }
