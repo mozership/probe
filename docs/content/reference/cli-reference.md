@@ -544,6 +544,8 @@ workflow.yml:40: warning: job 1 "Other", step 0 "Reads users": with: vars.api_ur
 4 errors, 2 warnings
 ```
 
+On a terminal, `error` and the number of errors are red, and `warning` and the number of warnings yellow. What is written to a file or a pipe has no color, unless [`FORCE_COLOR`](#force_color) is `1`, and setting `NO_COLOR` turns the color off on a terminal too.
+
 It reports as an **error**:
 
 - a key a workflow, job, step, `retry`, `history` or `repeat` does not take, which a run ignores; a key that holds a YAML anchor for the files read after it is not one

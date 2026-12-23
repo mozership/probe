@@ -3,14 +3,20 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/fatih/color"
+	"github.com/mattn/go-isatty"
+
 	"github.com/mozership/probe"
 	"github.com/mozership/probe/internal/actionref"
 	"github.com/mozership/probe/internal/actions"
+	"github.com/mozership/probe/internal/check"
 	"github.com/mozership/probe/internal/gittree"
+	"github.com/mozership/probe/internal/style"
 	"github.com/mozership/probe/internal/workflowfile"
 )
 
@@ -54,9 +60,10 @@ func (c *Cmd) runCheck() int {
 	// line of the pull request's diff.
 	annotate := os.Getenv("GITHUB_ACTIONS") == "true"
 	workspace := os.Getenv("GITHUB_WORKSPACE")
+	paint := severityPainter(colors(c.outWriter))
 	errs, warnings := 0, 0
 	for _, f := range findings {
-		_, _ = fmt.Fprintln(c.outWriter, f.String())
+		_, _ = fmt.Fprintln(c.outWriter, check.Format(f, func(s string) string { return paint(f.Severity, s) }))
 		if annotate {
 			_, _ = fmt.Fprintln(c.outWriter, annotation(f, workspace))
 		}
@@ -70,11 +77,53 @@ func (c *Cmd) runCheck() int {
 		_, _ = fmt.Fprintln(c.outWriter, "No problems found")
 		return 0
 	}
-	_, _ = fmt.Fprintf(c.outWriter, "\n%s, %s\n", plural(errs, "error"), plural(warnings, "warning"))
+	// A count of none is left as it is, so that a color says there is one.
+	errCount, warnCount := plural(errs, "error"), plural(warnings, "warning")
+	if errs > 0 {
+		errCount = paint(probe.SeverityError, errCount)
+	}
+	if warnings > 0 {
+		warnCount = paint(probe.SeverityWarning, warnCount)
+	}
+	_, _ = fmt.Fprintf(c.outWriter, "\n%s, %s\n", errCount, warnCount)
 	if errs > 0 {
 		return probe.ExitConfigError
 	}
 	return 0
+}
+
+// colors tells whether what is written to out is colored: when FORCE_COLOR
+// is 1, and otherwise when out is a terminal, unless NO_COLOR is set or the
+// terminal is dumb. PROBE_TTY is not read, as it tells of the terminal of
+// the run a probe check may be a step of, and not of out, which the step
+// reads.
+func colors(out io.Writer) bool {
+	if os.Getenv("FORCE_COLOR") == "1" {
+		return true
+	}
+	if os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb" {
+		return false
+	}
+	f, ok := out.(*os.File)
+	return ok && isatty.IsTerminal(f.Fd())
+}
+
+// severityPainter returns what shows s in the color of a severity, bold: red
+// for an error and yellow for a warning. It returns s as it is when colored
+// is false.
+func severityPainter(colored bool) func(severity, s string) string {
+	return func(severity, s string) string {
+		if !colored {
+			return s
+		}
+		mark := style.Warning
+		if severity == probe.SeverityError {
+			mark = style.Failure
+		}
+		c := mark.Color().Add(color.Bold)
+		c.EnableColor()
+		return c.Sprint(s)
+	}
 }
 
 // exportBase writes the files of rev, a commit of the git repository that
