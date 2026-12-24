@@ -328,7 +328,7 @@ func (st *stepRun) executeActionWithRetry(runner ActionRunner, expW map[string]a
 		if jCtx.Verbose {
 			jCtx.Printer.LogDebug("Initial delay before first attempt: %v", retry.InitialDelay.Duration)
 		}
-		time.Sleep(retry.InitialDelay.Duration)
+		st.sleepTold(jCtx, st.progress(jCtx), retry.InitialDelay.Duration)
 	}
 
 	var lastResult ActionResult
@@ -367,7 +367,7 @@ func (st *stepRun) executeActionWithRetry(runner ActionRunner, expW map[string]a
 				if jCtx.Verbose {
 					jCtx.Printer.LogDebug("Action execution failed (attempt %d), retrying after %v", attempt, retry.Interval.Duration)
 				}
-				time.Sleep(retry.Interval.Duration)
+				st.sleepTold(jCtx, p, retry.Interval.Duration)
 			}
 			continue
 		}
@@ -407,7 +407,7 @@ func (st *stepRun) executeActionWithRetry(runner ActionRunner, expW map[string]a
 			if jCtx.Verbose {
 				jCtx.Printer.LogDebug("Test failed (attempt %d), retrying after %v", attempt, retry.Interval.Duration)
 			}
-			time.Sleep(retry.Interval.Duration)
+			st.sleepTold(jCtx, p, retry.Interval.Duration)
 		}
 	}
 

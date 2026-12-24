@@ -2,7 +2,9 @@ package display
 
 import (
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -34,13 +36,30 @@ func colorStar() *color.Color { return color.New(38, 5, 221) }
 func colorStep() *color.Color { return color.New(38, 5, 80) }
 func colorGlow() *color.Color { return color.New(color.FgHiWhite) }
 
-// liveJob is the line of a job that runs.
-type liveJob struct {
+// liveStep is a step a job is at.
+type liveStep struct {
 	outcome.Progress
 	// since is what the time shown is counted from: the start of the step,
-	// or of the first step of a job that is repeated, whose steps would
-	// otherwise count from zero again in each run.
+	// or, when a run of a repeated job begins with the step the run before
+	// was at, of that one, for the time not to begin from zero in each run.
 	since time.Time
+}
+
+// liveJob is where a job that runs is at. The runs of a job can overlap.
+type liveJob struct {
+	// runs are the steps of the runs that are not over, by their number.
+	runs map[int]liveStep
+	// last is the step that was shown last. It stays between two runs.
+	last liveStep
+}
+
+// show returns the step to show: that of the last run started of those that
+// are not over.
+func (j *liveJob) show() liveStep {
+	if len(j.runs) > 0 {
+		j.last = j.runs[slices.Max(slices.Collect(maps.Keys(j.runs)))]
+	}
+	return j.last
 }
 
 // liveJobs are the jobs of a run as they are shown while they run. The jobs
@@ -48,8 +67,10 @@ type liveJob struct {
 type liveJobs struct {
 	mu      sync.Mutex
 	order   []string
+	names   map[string]string // as they are, by which labels are made
 	labels  map[string]string
-	running map[string]liveJob
+	gen     uint64 // of the masker the labels were made with
+	running map[string]*liveJob
 	done    int
 	masker  *mask.Masker
 }
@@ -58,40 +79,61 @@ func (l *liveJobs) reset(order []string, masker *mask.Masker) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.order, l.masker = order, masker
-	l.labels, l.running, l.done = nil, make(map[string]liveJob), 0
+	l.names, l.labels, l.running, l.done = nil, nil, make(map[string]*liveJob), 0
 }
 
 func (l *liveJobs) label(name func(id string) string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	// Masked before it is cut short; see StreamReporter.LabelJobs.
+	l.names = make(map[string]string, len(l.order))
+	for _, id := range l.order {
+		l.names[id] = name(id)
+	}
+	l.relabelLocked()
+}
+
+// relabelLocked makes the labels of the names. They are masked before they
+// are cut short; see StreamReporter.LabelJobs.
+func (l *liveJobs) relabelLocked() {
+	l.gen = l.masker.Generation()
 	l.labels = jobLabels(l.order, func(id string) string {
-		return l.masker.String(name(id))
+		return l.masker.String(l.names[id])
 	})
 }
 
-// start shows that the job is at a step that starts at now. Of the runs of a
-// job that overlap, the last one started is shown.
+// start shows that the job is at a step that starts at now.
 func (l *liveJobs) start(jobID string, p outcome.Progress, now time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	was, ok := l.running[jobID]
-	if ok && p.Run < was.Run {
-		return
-	}
-	if ok && p.Runs > 1 {
+	j, ok := l.running[jobID]
+	if !ok {
+		j = &liveJob{runs: make(map[int]liveStep)}
+		l.running[jobID] = j
+	} else if was := j.show(); was.Run != p.Run && was.Name == p.Name {
 		now = was.since
 	}
-	l.running[jobID] = liveJob{Progress: p, since: now}
+	j.runs[p.Run] = liveStep{Progress: p, since: now}
 }
 
-// update shows that the step the job is at is further on, unless the step
-// is of a run that is not the one shown.
+// update shows that the step the job is at is further on.
 func (l *liveJobs) update(jobID string, p outcome.Progress) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if was, ok := l.running[jobID]; ok && was.Run == p.Run {
-		l.running[jobID] = liveJob{Progress: p, since: was.since}
+	if j, ok := l.running[jobID]; ok {
+		if was, ok := j.runs[p.Run]; ok {
+			j.runs[p.Run] = liveStep{Progress: p, since: was.since}
+		}
+	}
+}
+
+// finishRun has a run of the job not shown any more, as long as another is
+// at work.
+func (l *liveJobs) finishRun(jobID string, run int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if j, ok := l.running[jobID]; ok {
+		j.show()
+		delete(j.runs, run)
 	}
 }
 
@@ -110,6 +152,11 @@ func (l *liveJobs) lines(tick int, now time.Time, width, height int) []liveLine 
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
+	// A name can hold a credential that was learned after it was labelled.
+	if l.names != nil && l.gen != l.masker.Generation() {
+		l.relabelLocked()
+	}
+
 	// A line that fills the terminal would leave the cursor past its end.
 	width--
 	most := max(min(maxLiveJobs, height-2), 1)
@@ -124,7 +171,7 @@ func (l *liveJobs) lines(tick int, now time.Time, width, height int) []liveLine 
 			more++
 			continue
 		}
-		out = append(out, l.jobLine(i, id, j, tick, now).fit(width))
+		out = append(out, l.jobLine(i, id, j.show(), tick, now).fit(width))
 	}
 
 	count := liveLine{{text: "  "}}
@@ -139,7 +186,7 @@ func (l *liveJobs) lines(tick int, now time.Time, width, height int) []liveLine 
 }
 
 // jobLine is the line of the job at index i of the workflow.
-func (l *liveJobs) jobLine(i int, id string, j liveJob, tick int, now time.Time) liveLine {
+func (l *liveJobs) jobLine(i int, id string, j liveStep, tick int, now time.Time) liveLine {
 	label, ok := l.labels[id]
 	if !ok {
 		label = id

@@ -1204,7 +1204,10 @@ type progressRecorder struct {
 	seen []outcome.Progress
 }
 
-func (r *progressRecorder) Start(name, description string)              {}
+func (r *progressRecorder) Start(name, description string) {}
+func (r *progressRecorder) RunDone(jobID string, run int) {
+	r.add(outcome.Progress{Name: "over " + jobID, Run: run})
+}
 func (r *progressRecorder) StepDone(jobID string, sr outcome.Step)      {}
 func (r *progressRecorder) JobDone(jobID string, jr *outcome.Job)       {}
 func (r *progressRecorder) Finish(rs *outcome.Run)                      {}
@@ -1246,17 +1249,19 @@ func TestStep_progress(t *testing.T) {
 			want: []outcome.Progress{{Name: "Poll 3"}, {Name: "Poll 3", Wait: "5ms"}, {Name: "Poll 3"}},
 		},
 		{
-			name: "each attempt is told",
+			name: "each attempt and the wait before it are told",
 			job: Job{Steps: []*Step{{Name: "Try", Uses: "hello", Test: "false",
-				Retry: &StepRetry{MaxAttempts: 3, Interval: ms}}}},
-			want: []outcome.Progress{{Name: "Try"},
-				{Name: "Try", Attempt: 1, Attempts: 3}, {Name: "Try", Attempt: 2, Attempts: 3}, {Name: "Try", Attempt: 3, Attempts: 3}},
+				Retry: &StepRetry{MaxAttempts: 2, Interval: ms, InitialDelay: Interval{Duration: 2 * time.Millisecond}}}}},
+			want: []outcome.Progress{{Name: "Try"}, {Name: "Try", Wait: "2ms"}, {Name: "Try"},
+				{Name: "Try", Attempt: 1, Attempts: 2}, {Name: "Try", Attempt: 1, Attempts: 2, Wait: "1ms"}, {Name: "Try", Attempt: 1, Attempts: 2},
+				{Name: "Try", Attempt: 2, Attempts: 2}},
 		},
 		{
-			name: "each run of a repeated job is told, warmup runs included",
+			name: "each run of a repeated job and its end are told, warmup runs included",
 			job: Job{Repeat: &Repeat{Count: 2, Warmup: 1, Interval: ms},
 				Steps: []*Step{{Name: "Ping", Uses: "hello"}}},
-			want: []outcome.Progress{{Name: "Ping", Run: 1, Runs: 3}, {Name: "Ping", Run: 2, Runs: 3}, {Name: "Ping", Run: 3, Runs: 3}},
+			want: []outcome.Progress{{Name: "Ping", Run: 1, Runs: 3}, {Name: "over j", Run: 1},
+				{Name: "Ping", Run: 2, Runs: 3}, {Name: "over j", Run: 2}, {Name: "Ping", Run: 3, Runs: 3}, {Name: "over j", Run: 3}},
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

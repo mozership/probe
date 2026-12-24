@@ -72,13 +72,56 @@ func TestLiveJobs_Lines(t *testing.T) {
 func TestLiveJobs_Repeat(t *testing.T) {
 	plainLines(t)
 	base := time.Now()
+	at := func(d time.Duration) time.Time { return base.Add(d) }
 	l := newTestJobs("a")
+
+	// The time goes on from run to run of the same step, also between them.
 	l.start("a", outcome.Progress{Name: "ping", Run: 1, Runs: 20}, base)
-	l.start("a", outcome.Progress{Name: "ping", Run: 8, Runs: 20}, base.Add(4*time.Second))
-	// The runs overlap: what an earlier one is at is not shown.
-	l.start("a", outcome.Progress{Name: "late", Run: 7, Runs: 20}, base.Add(4*time.Second))
-	l.update("a", outcome.Progress{Name: "late", Run: 7, Runs: 20, Attempt: 3, Attempts: 3})
-	wantLines(t, shown(l, base.Add(5*time.Second), 80, 24), "a › ping  run 8/20  5.0s", "jobs 0/1")
+	l.finishRun("a", 1)
+	wantLines(t, shown(l, at(time.Second), 80, 24), "a › ping  run 1/20  1.0s", "jobs 0/1")
+	l.start("a", outcome.Progress{Name: "ping", Run: 2, Runs: 20}, at(4*time.Second))
+	wantLines(t, shown(l, at(5*time.Second), 80, 24), "a › ping  run 2/20  5.0s", "jobs 0/1")
+
+	// Another step has a time of its own.
+	l.start("a", outcome.Progress{Name: "check", Run: 2, Runs: 20}, at(5*time.Second))
+	wantLines(t, shown(l, at(6*time.Second), 80, 24), "a › check  run 2/20  1.0s", "jobs 0/1")
+}
+
+// Of the runs that overlap the last one started is shown, until it is over
+// while an earlier one is still at work.
+func TestLiveJobs_OverlappingRuns(t *testing.T) {
+	plainLines(t)
+	base := time.Now()
+	now := base.Add(5 * time.Second)
+	l := newTestJobs("a")
+	l.start("a", outcome.Progress{Name: "slow", Run: 1, Runs: 2}, base)
+	l.start("a", outcome.Progress{Name: "quick", Run: 2, Runs: 2}, base.Add(4*time.Second))
+	l.update("a", outcome.Progress{Name: "slow", Run: 1, Runs: 2, Attempt: 2, Attempts: 3})
+	wantLines(t, shown(l, now, 80, 24), "a › quick  run 2/2  1.0s", "jobs 0/1")
+
+	l.finishRun("a", 2)
+	wantLines(t, shown(l, now, 80, 24), "a › slow  run 1/2  retry 2/3  5.0s", "jobs 0/1")
+	l.start("a", outcome.Progress{Name: "last", Run: 1, Runs: 2}, now)
+	wantLines(t, shown(l, now, 80, 24), "a › last  run 1/2  0.0s", "jobs 0/1")
+}
+
+// A credential learned after the jobs were labelled is hidden in a label,
+// also where the label is cut short within it.
+func TestLiveJobs_MasksWhatIsLearned(t *testing.T) {
+	plainLines(t)
+	const token = "tok-0123456789abcdef"
+	masker := mask.New(nil, nil)
+	l := &liveJobs{}
+	l.reset([]string{"a"}, masker)
+	l.label(func(string) string { return "Deploy with " + token })
+	l.start("a", outcome.Progress{Name: "one"}, time.Now())
+	if got := shown(l, time.Now(), 80, 24)[0]; !strings.Contains(got, "tok-") {
+		t.Fatalf("shown = %q, want the name before the token is learned", got)
+	}
+	masker.Learn(map[string]any{"headers": map[string]any{"Authorization": token}})
+	if got := shown(l, time.Now(), 80, 24)[0]; strings.Contains(got, "tok-") {
+		t.Errorf("shown = %q, want the token masked", got)
+	}
 }
 
 func TestLiveJobs_FitsTheTerminal(t *testing.T) {

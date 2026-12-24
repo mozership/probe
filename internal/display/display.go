@@ -119,6 +119,10 @@ func (r *BufferedReporter) StepUpdate(jobID string, p outcome.Progress) {
 	r.jobs.update(jobID, p)
 }
 
+func (r *BufferedReporter) RunDone(jobID string, run int) {
+	r.jobs.finishRun(jobID, run)
+}
+
 func (r *BufferedReporter) StepDone(jobID string, sr outcome.Step) {}
 
 func (r *BufferedReporter) JobDone(jobID string, jr *outcome.Job) {
@@ -203,6 +207,9 @@ func (r *StreamReporter) StepStart(jobID string, p outcome.Progress) {
 // StepUpdate writes nothing: a log tells when a step starts and when it is
 // done, and the report how many times it was retried.
 func (r *StreamReporter) StepUpdate(jobID string, p outcome.Progress) {}
+
+// RunDone writes nothing, as the steps of the run did.
+func (r *StreamReporter) RunDone(jobID string, run int) {}
 
 func (r *StreamReporter) StepDone(jobID string, sr outcome.Step) {
 	r.mu.Lock()

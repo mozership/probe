@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/mozership/probe/internal/duration"
+	"github.com/mozership/probe/internal/outcome"
 )
 
 // handleWait processes the wait field and sleeps if necessary
@@ -27,12 +28,21 @@ func (st *stepRun) handleWait(jCtx *JobContext) {
 	}
 
 	if duration > 0 {
-		p := st.progress(jCtx)
-		p.Wait = st.formatWaitTime(duration)
-		jCtx.Outcome.NotifyStepUpdate(jCtx.CurrentJobID, p)
-		time.Sleep(duration)
-		jCtx.Outcome.NotifyStepUpdate(jCtx.CurrentJobID, st.progress(jCtx))
+		st.sleepTold(jCtx, st.progress(jCtx), duration)
 	}
+}
+
+// sleepTold waits for d, and tells the reporter that the step, which is at p,
+// is in a wait and then past it.
+func (st *stepRun) sleepTold(jCtx *JobContext, p outcome.Progress, d time.Duration) {
+	if d <= 0 {
+		return
+	}
+	waiting := p
+	waiting.Wait = st.formatWaitTime(d)
+	jCtx.Outcome.NotifyStepUpdate(jCtx.CurrentJobID, waiting)
+	time.Sleep(d)
+	jCtx.Outcome.NotifyStepUpdate(jCtx.CurrentJobID, p)
 }
 
 // parseWaitDuration reads the wait of a step, once its templates are
