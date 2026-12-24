@@ -145,7 +145,7 @@ func (st *stepRun) prepare(jCtx *JobContext) (string, bool) {
 	}
 
 	st.expandedName = name
-	jCtx.Outcome.NotifyStepStart(jCtx.CurrentJobID, name)
+	jCtx.Outcome.NotifyStepStart(jCtx.CurrentJobID, st.progress(jCtx))
 
 	// Check if step should be skipped BEFORE waiting
 	if st.shouldSkip(jCtx) {
@@ -157,6 +157,15 @@ func (st *stepRun) prepare(jCtx *JobContext) (string, bool) {
 	st.handleWait(jCtx)
 
 	return name, true
+}
+
+// progress is where the step is at as it starts, for the reporter.
+func (st *stepRun) progress(jCtx *JobContext) outcome.Progress {
+	p := outcome.Progress{Name: st.expandedName}
+	if r := jCtx.repeat; r != nil {
+		p.Run, p.Runs = jCtx.RepeatCurrent+1, r.warmup+r.total
+	}
+	return p
 }
 
 // executeAction executes the step action and returns the result
@@ -319,7 +328,7 @@ func (st *stepRun) executeActionWithRetry(runner ActionRunner, expW map[string]a
 		if jCtx.Verbose {
 			jCtx.Printer.LogDebug("Initial delay before first attempt: %v", retry.InitialDelay.Duration)
 		}
-		time.Sleep(retry.InitialDelay.Duration)
+		st.sleepTold(jCtx, st.progress(jCtx), retry.InitialDelay.Duration)
 	}
 
 	var lastResult ActionResult
@@ -337,6 +346,9 @@ func (st *stepRun) executeActionWithRetry(runner ActionRunner, expW map[string]a
 		// result, so its first attempt reports a failure as a final one.
 		st.attempt = attempt
 		st.evaluated = nil
+		p := st.progress(jCtx)
+		p.Attempt, p.Attempts = attempt, retry.MaxAttempts
+		jCtx.Outcome.NotifyStepUpdate(jCtx.CurrentJobID, p)
 		quiet := attempt < retry.MaxAttempts && (st.Test != "" || attempt > 1)
 		result, err := st.executeSingleAction(runner, expW, jCtx, quiet)
 		lastResult = result
@@ -355,7 +367,7 @@ func (st *stepRun) executeActionWithRetry(runner ActionRunner, expW map[string]a
 				if jCtx.Verbose {
 					jCtx.Printer.LogDebug("Action execution failed (attempt %d), retrying after %v", attempt, retry.Interval.Duration)
 				}
-				time.Sleep(retry.Interval.Duration)
+				st.sleepTold(jCtx, p, retry.Interval.Duration)
 			}
 			continue
 		}
@@ -395,7 +407,7 @@ func (st *stepRun) executeActionWithRetry(runner ActionRunner, expW map[string]a
 			if jCtx.Verbose {
 				jCtx.Printer.LogDebug("Test failed (attempt %d), retrying after %v", attempt, retry.Interval.Duration)
 			}
-			time.Sleep(retry.Interval.Duration)
+			st.sleepTold(jCtx, p, retry.Interval.Duration)
 		}
 	}
 
@@ -1036,7 +1048,7 @@ func (st *stepRun) skipWithoutRun(reason string, jCtx *JobContext) {
 // as when what it would run with cannot be worked out.
 func (st *stepRun) failBeforeRun(err error, jCtx *JobContext) {
 	name := st.nameWithoutRun()
-	jCtx.Outcome.NotifyStepStart(jCtx.CurrentJobID, name)
+	jCtx.Outcome.NotifyStepStart(jCtx.CurrentJobID, st.progress(jCtx))
 	st.handleActionError(err, name, jCtx)
 }
 

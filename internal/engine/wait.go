@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/mozership/probe/internal/display"
 	"github.com/mozership/probe/internal/duration"
+	"github.com/mozership/probe/internal/outcome"
 )
 
 // handleWait processes the wait field and sleeps if necessary
@@ -28,37 +28,21 @@ func (st *stepRun) handleWait(jCtx *JobContext) {
 	}
 
 	if duration > 0 {
-		sleepWithMessage(duration, st.waitMessage(duration), jCtx.Printer.AddSpinnerSuffix)
+		st.sleepTold(jCtx, st.progress(jCtx), duration)
 	}
 }
 
-// waitMessage is what the spinner shows while the step waits for duration:
-// the wait and the name of the step, evaluated as prepare evaluated it.
-func (st *stepRun) waitMessage(duration time.Duration) string {
-	msg := display.ColorWarning().Sprintf("(%s wait)", st.formatWaitTime(duration))
-	return fmt.Sprintf("%s %s", msg, st.expandedName)
-}
-
-func sleepWithMessage(d time.Duration, m string, fn func(m string)) {
-	if d < time.Second {
-		time.Sleep(d)
+// sleepTold waits for d, and tells the reporter that the step, which is at p,
+// is in a wait and then past it.
+func (st *stepRun) sleepTold(jCtx *JobContext, p outcome.Progress, d time.Duration) {
+	if d <= 0 {
 		return
 	}
-
-	ticker := time.NewTicker(1 * time.Second)
-	defer ticker.Stop()
-
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-
-	for {
-		select {
-		case <-ticker.C:
-			fn(m)
-		case <-timer.C:
-			return
-		}
-	}
+	waiting := p
+	waiting.Wait = st.formatWaitTime(d)
+	jCtx.Outcome.NotifyStepUpdate(jCtx.CurrentJobID, waiting)
+	time.Sleep(d)
+	jCtx.Outcome.NotifyStepUpdate(jCtx.CurrentJobID, p)
 }
 
 // parseWaitDuration reads the wait of a step, once its templates are

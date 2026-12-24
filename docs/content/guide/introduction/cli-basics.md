@@ -120,7 +120,8 @@ probe --output stream workflow.yml
 ```
 
 - `auto` (default): spinner on an interactive terminal, stream otherwise
-- `spinner`: show a spinner and print the whole report once the run finishes
+- `spinner`: show what each running job is doing and print the whole report once
+  the run finishes
 - `stream`: print each job block to stdout as soon as that job is final, and log
   step progress to stderr while jobs are still running
 

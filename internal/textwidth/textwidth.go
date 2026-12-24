@@ -59,6 +59,18 @@ func next(s string) (int, int) {
 	return n, w
 }
 
+// Split returns the characters of s, each with the marks, format characters
+// and emoji modifiers that follow it, so that each can be colored apart.
+func Split(s string) []string {
+	var out []string
+	for len(s) > 0 {
+		n, _ := next(s)
+		out = append(out, s[:n])
+		s = s[n:]
+	}
+	return out
+}
+
 func runeWidth(r rune) int {
 	if unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf) {
 		return 0

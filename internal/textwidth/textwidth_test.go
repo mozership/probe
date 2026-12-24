@@ -1,6 +1,9 @@
 package textwidth
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestWidth(t *testing.T) {
 	tests := []struct {
@@ -82,6 +85,24 @@ func TestOneLine(t *testing.T) {
 	for _, tt := range tests {
 		if got := OneLine(tt.in); got != tt.want {
 			t.Errorf("OneLine(%q) = %q, want %q", tt.in, got, tt.want)
+		}
+	}
+}
+
+func TestSplit(t *testing.T) {
+	tests := []struct {
+		in   string
+		want []string
+	}{
+		{"", nil},
+		{"abc", []string{"a", "b", "c"}},
+		{"日本", []string{"日", "本"}},
+		// A combining mark stays with the character it is on.
+		{"e\u0301x", []string{"e\u0301", "x"}},
+	}
+	for _, tt := range tests {
+		if got := Split(tt.in); !slices.Equal(got, tt.want) {
+			t.Errorf("Split(%q) = %q, want %q", tt.in, got, tt.want)
 		}
 	}
 }

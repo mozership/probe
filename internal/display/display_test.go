@@ -22,7 +22,7 @@ func newTestStreamPrinter(bufferIDs []string) (*Printer, *bytes.Buffer, *bytes.B
 	errOut := new(bytes.Buffer)
 	p.outWriter = out
 	p.errWriter = errOut
-	p.spinner = nil
+	p.live = nil
 
 	r := newStreamReporter(p, NewRenderer(bufferIDs, nil, nil))
 
@@ -257,7 +257,7 @@ func TestStreamReporter_UnknownJobIsPrinted(t *testing.T) {
 func TestStreamReporter_ProgressGoesToStderr(t *testing.T) {
 	_, out, errOut, r := newTestStreamPrinter([]string{"first"})
 
-	r.StepStart("first", "Calling API")
+	r.StepStart("first", outcome.Progress{Name: "Calling API"})
 	r.StepDone("first", outcome.Step{Name: "Calling API", Status: outcome.StatusSuccess, RT: "120ms"})
 	r.StepDone("first", outcome.Step{Name: "Checking", Status: outcome.StatusError})
 	r.StepDone("first", outcome.Step{Name: "Skipped one", Status: outcome.StatusSkipped})
@@ -327,9 +327,9 @@ func TestStreamReporter_ProgressIsLabelledByJobName(t *testing.T) {
 	names := map[string]string{"job_0": "Unit", "job_1": "Unit", "e2e": "結合テスト"}
 	r.LabelJobs(func(id string) string { return names[id] })
 
-	r.StepStart("job_0", "go test")
-	r.StepStart("e2e", "probe")
-	r.StepStart("job_1", "go vet")
+	r.StepStart("job_0", outcome.Progress{Name: "go test"})
+	r.StepStart("e2e", outcome.Progress{Name: "probe"})
+	r.StepStart("job_1", outcome.Progress{Name: "go vet"})
 
 	lines := strings.Split(strings.TrimSuffix(errOut.String(), "\n"), "\n")
 	want := []string{
@@ -398,7 +398,7 @@ func TestBufferedReporter_PrintsOnFinish(t *testing.T) {
 	p := NewPrinter(false)
 	out := new(bytes.Buffer)
 	p.outWriter = out
-	p.spinner = nil
+	p.live = nil
 
 	r := newBufferedReporter(p, NewRenderer([]string{"first"}, nil, nil))
 
@@ -406,7 +406,7 @@ func TestBufferedReporter_PrintsOnFinish(t *testing.T) {
 	rs.SetReporter(r)
 
 	r.Start("My Workflow", "does things")
-	r.StepStart("first", "Calling API")
+	r.StepStart("first", outcome.Progress{Name: "Calling API"})
 	rs.NotifyJobDone("first")
 
 	if out.Len() != 0 {
@@ -433,15 +433,15 @@ func TestResult_notifyStepStart(t *testing.T) {
 	_, _, errOut, r := newTestStreamPrinter([]string{"first"})
 	rs := outcome.New()
 	rs.SetReporter(r)
-	rs.NotifyStepStart("first", "Calling API")
+	rs.NotifyStepStart("first", outcome.Progress{Name: "Calling API"})
 	if _, rest, _ := strings.Cut(errOut.String(), " "); rest != "[first] ▸ Calling API\n" {
 		t.Errorf("progress = %q, want the step that started", errOut.String())
 	}
 
 	// Must not panic without a reporter, or without a result.
-	outcome.New().NotifyStepStart("first", "step")
+	outcome.New().NotifyStepStart("first", outcome.Progress{Name: "step"})
 	var none *outcome.Run
-	none.NotifyStepStart("first", "step")
+	none.NotifyStepStart("first", outcome.Progress{Name: "step"})
 }
 
 // newRichTestResult builds a Result whose jobs show what the report puts

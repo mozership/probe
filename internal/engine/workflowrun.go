@@ -141,6 +141,9 @@ func (r *workflowRun) jobIDs() []string {
 // the run, before any job started or once no job could start any more.
 func (r *workflowRun) execute() error {
 	reporter := r.startReport()
+	// What the run shows of its jobs is taken off the terminal however the
+	// run ends, before the caller prints why it did.
+	defer r.printer().StopSpinner()
 
 	vars, err := r.evalVars()
 	if err != nil {
@@ -177,6 +180,8 @@ func (r *workflowRun) execute() error {
 	// The actions that clean up are called after that, so that what a step
 	// left behind is removed once no process uses it, on a signal as well.
 	ctx.background.AfterStop(ctx.cleanups.run)
+	// On a signal nothing else would show the cursor again.
+	ctx.background.AfterStop(r.printer().StopSpinner)
 	// A secret an action still asks for when the run ends, as when its step
 	// timed out, would leave the shell with echo off.
 	if ctx.Terminal != nil {

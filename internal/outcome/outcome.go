@@ -274,15 +274,48 @@ func (rs *Run) SetReporter(r Reporter) {
 	rs.reporter = r
 }
 
+// Progress is where a step that runs is at.
+type Progress struct {
+	// Name is the name of the step, its templates evaluated.
+	Name string
+	// Run is which run of its job the step is in, from 1, of Runs, warmup
+	// runs included. Both are zero in a job that is not repeated.
+	Run, Runs int
+	// Attempt is the attempt of the step running now, from 1, of Attempts.
+	// Both are zero before the first and in a step without a retry.
+	Attempt, Attempts int
+	// Wait is the wait the step is in before it runs or before its next
+	// attempt, as it is shown, such as 5s; empty when it is in none.
+	Wait string
+}
+
 // NotifyStepStart tells the reporter that a step of the job of jobID
-// began. The buffered reporter shows it by the spinner, the stream reporter
-// by a line of progress. A nil Run, which some contexts run without,
-// tells nothing.
-func (rs *Run) NotifyStepStart(jobID, stepName string) {
+// began. The buffered reporter shows it on the line of the job, the stream
+// reporter by a line of progress. A nil Run, which some contexts run
+// without, tells nothing.
+func (rs *Run) NotifyStepStart(jobID string, p Progress) {
 	if rs == nil || rs.reporter == nil {
 		return
 	}
-	rs.reporter.StepStart(jobID, stepName)
+	rs.reporter.StepStart(jobID, p)
+}
+
+// NotifyStepUpdate tells the reporter that the step it was told began is
+// further on: at another attempt, or in a wait or past it.
+func (rs *Run) NotifyStepUpdate(jobID string, p Progress) {
+	if rs == nil || rs.reporter == nil {
+		return
+	}
+	rs.reporter.StepUpdate(jobID, p)
+}
+
+// NotifyRunDone tells the reporter that a run of the repeated job of jobID,
+// numbered as Progress.Run is, is over.
+func (rs *Run) NotifyRunDone(jobID string, run int) {
+	if rs == nil || rs.reporter == nil {
+		return
+	}
+	rs.reporter.RunDone(jobID, run)
 }
 
 // NotifyJobDone tells the reporter that a job's report block is final.
@@ -326,8 +359,10 @@ func (rs *Run) AddStepResult(jobID string, sr Step) {
 // goroutines and must serialize their own writes.
 type Reporter interface {
 	Start(name, description string)
-	StepStart(jobID, stepName string)
+	StepStart(jobID string, p Progress)
+	StepUpdate(jobID string, p Progress)
 	StepDone(jobID string, sr Step)
+	RunDone(jobID string, run int)
 	JobDone(jobID string, jr *Job)
 	Finish(rs *Run)
 }

@@ -103,6 +103,7 @@ func (e *Executor) executeJobRepeatLoop(ctx JobContext) bool {
 		// Execute single run. A job that cannot start fails in any run; a
 		// step that failed fails the job unless the run is only counted.
 		failed, err := e.job.run(ctx)
+		e.notifyRunDone(ctx)
 
 		if err != nil || (failed && !ctx.countedOnly()) {
 			overallSuccess = false
@@ -155,6 +156,7 @@ func (e *Executor) executeJobRepeatLoopAsync(ctx JobContext) bool {
 
 			// Execute single run, failed as a run in turn is
 			failed, err := j.run(execCtx)
+			e.notifyRunDone(execCtx)
 
 			if err != nil || (failed && !execCtx.countedOnly()) {
 				overallSuccess.Store(false)
@@ -182,6 +184,14 @@ func (e *Executor) executeJobRepeatLoopAsync(ctx JobContext) bool {
 	}
 
 	return overallSuccess.Load()
+}
+
+// notifyRunDone tells the reporter that the run ctx is of is over, in a job
+// that is repeated.
+func (e *Executor) notifyRunDone(ctx JobContext) {
+	if ctx.repeat != nil {
+		ctx.Outcome.NotifyRunDone(e.job.ID, ctx.RepeatCurrent+1)
+	}
 }
 
 // runs returns the number of times the job runs: once, or as many times

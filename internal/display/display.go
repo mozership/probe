@@ -21,8 +21,8 @@ type Mode int
 const (
 	// ModeAuto picks spinner on an interactive terminal and stream otherwise.
 	ModeAuto Mode = iota
-	// ModeSpinner shows a spinner while running and prints the whole
-	// report once every job has finished.
+	// ModeSpinner shows the step each running job is at, redrawn in place,
+	// and prints the whole report once every job has finished.
 	ModeSpinner
 	// ModeStream prints each job block as soon as it is final and logs
 	// step progress to stderr while jobs are still running.
@@ -81,11 +81,12 @@ func NewReporter(mode Mode, p *Printer, render *Renderer) outcome.Reporter {
 	return newBufferedReporter(p, render)
 }
 
-// BufferedReporter keeps the original behaviour: a spinner during the run and
-// the complete report at the end.
+// BufferedReporter shows the jobs that run in place during the run, a line
+// for each, and prints the complete report at the end.
 type BufferedReporter struct {
 	printer     *Printer
 	render      *Renderer
+	jobs        *liveJobs
 	name        string
 	description string
 }
@@ -93,22 +94,40 @@ type BufferedReporter struct {
 // newBufferedReporter creates a reporter that prints the report render
 // renders at the end.
 func newBufferedReporter(p *Printer, render *Renderer) *BufferedReporter {
-	return &BufferedReporter{printer: p, render: render}
+	return &BufferedReporter{printer: p, render: render, jobs: &liveJobs{}}
 }
 
 func (r *BufferedReporter) Start(name, description string) {
 	r.name = name
 	r.description = description
+	r.jobs.reset(r.render.order, r.printer.Masker())
+	r.printer.watch(r.jobs)
 	r.printer.StartSpinner()
 }
 
-func (r *BufferedReporter) StepStart(jobID, stepName string) {
-	r.printer.AddSpinnerSuffix(stepName)
+// LabelJobs names the line of each job by its name, which name gives for
+// its id, as StreamReporter does.
+func (r *BufferedReporter) LabelJobs(name func(id string) string) {
+	r.jobs.label(name)
+}
+
+func (r *BufferedReporter) StepStart(jobID string, p outcome.Progress) {
+	r.jobs.start(jobID, p, time.Now())
+}
+
+func (r *BufferedReporter) StepUpdate(jobID string, p outcome.Progress) {
+	r.jobs.update(jobID, p)
+}
+
+func (r *BufferedReporter) RunDone(jobID string, run int) {
+	r.jobs.finishRun(jobID, run)
 }
 
 func (r *BufferedReporter) StepDone(jobID string, sr outcome.Step) {}
 
-func (r *BufferedReporter) JobDone(jobID string, jr *outcome.Job) {}
+func (r *BufferedReporter) JobDone(jobID string, jr *outcome.Job) {
+	r.jobs.finish(jobID)
+}
 
 func (r *BufferedReporter) Finish(rs *outcome.Run) {
 	r.printer.StopSpinner()
@@ -179,11 +198,18 @@ func (r *StreamReporter) Start(name, description string) {
 	r.printer.Fprint(r.printer.outWriter, r.render.headerText(name, description))
 }
 
-func (r *StreamReporter) StepStart(jobID, stepName string) {
+func (r *StreamReporter) StepStart(jobID string, p outcome.Progress) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.printer.Fprint(r.printer.errWriter, r.render.stepStartText(r.progressLineLocked(jobID), stepName))
+	r.printer.Fprint(r.printer.errWriter, r.render.stepStartText(r.progressLineLocked(jobID), p.Name))
 }
+
+// StepUpdate writes nothing: a log tells when a step starts and when it is
+// done, and the report how many times it was retried.
+func (r *StreamReporter) StepUpdate(jobID string, p outcome.Progress) {}
+
+// RunDone writes nothing, as the steps of the run did.
+func (r *StreamReporter) RunDone(jobID string, run int) {}
 
 func (r *StreamReporter) StepDone(jobID string, sr outcome.Step) {
 	r.mu.Lock()
