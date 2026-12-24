@@ -155,7 +155,6 @@ func syncString(p *Printer, b *bytes.Buffer) string {
 
 func TestPrinterStartUnlessStopped(t *testing.T) {
 	p := NewPrinter(false)
-	p.spinner.Writer = new(bytes.Buffer)
 
 	started := false
 	p.startUnlessStopped(0, func() { started = true })

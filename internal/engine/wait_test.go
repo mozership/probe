@@ -3,7 +3,6 @@ package engine
 import (
 	"bytes"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -333,92 +332,6 @@ func TestStep_SkipIfWithWaitTiming(t *testing.T) {
 
 			if name != "Test Step" {
 				t.Errorf("Expected step name 'Test Step', got %v", name)
-			}
-		})
-	}
-}
-
-// The wait shows the name of the step as prepare evaluated it: with its
-// templates evaluated, and the stand-in for a step without one.
-func TestStep_waitMessage(t *testing.T) {
-	for _, tt := range []struct{ name, want string }{
-		{"Poll {{vars.n}}", "Poll 3"},
-		{"", "Unknown Step"},
-	} {
-		step := newStepRun(&Step{Name: tt.name}, nil)
-		step.ctx = StepContext{Vars: map[string]any{"n": 3}}
-		jCtx := &JobContext{
-			runEnv: &runEnv{
-				Printer: newBufferPrinter(),
-			},
-		}
-		if _, ok := step.prepare(jCtx); !ok {
-			t.Fatalf("prepare() of %q did not continue", tt.name)
-		}
-		if got := step.waitMessage(2 * time.Second); !strings.HasSuffix(got, " "+tt.want) {
-			t.Errorf("waitMessage() of %q = %q, want it to end with %q", tt.name, got, tt.want)
-		}
-	}
-}
-
-func TestSleepWithMessage(t *testing.T) {
-	tests := []struct {
-		name           string
-		duration       time.Duration
-		message        string
-		expectFnCalled bool
-		minCalls       int
-		maxCalls       int
-	}{
-		{
-			name:           "Short duration under 1s - no call",
-			duration:       50 * time.Millisecond,
-			message:        "ignored",
-			expectFnCalled: false,
-		},
-		{
-			name:           "1.25s duration - expect 1 to 2 calls",
-			duration:       1250 * time.Millisecond,
-			message:        "hello",
-			expectFnCalled: true,
-			minCalls:       1,
-			maxCalls:       2,
-		},
-		{
-			name:           "Exact 1.05s duration - expect 1 call",
-			duration:       1050 * time.Millisecond,
-			message:        "one",
-			expectFnCalled: true,
-			minCalls:       1,
-			maxCalls:       1,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			var mu sync.Mutex
-			var calls []string
-
-			sleepWithMessage(tt.duration, tt.message, func(m string) {
-				mu.Lock()
-				defer mu.Unlock()
-				calls = append(calls, m)
-			})
-
-			if tt.expectFnCalled {
-				count := len(calls)
-				if count < tt.minCalls || count > tt.maxCalls {
-					t.Errorf("expected between %d and %d calls, got %d", tt.minCalls, tt.maxCalls, count)
-				}
-				for _, msg := range calls {
-					if msg != tt.message {
-						t.Errorf("unexpected message: got %s, want %s", msg, tt.message)
-					}
-				}
-			} else {
-				if len(calls) > 0 {
-					t.Errorf("expected no calls, but got %d", len(calls))
-				}
 			}
 		})
 	}

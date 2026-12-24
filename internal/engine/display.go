@@ -30,8 +30,8 @@ const (
 	// OutputModeAuto picks spinner on an interactive terminal and stream
 	// otherwise.
 	OutputModeAuto = display.ModeAuto
-	// OutputModeSpinner shows a spinner while running and prints the whole
-	// report once every job has finished.
+	// OutputModeSpinner shows the step each running job is at, redrawn in
+	// place, and prints the whole report once every job has finished.
 	OutputModeSpinner = display.ModeSpinner
 	// OutputModeStream prints each job block as soon as it is final and logs
 	// step progress to stderr while jobs are still running.

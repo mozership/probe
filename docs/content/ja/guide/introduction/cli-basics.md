@@ -112,7 +112,7 @@ probe --output stream workflow.yml
 ```
 
 - `auto`（デフォルト）: 対話的な端末ではspinner、それ以外ではstream
-- `spinner`: spinnerを表示し、実行完了後にレポート全体を出力
+- `spinner`: 実行中のジョブが何をしているかを表示し、実行完了後にレポート全体を出力
 - `stream`: ジョブが確定するたびにそのブロックをstdoutに出力し、実行中は
   ステップの進捗をstderrにログ出力
 

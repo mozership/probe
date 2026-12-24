@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/mozership/probe/internal/display"
 	"github.com/mozership/probe/internal/duration"
 )
 
@@ -28,36 +27,11 @@ func (st *stepRun) handleWait(jCtx *JobContext) {
 	}
 
 	if duration > 0 {
-		sleepWithMessage(duration, st.waitMessage(duration), jCtx.Printer.AddSpinnerSuffix)
-	}
-}
-
-// waitMessage is what the spinner shows while the step waits for duration:
-// the wait and the name of the step, evaluated as prepare evaluated it.
-func (st *stepRun) waitMessage(duration time.Duration) string {
-	msg := display.ColorWarning().Sprintf("(%s wait)", st.formatWaitTime(duration))
-	return fmt.Sprintf("%s %s", msg, st.expandedName)
-}
-
-func sleepWithMessage(d time.Duration, m string, fn func(m string)) {
-	if d < time.Second {
-		time.Sleep(d)
-		return
-	}
-
-	ticker := time.NewTicker(1 * time.Second)
-	defer ticker.Stop()
-
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-
-	for {
-		select {
-		case <-ticker.C:
-			fn(m)
-		case <-timer.C:
-			return
-		}
+		p := st.progress(jCtx)
+		p.Wait = st.formatWaitTime(duration)
+		jCtx.Outcome.NotifyStepUpdate(jCtx.CurrentJobID, p)
+		time.Sleep(duration)
+		jCtx.Outcome.NotifyStepUpdate(jCtx.CurrentJobID, st.progress(jCtx))
 	}
 }
 

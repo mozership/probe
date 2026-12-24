@@ -172,6 +172,14 @@ The changes let through are those of the fields the test reads, or of those in t
 **Default:** `auto`  
 **Description:** Select how the report is rendered. `auto` picks `spinner` on an interactive terminal and `stream` otherwise. `spinner` redraws progress in place, while `stream` writes each result as it completes, which suits CI logs and pipes.
 
+While jobs run, `spinner` shows a line for each running job, with the step it is on and how long that step has taken. The line also tells which run of a `repeat` and which attempt of a `retry` the step is on, and how long a `wait` is. The last line counts the jobs that are done:
+
+```
+✶ API › Create user  run 8/20  2.8s
+∗ Deploy › Health check  retry 3/4  (3s wait)  6.1s
+  jobs 1/3
+```
+
 While jobs run, `stream` also writes a line to stderr as each step starts and ends. Jobs run at once, so each line is labelled with the name of its job, with its templates evaluated and the secrets in it masked, or with its `id` when it has no name. A name longer than 24 columns is cut short, jobs with the same name have their `id` added, and the labels are padded to one width so that the steps line up:
 
 ```

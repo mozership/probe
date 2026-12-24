@@ -6,9 +6,7 @@ import (
 	"os"
 	"strings"
 	"sync"
-	"time"
 
-	"github.com/briandowns/spinner"
 	"github.com/fatih/color"
 	"github.com/mozership/probe/internal/dump"
 	"github.com/mozership/probe/internal/mask"
@@ -17,8 +15,10 @@ import (
 
 // Printer implements PrintWriter for console print
 type Printer struct {
-	verbose   bool
-	spinner   *spinner.Spinner
+	verbose bool
+	// live shows the jobs that run, in place, on a terminal. Nil shows
+	// none. What it draws is guarded by writeMu.
+	live      *live
 	outWriter io.Writer
 	errWriter io.Writer
 	// writeMu serializes writes to outWriter and errWriter. Jobs run
@@ -58,10 +58,9 @@ func NewPrinter(verbose bool) *Printer {
 		color.NoColor = false
 	}
 
-	s := spinner.New(spinner.CharSets[9], 100*time.Millisecond)
 	return &Printer{
 		verbose:   verbose,
-		spinner:   s,
+		live:      newLive(os.Stdout),
 		outWriter: os.Stdout,
 		errWriter: os.Stderr,
 	}
@@ -71,7 +70,7 @@ func NewPrinter(verbose bool) *Printer {
 // spinner, for a run whose output is captured, as a test captures it.
 func NewPrinterTo(verbose bool, out, err io.Writer) *Printer {
 	p := NewPrinter(verbose)
-	p.spinner = nil
+	p.live = nil
 	p.outWriter = out
 	p.errWriter = err
 	return p
@@ -107,32 +106,23 @@ func (p *Printer) SetErr(w io.Writer) {
 	p.errWriter = w
 }
 
+// StartSpinner starts showing the jobs that run, when the standard output
+// is a terminal and the run is not verbose.
 func (p *Printer) StartSpinner() {
-	if !p.verbose && p.spinner != nil {
-		p.spinner.Start()
+	if !p.verbose {
+		p.startLive()
 	}
 }
 
+// StopSpinner takes what StartSpinner shows off the terminal. It may be
+// called more than once.
 func (p *Printer) StopSpinner() {
-	if !p.verbose && p.spinner != nil {
+	if !p.verbose {
 		p.spinMu.Lock()
 		defer p.spinMu.Unlock()
 		p.stops++
-		p.spinner.Stop()
+		p.stopLive()
 	}
-}
-
-func (p *Printer) AddSpinnerSuffix(txt string) {
-	if p.verbose || p.spinner == nil {
-		return
-	}
-	// The spinner's render goroutine reads Suffix under the spinner's own
-	// lock, and async repeat sets it from several steps at once, so every
-	// write takes that same lock.
-	suffix := fmt.Sprintf(" %s...", p.masker.String(txt))
-	p.spinner.Lock()
-	p.spinner.Suffix = suffix
-	p.spinner.Unlock()
 }
 
 // Every write goes through write, so that secrets are hidden and concurrent
@@ -150,12 +140,14 @@ type lockedWriter struct{ p *Printer }
 func (l lockedWriter) Write(b []byte) (int, error) {
 	l.p.writeMu.Lock()
 	defer l.p.writeMu.Unlock()
+	defer l.p.liftLive()()
 	return l.p.errWriter.Write(b)
 }
 
 func (p *Printer) write(w io.Writer, s string) error {
 	p.writeMu.Lock()
 	defer p.writeMu.Unlock()
+	defer p.liftLive()()
 	_, err := io.WriteString(w, p.masker.String(s))
 	return err
 }

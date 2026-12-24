@@ -176,12 +176,11 @@ func (p *Printer) Ask(ctx context.Context, t Terminal, question string, echo boo
 func (p *Printer) pauseSpinner() (resume func()) {
 	p.spinMu.Lock()
 	defer p.spinMu.Unlock()
-	if p.spinner == nil || !p.spinner.Active() {
+	if !p.stopLive() {
 		return func() {}
 	}
 	stops := p.stops
-	p.spinner.Stop()
-	return func() { p.startUnlessStopped(stops, p.spinner.Start) }
+	return func() { p.startUnlessStopped(stops, p.startLive) }
 }
 
 // startUnlessStopped calls start unless the run stopped the spinner since it
