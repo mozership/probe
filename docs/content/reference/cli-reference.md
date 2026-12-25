@@ -172,7 +172,7 @@ The changes let through are those of the fields the test reads, or of those in t
 **Default:** `auto`  
 **Description:** Select how the report is rendered. `auto` picks `spinner` on an interactive terminal and `stream` otherwise. `spinner` redraws progress in place, while `stream` writes each result as it completes, which suits CI logs and pipes.
 
-While jobs run, `spinner` shows a line for each running job, with the step it is on and how long that step has taken. The line also tells which run of a `repeat` and which attempt of a `retry` the step is on, and how long a `wait` is. The last line counts the jobs that are done:
+While jobs run, `spinner` shows a line for each running job, with the step it is on and how long that step has taken. The line also tells which run of a `repeat` and which attempt of a `retry` the step is on, and how long a `wait` is. The last line counts the jobs that are done. The colors follow the background of the terminal, light or dark, and are those for a dark one when the terminal does not tell its color:
 
 ```
 ✶ API › Create user  run 8/20  2.8s

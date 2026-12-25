@@ -31,10 +31,22 @@ const maxLiveJobs = 8
 // so that the star is dim for a while before it flares up.
 var starFrames = []rune("⋅⋅⁘⁘+∗✶✸✶∗+⁘⁘")
 
-// The colors of the 256 color palette, which more terminals show than RGB.
-func colorStar() *color.Color { return color.New(38, 5, 221) }
-func colorStep() *color.Color { return color.New(38, 5, 80) }
-func colorGlow() *color.Color { return color.New(color.FgHiWhite) }
+// liveColors are the colors of the star, of the name of a step and of the
+// light that passes over the name.
+type liveColors struct {
+	star, step, glow *color.Color
+}
+
+// liveColorsOn returns the colors for a terminal with a light background or
+// a dark one. They are of the 256 color palette, which more terminals show
+// than RGB. Pale colors, and white above all, cannot be seen on a light
+// background.
+func liveColorsOn(light bool) liveColors {
+	if light {
+		return liveColors{star: color.New(38, 5, 172), step: color.New(38, 5, 24), glow: color.New(38, 5, 32)}
+	}
+	return liveColors{star: color.New(38, 5, 221), step: color.New(38, 5, 110), glow: color.New(color.FgHiWhite)}
+}
 
 // liveStep is a step a job is at.
 type liveStep struct {
@@ -148,7 +160,7 @@ func (l *liveJobs) finish(jobID string) {
 // one for each running job, in the order of the workflow, and one that
 // counts the jobs. tick counts the redraws, which move the star and the
 // light.
-func (l *liveJobs) lines(tick int, now time.Time, width, height int) []liveLine {
+func (l *liveJobs) lines(colors liveColors, tick int, now time.Time, width, height int) []liveLine {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
@@ -171,12 +183,12 @@ func (l *liveJobs) lines(tick int, now time.Time, width, height int) []liveLine 
 			more++
 			continue
 		}
-		out = append(out, l.jobLine(i, id, j.show(), tick, now).fit(width))
+		out = append(out, l.jobLine(colors, i, id, j.show(), tick, now).fit(width))
 	}
 
 	count := liveLine{{text: "  "}}
 	if len(out) == 0 {
-		count = liveLine{star(tick), {text: " "}}
+		count = liveLine{star(colors, tick), {text: " "}}
 	}
 	text := fmt.Sprintf("jobs %d/%d", l.done, len(l.order))
 	if more > 0 {
@@ -186,7 +198,7 @@ func (l *liveJobs) lines(tick int, now time.Time, width, height int) []liveLine 
 }
 
 // jobLine is the line of the job at index i of the workflow.
-func (l *liveJobs) jobLine(i int, id string, j liveStep, tick int, now time.Time) liveLine {
+func (l *liveJobs) jobLine(colors liveColors, i int, id string, j liveStep, tick int, now time.Time) liveLine {
 	label, ok := l.labels[id]
 	if !ok {
 		label = id
@@ -198,10 +210,10 @@ func (l *liveJobs) jobLine(i int, id string, j liveStep, tick int, now time.Time
 		at /= 2
 	}
 	line := liveLine{
-		star(at + i*5),
+		star(colors, at+i*5),
 		{text: " " + label},
 		{text: " › ", color: ColorDim()},
-		{text: textwidth.OneLine(l.masker.String(j.Name)), color: colorStep(), glow: tick*3/2 + 1, name: true},
+		{text: textwidth.OneLine(l.masker.String(j.Name)), color: colors.step, glowColor: colors.glow, glow: tick*3/2 + 1, name: true},
 	}
 	if j.Runs > 1 {
 		line = append(line, segment{text: fmt.Sprintf("  run %d/%d", j.Run, j.Runs), color: ColorWarning()})
@@ -215,8 +227,8 @@ func (l *liveJobs) jobLine(i int, id string, j liveStep, tick int, now time.Time
 	return append(line, segment{text: "  " + formatElapsed(now.Sub(j.since)), color: ColorDim()})
 }
 
-func star(at int) segment {
-	return segment{text: string(starFrames[at%len(starFrames)]), color: colorStar()}
+func star(colors liveColors, at int) segment {
+	return segment{text: string(starFrames[at%len(starFrames)]), color: colors.star}
 }
 
 // formatElapsed is d in tenths of a second, or from a minute on in minutes
@@ -233,9 +245,10 @@ func formatElapsed(d time.Duration) string {
 type segment struct {
 	text  string
 	color *color.Color
-	// glow is where the light that passes over the text is, from 1. Zero
-	// has none.
-	glow int
+	// glow is where the light that passes over the text is, from 1, and
+	// glowColor its color. Zero has none.
+	glow      int
+	glowColor *color.Color
 	// name marks the text cut first when the line is too long.
 	name bool
 }
@@ -255,7 +268,7 @@ func (s segment) String() string {
 	for _, part := range []struct {
 		chars []string
 		color *color.Color
-	}{{chars[:from], s.color}, {chars[from:to], colorGlow()}, {chars[to:], s.color}} {
+	}{{chars[:from], s.color}, {chars[from:to], s.glowColor}, {chars[to:], s.color}} {
 		if len(part.chars) > 0 {
 			b.WriteString(part.color.Sprint(strings.Join(part.chars, "")))
 		}
@@ -316,6 +329,10 @@ type live struct {
 	size    func() (width, height int)
 	enabled func() bool
 	write   func(s string)
+	// light returns whether the background of the terminal is light. It is
+	// asked before the first draw, and colors is nil until then.
+	light  func() bool
+	colors *liveColors
 
 	jobs *liveJobs
 	tick int
@@ -339,6 +356,7 @@ func newLive(out *os.File) *live {
 			return isatty.IsTerminal(out.Fd()) && os.Getenv("TERM") != "dumb"
 		},
 		write: func(s string) { _, _ = out.WriteString(s) },
+		light: func() bool { return !color.NoColor && lightTerminal() },
 	}
 }
 
@@ -359,11 +377,15 @@ func (l *live) draw() {
 	if l.jobs == nil {
 		return
 	}
+	if l.colors == nil {
+		colors := liveColorsOn(l.light())
+		l.colors = &colors
+	}
 	width, height := l.size()
 	var b strings.Builder
 	b.WriteString(l.home(width))
 	l.drawn = l.drawn[:0]
-	for i, line := range l.jobs.lines(l.tick, time.Now(), width, height) {
+	for i, line := range l.jobs.lines(*l.colors, l.tick, time.Now(), width, height) {
 		if i > 0 {
 			b.WriteString("\n")
 		}
