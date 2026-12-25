@@ -75,6 +75,7 @@ Verbose mode shows:
 [DEBUG]     User-Agent: probe-http/1.0.0
 [DEBUG]   method: GET
 [DEBUG]   timeout: 30s
+[DEBUG]   unix_socket: ""
 [DEBUG]   url: https://example.com/
 [DEBUG] Response:
 [DEBUG]   body: |
@@ -372,15 +373,15 @@ My Health Check
 Monitoring application health
 
 ⏺ Frontend Check (Completed in 0.45s)
-  ⎿ 0. ✔︎  Check Homepage (234ms)
-     1. ✔︎  Check API Health (156ms)
+  ⎿ 0. ✓  Check Homepage
+     1. ✓  Check API Health
 
-Total workflow time: 0.45s ✔︎ All jobs succeeded
+Total workflow time: 0.45s ✓ All jobs succeeded
 ```
 
 **Key indicators:**
 - **⏺**: Job completed
-- **✔︎**: Step succeeded
+- **✓**: Step succeeded
 - **Green text**: Success status
 - **Total time**: Overall execution time
 
@@ -393,23 +394,30 @@ My Health Check
 Monitoring application health
 
 ⏺ Frontend Check (Failed in 1.23s)
-  ⎿ 0. ✘  Check Homepage (1.23s)
-              failed: res.code == 200
-                res.code = 500
-              request:
-                method: GET
-                url: https://example.com
-              response:
-                body: Internal Server Error
-                code: 500
-     1. ⏭  Check API Health (skipped)
+  ⎿ 0. ✗  Check Homepage
+           failed: res.code == 200
+             res.code = 500
+           request:
+             headers:
+               Accept: */*
+               User-Agent: probe-http/1.0.0
+             method: GET
+             timeout: 30s
+             url: https://example.com/
+           response:
+             body: Internal Server Error
+             code: 500
+             headers:
+               Content-Type: text/plain
+             status: 500 Internal Server Error
+     1. ⏭  Check API Health (SKIPPED)
 
-Total workflow time: 1.23s ✘ 1 job(s) failed
+Total workflow time: 1.23s ✗ 1 job(s) failed
 ```
 
 **Key indicators:**
-- **✘**: Step failed
-- **⏭**: Step skipped (due to previous failure)
+- **✗**: Step failed
+- **⏭**: Step skipped (after a failure, in a job with `fail_fast: true`)
 - **Red text**: Failure status
 - **Request/Response**: Debug information for failed HTTP requests
 
@@ -422,13 +430,14 @@ Multi-Service Check
 Checking multiple services
 
 ⏺ Critical Services (Completed in 0.67s)
-  ⎿ 0. ✔︎  Database Check (234ms)
-     1. ✔︎  API Check (156ms)
+  ⎿ 0. ✓  Database Check
+     1. ✓  API Check
 
-⏺ Optional Services (Failed in 2.34s)
-  ⎿ 0. ✘  External API Check (2.34s)
+⏺ Optional Services (Failed in 0.06s)
+  ⎿ 0. ✗  External API Check
+           Get "https://partner.example.com/status": dial tcp 203.0.113.10:443: connect: connection refused
 
-Total workflow time: 2.34s ✘ 1 job(s) failed
+Total workflow time: 0.67s ✗ 1 job(s) failed
 ```
 
 ## Troubleshooting Common Issues

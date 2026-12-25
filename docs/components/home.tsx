@@ -38,10 +38,10 @@ function Report({
           className={`lp-report__line${line.tone ? ` lp-report__line--${line.tone}` : ''}`}
           style={animate ? { animationDelay: `${120 + i * 90}ms` } : undefined}
         >
-          {line.text || ' '}
-          {line.tail && (
-            <span className={`lp-report__line--${line.tail.tone}`}>{line.tail.text}</span>
-          )}
+          {line.text || (line.tail ? '' : ' ')}
+          {line.tail?.map((part, j) => (
+            <span key={j} className={part.tone && `lp-report__line--${part.tone}`}>{part.text}</span>
+          ))}
         </span>
       ))}
     </pre>

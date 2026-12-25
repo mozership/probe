@@ -100,11 +100,12 @@ ESC = re.compile(r"\x1b\[([0-9;?]*)([A-Za-z])")
 
 def screen(text):
     """Play text as a terminal would, and return its lines as lists of
-    (character, colour, bold). A carriage return goes back to the start of the
-    line and ESC[K erases the rest of it, which is how the spinner of a run
-    leaves nothing behind."""
+    (character, colour, bold). While jobs run, Probe draws a line for each and
+    draws over them: it goes back to the first with a carriage return and
+    ESC[A, and erases with ESC[K the rest of a line and with ESC[J all that
+    comes after the cursor, so that they leave nothing behind."""
     lines = [[]]
-    col = 0
+    row = col = 0
     colour, bold = None, False
     i = 0
     while i < len(text):
@@ -112,7 +113,12 @@ def screen(text):
         if m:
             args, final = m.groups()
             if final == "K":
-                del lines[-1][col:]
+                del lines[row][col:]
+            elif final == "J":
+                del lines[row][col:]
+                del lines[row + 1 :]
+            elif final == "A":
+                row = max(row - int(args or 1), 0)
             elif final == "m":
                 codes = [int(c) for c in args.split(";") if c.isdigit()] or [0]
                 j = 0
@@ -148,11 +154,13 @@ def screen(text):
         if ch == "\r":
             col = 0
         elif ch == "\n":
-            lines.append([])
+            row += 1
+            if row == len(lines):
+                lines.append([])
             col = 0
         elif ch >= " ":
             cell = (ch, colour, bold)
-            line = lines[-1]
+            line = lines[row]
             if col < len(line):
                 line[col] = cell
             else:
@@ -191,18 +199,6 @@ def plain(text, colour=None, bold=False):
         if unicodedata.east_asian_width(c) in "WF":
             cells.append(("", colour, bold))
     return cells
-
-
-def mark_check(line):
-    """probe check prints without colour. Tint the word that says how bad a
-    line is, as the picture has no other way to tell an error from a warning."""
-    text = "".join(c for c, _, _ in line)
-    for word, colour in ((": error:", RED), (": warning:", YELLOW)):
-        at = text.find(word)
-        if at >= 0:
-            for k in range(at + 2, at + len(word) - 1):
-                line[k] = (line[k][0], colour, True)
-    return line
 
 
 class Picture:
@@ -371,12 +367,11 @@ def build(lang, outputs):
     def comment(line):
         return ("comment", [plain("# ", DIM) + plain(line, NOTE)])
 
-    def output(text, mark=None):
-        lines = screen(text)
-        return ("output", [mark(line) for line in lines] if mark else lines)
+    def output(text):
+        return ("output", screen(text))
 
     picture = Picture(total=30)
-    picture.scene(0, 9.5, captions[0], [comment(captions[0]), command("probe check signup.yml"), output(check, mark_check)])
+    picture.scene(0, 9.5, captions[0], [comment(captions[0]), command("probe check signup.yml"), output(check)])
     picture.scene(
         9.5,
         20.5,

@@ -15,14 +15,14 @@
 export type ReportTone = 'title' | 'job' | 'pass' | 'idle' | 'echo' | 'total' | 'error' | 'warning'
 
 /**
- * A line of a terminal block. tail is the end of the line that Probe prints
- * in a color of its own, as the green of "✓ All jobs succeeded" after the
- * total time.
+ * A line of a terminal block. tail is the rest of the line after text, in
+ * the parts Probe prints in colors of their own, as the green of "✓ All jobs
+ * succeeded" after the total time. A part without a tone has that of the line.
  */
 export type ReportLine = {
   text: string
   tone?: ReportTone
-  tail?: { text: string; tone: ReportTone }
+  tail?: { text: string; tone?: ReportTone }[]
 }
 
 export const heroWorkflow = `name: Sign-up Flow
@@ -220,7 +220,7 @@ export const heroReport: ReportLine[] = [
   { text: '           21 steps, stopped: done, 28s' },
   { text: '           report: out/probe-agent-1662083251/report.md' },
   { text: '' },
-  { text: 'Total workflow time: 58.23s ', tone: 'total', tail: { text: '✓ All jobs succeeded', tone: 'pass' } },
+  { text: 'Total workflow time: 58.23s ', tone: 'total', tail: [{ text: '✓ All jobs succeeded', tone: 'pass' }] },
 ]
 
 /*
@@ -296,8 +296,9 @@ steps:
 
 /*
  * The pair below is the literal output of `probe check agent-workflow.yml`
- * on the workflow beside it, with the mistakes a coding agent tends to make
- * left in on purpose. Keep them in step: change one and run check again.
+ * on the workflow beside it, in the colors it has on a terminal, with the
+ * mistakes a coding agent tends to make left in on purpose. Keep them in
+ * step: change one and run check again.
  */
 
 export const agentWorkflow = `name: Profile
@@ -328,12 +329,12 @@ jobs:
     tset: res.code == 200`
 
 export const agentCheck: ReportLine[] = [
-  { text: 'agent-workflow.yml:14: error: job 0 "Profile", step 0 "Log in": with: unknown key "bdoy" for the http action; did you mean "body"?', tone: 'error' },
-  { text: 'agent-workflow.yml:20: warning: job 0 "Profile", step 1 "Read profile": nothing checks this step: it has no test', tone: 'warning' },
-  { text: 'agent-workflow.yml:25: error: job 0 "Profile", step 1 "Read profile": with: outputs.login.tokn is not published: step "login" publishes token', tone: 'error' },
-  { text: 'agent-workflow.yml:26: error: job 0 "Profile", step 1 "Read profile": unknown key "tset"; did you mean "test"?', tone: 'error' },
+  { text: 'agent-workflow.yml:14: ', tail: [{ text: 'error', tone: 'error' }, { text: ': job 0 "Profile", step 0 "Log in": with: unknown key "bdoy" for the http action; did you mean "body"?' }] },
+  { text: 'agent-workflow.yml:20: ', tail: [{ text: 'warning', tone: 'warning' }, { text: ': job 0 "Profile", step 1 "Read profile": nothing checks this step: it has no test' }] },
+  { text: 'agent-workflow.yml:25: ', tail: [{ text: 'error', tone: 'error' }, { text: ': job 0 "Profile", step 1 "Read profile": with: outputs.login.tokn is not published: step "login" publishes token' }] },
+  { text: 'agent-workflow.yml:26: ', tail: [{ text: 'error', tone: 'error' }, { text: ': job 0 "Profile", step 1 "Read profile": unknown key "tset"; did you mean "test"?' }] },
   { text: '' },
-  { text: '3 errors, 1 warning', tone: 'total' },
+  { text: '', tail: [{ text: '3 errors', tone: 'error' }, { text: ', ' }, { text: '1 warning', tone: 'warning' }] },
 ]
 
 /*
@@ -388,7 +389,7 @@ export const personaReport: ReportLine[] = [
   { text: '           24 steps, stopped: done, 47s' },
   { text: '           report: out/probe-agent-3220800333/report.md' },
   { text: '' },
-  { text: 'Total workflow time: 48.49s ', tone: 'total', tail: { text: '✓ All jobs succeeded', tone: 'pass' } },
+  { text: 'Total workflow time: 48.49s ', tone: 'total', tail: [{ text: '✓ All jobs succeeded', tone: 'pass' }] },
 ]
 
 export const installCommand = 'brew install mozership/tap/probe'
