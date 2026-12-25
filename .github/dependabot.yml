@@ -3,10 +3,12 @@
 version: 2
 updates:
   - package-ecosystem: "gomod"
-    # The demo servers are modules of their own, so that the SQLite they
-    # keep their users in is no dependency of probe.
+    # The demo servers and the recorder of the demo are modules of their own,
+    # so that the SQLite the servers keep their users in, and the terminal the
+    # recorder runs commands in, are no dependency of probe.
     directories:
       - "/"
+      - "/misc/demo/record"
       - "/misc/demo/server"
       - "/docs/hero/stub"
     schedule:
