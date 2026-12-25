@@ -15,6 +15,7 @@ import (
 
 	"github.com/mozership/probe/internal/mask"
 	"github.com/mozership/probe/internal/outcome"
+	"github.com/mozership/probe/internal/style"
 	"github.com/mozership/probe/internal/textwidth"
 )
 
@@ -329,10 +330,6 @@ type live struct {
 	size    func() (width, height int)
 	enabled func() bool
 	write   func(s string)
-	// light returns whether the background of the terminal is light. It is
-	// asked before the first draw, and colors is nil until then.
-	light  func() bool
-	colors *liveColors
 
 	jobs *liveJobs
 	tick int
@@ -356,7 +353,6 @@ func newLive(out *os.File) *live {
 			return isatty.IsTerminal(out.Fd()) && os.Getenv("TERM") != "dumb"
 		},
 		write: func(s string) { _, _ = out.WriteString(s) },
-		light: func() bool { return !color.NoColor && lightTerminal() },
 	}
 }
 
@@ -377,15 +373,12 @@ func (l *live) draw() {
 	if l.jobs == nil {
 		return
 	}
-	if l.colors == nil {
-		colors := liveColorsOn(l.light())
-		l.colors = &colors
-	}
+	colors := liveColorsOn(style.LightBackground())
 	width, height := l.size()
 	var b strings.Builder
 	b.WriteString(l.home(width))
 	l.drawn = l.drawn[:0]
-	for i, line := range l.jobs.lines(*l.colors, l.tick, time.Now(), width, height) {
+	for i, line := range l.jobs.lines(colors, l.tick, time.Now(), width, height) {
 		if i > 0 {
 			b.WriteString("\n")
 		}

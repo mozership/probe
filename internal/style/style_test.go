@@ -14,12 +14,13 @@ import (
 	"github.com/mozership/probe/sdk"
 )
 
-// noColor runs the test with color.NoColor set to v and FORCE_COLOR and
-// PROBE_TTY unset.
+// noColor runs the test with color.NoColor set to v and FORCE_COLOR,
+// PROBE_TTY and PROBE_BACKGROUND unset.
 func noColor(t *testing.T, v bool) {
 	t.Helper()
 	t.Setenv("FORCE_COLOR", "")
 	t.Setenv("PROBE_TTY", "")
+	t.Setenv("PROBE_BACKGROUND", "")
 	was := color.NoColor
 	color.NoColor = v
 	t.Cleanup(func() { color.NoColor = was })
@@ -43,6 +44,7 @@ func TestIcon(t *testing.T) {
 }
 
 func TestColor(t *testing.T) {
+	t.Setenv("PROBE_BACKGROUND", "")
 	tests := map[style.Mark]*color.Color{
 		style.Success:  color.RGB(0, 175, 0),
 		style.Failure:  color.New(color.FgRed),
@@ -56,6 +58,14 @@ func TestColor(t *testing.T) {
 		if got := m.Color(); !got.Equals(want) {
 			t.Errorf("Mark(%d).Color() = %v, want %v", m, got, want)
 		}
+	}
+}
+
+// On a light background the green is darker, for it to be told there.
+func TestColorLightBackground(t *testing.T) {
+	t.Setenv("PROBE_BACKGROUND", "light")
+	if got, want := style.Success.Color(), color.RGB(0, 135, 0); !got.Equals(want) {
+		t.Errorf("Success.Color() = %v, want %v", got, want)
 	}
 }
 

@@ -172,7 +172,7 @@ The changes let through are those of the fields the test reads, or of those in t
 **Default:** `auto`  
 **Description:** Select how the report is rendered. `auto` picks `spinner` on an interactive terminal and `stream` otherwise. `spinner` redraws progress in place, while `stream` writes each result as it completes, which suits CI logs and pipes.
 
-While jobs run, `spinner` shows a line for each running job, with the step it is on and how long that step has taken. The line also tells which run of a `repeat` and which attempt of a `retry` the step is on, and how long a `wait` is. The last line counts the jobs that are done. The colors follow the background of the terminal, light or dark, and are those for a dark one when the terminal does not tell its color:
+While jobs run, `spinner` shows a line for each running job, with the step it is on and how long that step has taken. The line also tells which run of a `repeat` and which attempt of a `retry` the step is on, and how long a `wait` is. The last line counts the jobs that are done. The colors follow the background of the terminal, light or dark, and [`PROBE_BACKGROUND`](#probe_background) sets it when the terminal does not tell:
 
 ```
 ✶ API › Create user  run 8/20  2.8s
@@ -1094,6 +1094,16 @@ probe workflow.yml
 
 ```bash
 FORCE_COLOR=1 probe workflow.yml
+```
+
+### `PROBE_BACKGROUND`
+
+**Type:** String  
+**Values:** `light`, `dark`  
+**Description:** The background of the terminal, which the colors are chosen for. When it is not set, a run asks the terminal and takes one that does not answer to be dark.
+
+```bash
+PROBE_BACKGROUND=light probe workflow.yml
 ```
 
 Workflows read any other environment variable through `vars`, so `API_URL`, `ENVIRONMENT` and the like are yours to define. See [Environment Variables](/reference/environment-variables) for that side of things.

@@ -12,6 +12,7 @@ import (
 	"github.com/mattn/go-isatty"
 	"github.com/mozership/probe"
 	"github.com/mozership/probe/internal/actions"
+	"github.com/mozership/probe/internal/style"
 	"github.com/mozership/probe/sdk"
 )
 
@@ -39,6 +40,21 @@ func exportTTY(out *os.File) {
 	if isatty.IsTerminal(out.Fd()) {
 		_ = os.Setenv("PROBE_TTY", "1")
 	}
+}
+
+// exportBackground sets PROBE_BACKGROUND to light or dark, as the background
+// of the terminal is, for this process and the actions to choose colors that
+// can be seen on it. It asks the terminal only when out is one that is
+// printed to in color, and keeps the value the process was given.
+func exportBackground(out *os.File, light func() bool) {
+	if os.Getenv(style.BackgroundEnv) != "" || !isatty.IsTerminal(out.Fd()) || !style.ColoredOn(out) {
+		return
+	}
+	background := "dark"
+	if light() {
+		background = "light"
+	}
+	_ = os.Setenv(style.BackgroundEnv, background)
 }
 
 // exportExecutable sets PROBE_EXECUTABLE to the executable of this process,

@@ -88,6 +88,16 @@ probe workflow.yml
 FORCE_COLOR=1 probe workflow.yml | tee run.log
 ```
 
+### `PROBE_BACKGROUND`
+
+**Type:** String  
+**Values:** `light`, `dark`  
+**Description:** The background of the terminal, which the colors are chosen for. When it is not set, a run asks the terminal and takes one that does not answer to be dark.
+
+```bash
+PROBE_BACKGROUND=light probe workflow.yml
+```
+
 Everything else on this page is a variable you define yourself and read from a workflow through `vars`.
 
 ## Authentication Variables

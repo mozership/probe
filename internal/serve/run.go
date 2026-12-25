@@ -242,7 +242,7 @@ func childEnv(env []string) []string {
 	for _, kv := range env {
 		name, _, _ := strings.Cut(kv, "=")
 		switch name {
-		case "PROBE_REPORT", "PROBE_BASELINE", "PROBE_OUTPUT", "PROBE_TTY":
+		case "PROBE_REPORT", "PROBE_BASELINE", "PROBE_OUTPUT", "PROBE_TTY", "PROBE_BACKGROUND":
 			continue
 		}
 		out = append(out, kv)

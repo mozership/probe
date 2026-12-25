@@ -2,4 +2,5 @@
 
 package display
 
-func lightTerminal() bool { return false }
+// LightTerminal reports false: the terminal is not asked on this system.
+func LightTerminal() bool { return false }

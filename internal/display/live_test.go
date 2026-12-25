@@ -265,7 +265,6 @@ func newLivePrinter(jobs *liveJobs) (*Printer, *screen) {
 		size:    func() (int, int) { return 80, 24 },
 		enabled: func() bool { return true },
 		write:   func(text string) { _, _ = s.Write([]byte(text)) },
-		light:   func() bool { return false },
 	}
 	return p, s
 }
@@ -361,30 +360,25 @@ func TestPrinter_LiveNeedsATerminal(t *testing.T) {
 	}
 }
 
-// The background is asked for once, and the colors follow it.
+// The colors follow the background of the terminal.
 func TestLive_ColorsFollowBackground(t *testing.T) {
 	defer func(was bool) { color.NoColor = was }(color.NoColor)
 	color.NoColor = false
-	for light, want := range map[bool][]string{
-		false: {"\033[38;5;221m", "\033[38;5;110m"},
-		true:  {"\033[38;5;172m", "\033[38;5;24m"},
+	for background, want := range map[string][]string{
+		"dark":  {"\033[38;5;221m", "\033[38;5;110m"},
+		"light": {"\033[38;5;172m", "\033[38;5;24m"},
 	} {
 		jobs := newTestJobs("a")
 		p, _ := newLivePrinter(jobs)
-		asked := 0
-		p.live.light = func() bool { asked++; return light }
+		t.Setenv("PROBE_BACKGROUND", background)
 		var out string
 		p.live.write = func(s string) { out += s }
 		jobs.start("a", outcome.Progress{Name: "a long name"}, time.Now())
 		p.redraw()
-		p.redraw()
 		for _, code := range want {
 			if !strings.Contains(out, code) {
-				t.Errorf("light %v: %q does not have %q", light, out, code)
+				t.Errorf("%s: %q does not have %q", background, out, code)
 			}
-		}
-		if asked != 1 {
-			t.Errorf("light %v: the background was asked for %d times, want once", light, asked)
 		}
 	}
 }

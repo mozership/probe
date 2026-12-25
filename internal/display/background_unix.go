@@ -12,9 +12,9 @@ import (
 // second.
 const backgroundWait = 3
 
-// lightTerminal reports whether the terminal of the process has a light
+// LightTerminal reports whether the terminal of the process has a light
 // background. It is taken to be dark when it does not tell.
-func lightTerminal() bool {
+func LightTerminal() bool {
 	fd, err := unix.Open("/dev/tty", unix.O_RDWR|unix.O_NOCTTY|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return false
