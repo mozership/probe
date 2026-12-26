@@ -20,25 +20,7 @@ type publisher struct {
 }
 
 func (c *checker) checkOutputs() {
-	// A step without an id publishes its outputs by their names alone, so it
-	// is kept under none. Only the steps that publish outputs are kept under
-	// an id.
-	byID := map[string][]publisher{}
-	byKey := map[string][]publisher{}
-	for i, job := range c.wf.Jobs {
-		for j, st := range job.Steps {
-			if st == nil {
-				continue
-			}
-			p := publisher{job: i, step: j, id: st.ID, keys: slices.Sorted(maps.Keys(st.Outputs))}
-			if len(p.keys) > 0 && st.ID != "" {
-				byID[st.ID] = append(byID[st.ID], p)
-			}
-			for _, k := range p.keys {
-				byKey[k] = append(byKey[k], p)
-			}
-		}
-	}
+	byID, byKey := c.publishers()
 	needs := c.ancestors()
 	// The names read by themselves, as outputs.token, rather than through
 	// the id of the step that publishes them.
@@ -74,6 +56,29 @@ func (c *checker) checkOutputs() {
 		}
 	}
 	c.checkOutputNames(byID, byKey, flat, needs)
+}
+
+// publishers returns the steps that publish outputs, by their ids and by the
+// names of the outputs. A step without an id publishes its outputs by their
+// names alone, so it is kept under none.
+func (c *checker) publishers() (byID, byKey map[string][]publisher) {
+	byID = map[string][]publisher{}
+	byKey = map[string][]publisher{}
+	for i, job := range c.wf.Jobs {
+		for j, st := range job.Steps {
+			if st == nil {
+				continue
+			}
+			p := publisher{job: i, step: j, id: st.ID, keys: slices.Sorted(maps.Keys(st.Outputs))}
+			if len(p.keys) > 0 && st.ID != "" {
+				byID[st.ID] = append(byID[st.ID], p)
+			}
+			for _, k := range p.keys {
+				byKey[k] = append(byKey[k], p)
+			}
+		}
+	}
+	return byID, byKey
 }
 
 // outputChains returns what chains read from outputs, each as a name, or as

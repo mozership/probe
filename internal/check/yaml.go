@@ -93,55 +93,63 @@ func (c *checker) walkWorkflow(body ast.Node) {
 			if engine.IsInclude(job) {
 				continue
 			}
-			jp := fmt.Sprintf("jobs[%d]", i)
-			c.lines[jp] = yamlnode.LineOf(job)
-			jobLabel := named(fmt.Sprintf("job %d", i), job)
+			c.walkJob(body, job, i)
 			i++
-			walkSteps := func(value ast.Node) {
-				j := 0
-				for _, step := range yamlnode.Items(engine.Resolve(body, value)) {
-					if engine.IsInclude(step) {
-						continue
-					}
-					sp := fmt.Sprintf("%s.steps[%d]", jp, j)
-					c.lines[sp] = yamlnode.LineOf(step)
-					where := named(fmt.Sprintf("%s, step %d", jobLabel, j), step)
-					j++
-					c.keys(step, sp, where, stepKeys, func(key string, value ast.Node) {
-						switch key {
-						// A value an alias names is checked as the one
-						// it names, as it is read.
-						case "retry":
-							c.keys(engine.Resolve(body, value), sp+".retry", where, retryKeys, nil)
-						case "history":
-							value = engine.Resolve(body, value)
-							c.keys(value, sp+".history", where, historyKeys, nil)
-							c.noteLines(sp+".history", value)
-						case "with", "vars", "outputs":
-							c.noteLines(sp+"."+key, value)
-						}
-					})
-				}
-			}
-			c.keys(job, jp, jobLabel, jobKeys, func(key string, value ast.Node) {
-				switch key {
-				case "defaults":
-					c.noteLines(jp+".defaults", value)
-				case "repeat":
-					c.keys(value, jp+".repeat", jobLabel, repeatKeys, nil)
-				case "steps":
-					walkSteps(value)
-				}
-			})
-			// The steps a merge key gives a job are checked as its own,
-			// as they are run.
-			if engine.LastKey(job, "steps") == nil {
-				if kv := engine.StepsOf(body, job); kv != nil {
-					walkSteps(kv.Value)
-				}
-			}
 		}
 	})
+}
+
+// walkJob checks the keys of job, the job at i.
+func (c *checker) walkJob(body, job ast.Node, i int) {
+	path := fmt.Sprintf("jobs[%d]", i)
+	c.lines[path] = yamlnode.LineOf(job)
+	label := named(fmt.Sprintf("job %d", i), job)
+	c.keys(job, path, label, jobKeys, func(key string, value ast.Node) {
+		switch key {
+		case "defaults":
+			c.noteLines(path+".defaults", value)
+		case "repeat":
+			c.keys(value, path+".repeat", label, repeatKeys, nil)
+		case "steps":
+			c.walkSteps(body, value, path, label)
+		}
+	})
+	// The steps a merge key gives a job are checked as its own, as they
+	// are run.
+	if engine.LastKey(job, "steps") == nil {
+		if kv := engine.StepsOf(body, job); kv != nil {
+			c.walkSteps(body, kv.Value, path, label)
+		}
+	}
+}
+
+// walkSteps checks the keys of steps, those of the job at jobPath, which
+// jobLabel names.
+func (c *checker) walkSteps(body, steps ast.Node, jobPath, jobLabel string) {
+	i := 0
+	for _, step := range yamlnode.Items(engine.Resolve(body, steps)) {
+		if engine.IsInclude(step) {
+			continue
+		}
+		path := fmt.Sprintf("%s.steps[%d]", jobPath, i)
+		c.lines[path] = yamlnode.LineOf(step)
+		where := named(fmt.Sprintf("%s, step %d", jobLabel, i), step)
+		i++
+		c.keys(step, path, where, stepKeys, func(key string, value ast.Node) {
+			switch key {
+			// A value an alias names is checked as the one it names, as it
+			// is read.
+			case "retry":
+				c.keys(engine.Resolve(body, value), path+".retry", where, retryKeys, nil)
+			case "history":
+				value = engine.Resolve(body, value)
+				c.keys(value, path+".history", where, historyKeys, nil)
+				c.noteLines(path+".history", value)
+			case "with", "vars", "outputs":
+				c.noteLines(path+"."+key, value)
+			}
+		})
+	}
 }
 
 // named returns where, the part of a workflow n is, with its name when it
