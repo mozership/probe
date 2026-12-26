@@ -7,8 +7,7 @@
 // the comment lines above the commands: the commands are the ones that ran,
 // and the output is theirs.
 //
-// It is a module of its own, so that the terminal it runs the commands in is
-// no dependency of Probe. Run it from its directory:
+// Run it from its directory:
 //
 //	go run .
 //
