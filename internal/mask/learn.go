@@ -81,29 +81,7 @@ func collectSensitive(v any, found *[]string) {
 	switch val := v.(type) {
 	case map[string]any:
 		for k, e := range val {
-			if auth, ok := e.(map[string]any); ok && strings.ToLower(k) == basicAuthKey {
-				*found = append(*found, basicAuthValues(auth)...)
-				// Everything in it but the username is a credential, also
-				// under a key the action refuses, such as a mistyped pass:
-				// the action logs its parameters before it checks them.
-				for ak, av := range auth {
-					if strings.ToLower(ak) != "username" {
-						collectStrings(av, found)
-					}
-				}
-				continue
-			}
-			if sensitiveKeys[strings.ToLower(k)] {
-				from := len(*found)
-				collectStrings(e, found)
-				addCredentials(k, found, from)
-				continue
-			}
-			if dsn, ok := e.(string); ok && HoldsURL(k) {
-				*found = append(*found, dsnPassword(dsn)...)
-				continue
-			}
-			collectSensitive(e, found)
+			collectSensitiveEntry(k, e, found)
 		}
 	case map[string]string:
 		for k, s := range val {
@@ -121,6 +99,34 @@ func collectSensitive(v any, found *[]string) {
 			collectSensitive(e, found)
 		}
 	}
+}
+
+// collectSensitiveEntry is collectSensitive for the value e under the key k
+// of an object.
+func collectSensitiveEntry(k string, e any, found *[]string) {
+	if auth, ok := e.(map[string]any); ok && strings.ToLower(k) == basicAuthKey {
+		*found = append(*found, basicAuthValues(auth)...)
+		// Everything in it but the username is a credential, also
+		// under a key the action refuses, such as a mistyped pass:
+		// the action logs its parameters before it checks them.
+		for ak, av := range auth {
+			if strings.ToLower(ak) != "username" {
+				collectStrings(av, found)
+			}
+		}
+		return
+	}
+	if sensitiveKeys[strings.ToLower(k)] {
+		from := len(*found)
+		collectStrings(e, found)
+		addCredentials(k, found, from)
+		return
+	}
+	if dsn, ok := e.(string); ok && HoldsURL(k) {
+		*found = append(*found, dsnPassword(dsn)...)
+		return
+	}
+	collectSensitive(e, found)
 }
 
 // addCredentials adds the credentials of each value found from from on, the
