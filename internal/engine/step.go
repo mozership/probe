@@ -362,13 +362,7 @@ func (st *stepRun) executeActionWithRetry(runner ActionRunner, expW map[string]a
 			if (st.Test == "" && attempt == 1 && !sdk.IsCheckFailed(err)) || sdk.IsRefused(err) {
 				return result, err
 			}
-			// Action execution failed, retry
-			if attempt < retry.MaxAttempts {
-				if jCtx.Verbose {
-					jCtx.Printer.LogDebug("Action execution failed (attempt %d), retrying after %v", attempt, retry.Interval.Duration)
-				}
-				st.sleepTold(jCtx, p, retry.Interval.Duration)
-			}
+			st.waitToRetry(jCtx, p, "Action execution failed")
 			continue
 		}
 
@@ -385,16 +379,7 @@ func (st *stepRun) executeActionWithRetry(runner ActionRunner, expW map[string]a
 			return result, nil
 		}
 
-		// A response that breaks its contract fails as a test does, and the
-		// test is not evaluated, as check does not evaluate it.
-		testOk := st.contractFailure() == nil
-		if testOk && st.Test != "" {
-			restore := st.previewOutputs(jCtx)
-			exprOut, err := st.evalTest()
-			restore()
-			testOk = err == nil && exprOut == true
-		}
-		if testOk {
+		if st.attemptPassed(jCtx) {
 			if jCtx.Verbose {
 				jCtx.Printer.LogDebug("Action succeeded on attempt %d", attempt)
 			}
@@ -402,13 +387,7 @@ func (st *stepRun) executeActionWithRetry(runner ActionRunner, expW map[string]a
 			return result, nil
 		}
 
-		// Test failed, retry if not the last attempt
-		if attempt < retry.MaxAttempts {
-			if jCtx.Verbose {
-				jCtx.Printer.LogDebug("Test failed (attempt %d), retrying after %v", attempt, retry.Interval.Duration)
-			}
-			st.sleepTold(jCtx, p, retry.Interval.Duration)
-		}
+		st.waitToRetry(jCtx, p, "Test failed")
 	}
 
 	st.retryAttempt = retry.MaxAttempts
@@ -418,6 +397,35 @@ func (st *stepRun) executeActionWithRetry(runner ActionRunner, expW map[string]a
 		jCtx.Printer.LogDebug("All retry attempts failed (%d attempts)", retry.MaxAttempts)
 	}
 	return lastResult, lastErr
+}
+
+// attemptPassed reports whether the result of an attempt passes what checks
+// the step. A response that breaks its contract fails as a test does, and
+// the test is not evaluated, as check does not evaluate it.
+func (st *stepRun) attemptPassed(jCtx *JobContext) bool {
+	if st.contractFailure() != nil {
+		return false
+	}
+	if st.Test == "" {
+		return true
+	}
+	restore := st.previewOutputs(jCtx)
+	exprOut, err := st.evalTest()
+	restore()
+	return err == nil && exprOut == true
+}
+
+// waitToRetry waits for the next attempt after the one p tells of, which
+// ended as why says. After the last one it does not wait.
+func (st *stepRun) waitToRetry(jCtx *JobContext, p outcome.Progress, why string) {
+	if p.Attempt >= p.Attempts {
+		return
+	}
+	interval := st.Retry.Interval.Duration
+	if jCtx.Verbose {
+		jCtx.Printer.LogDebug("%s (attempt %d), retrying after %v", why, p.Attempt, interval)
+	}
+	st.sleepTold(jCtx, p, interval)
 }
 
 // handleActionError handles a step that failed before its test could run:
@@ -555,17 +563,28 @@ func echoText(content string, err error) string {
 	return content
 }
 
+// repeatedRun is what one run of a repeated step came to.
+type repeatedRun struct {
+	// hasError tells that the action ended in an error, hasTest that
+	// something checks the step, and passed that neither failed it.
+	hasError, hasTest, passed bool
+	failure                   *outcome.Failure
+	notes                     []notes.Note
+	notesErrs                 []error
+	// echo is what the step's echo was evaluated to, and echoErr why it
+	// could not be.
+	echo    string
+	echoErr error
+}
+
 func (st *stepRun) handleRepeatExecution(jCtx *JobContext, name string, hasError bool) {
 	// Execute test first (outside of lock)
-	hasTest := st.checked()
-	testResult := true
+	run := repeatedRun{hasError: hasError, hasTest: st.checked(), passed: !hasError}
 
 	// If there was an error, always count as failure
-	if hasError {
-		testResult = false
-	} else if hasTest {
-		testResult = st.check(jCtx.Printer)
-		if !testResult {
+	if run.hasTest && !hasError {
+		run.passed = st.check(jCtx.Printer)
+		if !run.passed {
 			jCtx.failStep(st.failure.Kind)
 		}
 	}
@@ -576,70 +595,33 @@ func (st *stepRun) handleRepeatExecution(jCtx *JobContext, name string, hasError
 		return
 	}
 
-	var failure *outcome.Failure
 	switch {
 	case hasError && st.err != nil:
-		failure = st.errorFailure()
-	case hasTest && !testResult:
-		failure = st.failure
+		run.failure = st.errorFailure()
+	case run.hasTest && !run.passed:
+		run.failure = st.failure
 	}
 
 	// An action that ended in an error returned no notes; see
 	// createStepResult.
-	var runNotes []notes.Note
-	var notesErrs []error
 	if !hasError {
-		runNotes, notesErrs = notes.Parse(st.ctx.Res["notes"])
+		run.notes, run.notesErrs = notes.Parse(st.ctx.Res["notes"])
 	}
 
 	// Evaluate echo before taking the lock so we can store what it came to
 	// on the counter alongside the success/failure increment.
-	var echoRaw string
-	var echoErr error
 	if st.Echo != "" {
-		echoRaw, echoErr = st.expr.EvalTemplate(st.Echo, st.ctx)
+		run.echo, run.echoErr = st.expr.EvalTemplate(st.Echo, st.ctx)
 	}
 
 	var warnOfNotes, mutate bool
 	st.updateCounter(jCtx, name, func(counter *outcome.RepeatCounter) {
-		if hasError || (hasTest && !testResult) {
-			counter.FailureCount++
-		} else {
-			counter.SuccessCount++
-		}
-		counter.LastResult = testResult
-		// A run whose action ended in an error returned no time. What the
-		// context holds then is that of an earlier attempt of a retry, if any.
-		if !hasError && st.ctx.RT.Duration != "" {
-			counter.RTs = append(counter.RTs, st.ctx.RT.Sec)
-		}
-		if st.contractChecked() || st.needsNoCheck(jCtx) {
-			counter.Checked = true
-		}
-		if counter.Contract == nil {
-			counter.Contract = st.contractMatched()
-		}
+		st.count(jCtx, counter, run)
+		warnOfNotes = claim(&counter.NotesWarned, len(run.notesErrs) > 0)
 		// The run that changes the response is chosen here, and the
 		// response changed once the lock is let go: the test is evaluated
 		// hundreds of times, which the other runs are not to wait on.
-		if jCtx.Mutate && hasTest && testResult && !hasError && !counter.MutationClaimed {
-			counter.MutationClaimed = true
-			mutate = true
-		}
-		if counter.Response == nil && !hasError {
-			counter.Response = st.keptResponse(jCtx)
-		}
-		if counter.Failure == nil {
-			counter.KeepNotes(runNotes, jCtx.RepeatCurrent-jCtx.repeat.warmup+1, failure != nil)
-			counter.Failure = failure
-		}
-		warnOfNotes = len(notesErrs) > 0 && !counter.NotesWarned
-		if warnOfNotes {
-			counter.NotesWarned = true
-		}
-		if st.Echo != "" {
-			counter.Echoes = append(counter.Echoes, echoText(echoRaw, echoErr))
-		}
+		mutate = claim(&counter.MutationClaimed, jCtx.Mutate && run.hasTest && run.passed)
 	})
 
 	if mutate {
@@ -650,16 +632,57 @@ func (st *stepRun) handleRepeatExecution(jCtx *JobContext, name string, hasError
 	}
 
 	if warnOfNotes {
-		warnNotes(jCtx.Printer, st.idx, name, notesErrs)
+		warnNotes(jCtx.Printer, st.idx, name, run.notesErrs)
 	}
 
 	if st.Echo != "" {
-		if echoErr != nil {
-			jCtx.Printer.LogError("Echo evaluation failed: %#v (input: %s)", echoErr, st.Echo)
+		if run.echoErr != nil {
+			jCtx.Printer.LogError("Echo evaluation failed: %#v (input: %s)", run.echoErr, st.Echo)
 		} else {
-			jCtx.Printer.PrintEchoContent(echoRaw)
+			jCtx.Printer.PrintEchoContent(run.echo)
 		}
 	}
+}
+
+// count adds run to counter, which is locked.
+func (st *stepRun) count(jCtx *JobContext, counter *outcome.RepeatCounter, run repeatedRun) {
+	if run.passed {
+		counter.SuccessCount++
+	} else {
+		counter.FailureCount++
+	}
+	counter.LastResult = run.passed
+	// A run whose action ended in an error returned no time. What the
+	// context holds then is that of an earlier attempt of a retry, if any.
+	if !run.hasError && st.ctx.RT.Duration != "" {
+		counter.RTs = append(counter.RTs, st.ctx.RT.Sec)
+	}
+	if st.contractChecked() || st.needsNoCheck(jCtx) {
+		counter.Checked = true
+	}
+	if counter.Contract == nil {
+		counter.Contract = st.contractMatched()
+	}
+	if counter.Response == nil && !run.hasError {
+		counter.Response = st.keptResponse(jCtx)
+	}
+	if counter.Failure == nil {
+		counter.KeepNotes(run.notes, jCtx.RepeatCurrent-jCtx.repeat.warmup+1, run.failure != nil)
+		counter.Failure = run.failure
+	}
+	if st.Echo != "" {
+		counter.Echoes = append(counter.Echoes, echoText(run.echo, run.echoErr))
+	}
+}
+
+// claim reports whether what is done once in all the runs of a step, when
+// wanted, is for this run to do, and marks it claimed then.
+func claim(claimed *bool, wanted bool) bool {
+	if !wanted || *claimed {
+		return false
+	}
+	*claimed = true
+	return true
 }
 
 // contractChecked reports whether the action checked the step against a

@@ -412,53 +412,82 @@ func (r *Report) Mask(m *mask.Masker) {
 	for i := range r.Jobs {
 		job := &r.Jobs[i]
 		job.Name = m.String(job.Name)
-		for _, rt := range []*RepeatTest{job.RepeatTest, job.BaselineTest} {
-			if rt == nil {
-				continue
-			}
-			rt.Test = m.String(rt.Test)
-			if rt.Failure != nil {
-				rt.Failure.Message = m.String(rt.Failure.Message)
-			}
-		}
+		job.RepeatTest.mask(m)
+		job.BaselineTest.mask(m)
 		for j := range job.Steps {
-			st := &job.Steps[j]
-			st.Name = m.String(st.Name)
-			st.Test = m.String(st.Test)
-			st.Echo = m.String(st.Echo)
-			if f := st.Failure; f != nil {
-				f.Message = m.String(f.Message)
-				f.Request = m.Map(f.Request)
-				f.Response = m.Map(f.Response)
-				for k := range f.Violations {
-					v := &f.Violations[k]
-					v.Field = m.String(v.Field)
-					v.Reason = m.String(v.Reason)
-					v.Message = m.String(v.Message)
-				}
-			}
-			if st.Response != nil {
-				st.Response = m.Response(st.Response)
-			}
-			for k := range st.Volatile {
-				st.Volatile[k] = m.String(st.Volatile[k])
-			}
-			if b := st.Baseline; b != nil {
-				for k := range b.Differences {
-					b.Differences[k].Path = m.String(b.Differences[k].Path)
-					b.Differences[k].Change = m.String(b.Differences[k].Change)
-				}
-			}
-			if mu := st.Mutation; mu != nil {
-				for k := range mu.Survivors {
-					mu.Survivors[k].Path = m.String(mu.Survivors[k].Path)
-					mu.Survivors[k].Change = m.String(mu.Survivors[k].Change)
-				}
-				for k := range mu.Unread {
-					mu.Unread[k] = m.String(mu.Unread[k])
-				}
-			}
+			job.Steps[j].mask(m)
 		}
+	}
+}
+
+// The mask methods hide secrets in their part of the report, for Mask. One
+// of a part that is nil does nothing.
+
+func (rt *RepeatTest) mask(m *mask.Masker) {
+	if rt == nil {
+		return
+	}
+	rt.Test = m.String(rt.Test)
+	if rt.Failure != nil {
+		rt.Failure.Message = m.String(rt.Failure.Message)
+	}
+}
+
+func (st *Step) mask(m *mask.Masker) {
+	st.Name = m.String(st.Name)
+	st.Test = m.String(st.Test)
+	st.Echo = m.String(st.Echo)
+	st.Failure.mask(m)
+	if st.Response != nil {
+		st.Response = m.Response(st.Response)
+	}
+	maskStrings(m, st.Volatile)
+	st.Baseline.mask(m)
+	st.Mutation.mask(m)
+}
+
+func (f *Failure) mask(m *mask.Masker) {
+	if f == nil {
+		return
+	}
+	f.Message = m.String(f.Message)
+	f.Request = m.Map(f.Request)
+	f.Response = m.Map(f.Response)
+	for i := range f.Violations {
+		v := &f.Violations[i]
+		v.Field = m.String(v.Field)
+		v.Reason = m.String(v.Reason)
+		v.Message = m.String(v.Message)
+	}
+}
+
+func (c *ResponseComparison) mask(m *mask.Masker) {
+	if c == nil {
+		return
+	}
+	for i := range c.Differences {
+		d := &c.Differences[i]
+		d.Path = m.String(d.Path)
+		d.Change = m.String(d.Change)
+	}
+}
+
+func (mu *Mutation) mask(m *mask.Masker) {
+	if mu == nil {
+		return
+	}
+	for i := range mu.Survivors {
+		s := &mu.Survivors[i]
+		s.Path = m.String(s.Path)
+		s.Change = m.String(s.Change)
+	}
+	maskStrings(m, mu.Unread)
+}
+
+// maskStrings hides secrets in each of list, in place.
+func maskStrings(m *mask.Masker, list []string) {
+	for i := range list {
+		list[i] = m.String(list[i])
 	}
 }
 
