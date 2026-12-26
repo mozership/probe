@@ -265,31 +265,7 @@ func evalOrder(vars map[string]any) ([]string, error) {
 
 	deps := make(map[string][]string, len(vars))
 	for _, k := range names {
-		keys, dynamic := expr.Refs(vars[k], "vars")
-		for _, d := range keys {
-			// A name that is not a var reads as nil, as it always has.
-			if _, ok := vars[d]; ok {
-				deps[k] = append(deps[k], d)
-			}
-		}
-		if dynamic {
-			// A var that reads vars as a whole is taken to read every other
-			// var, but not itself: only a key it names reads itself.
-			for _, d := range names {
-				if d != k && !slices.Contains(deps[k], d) {
-					deps[k] = append(deps[k], d)
-				}
-			}
-		}
-		if expands[k] {
-			// Two vars that expand templates are not taken to read each
-			// other, which would make every pair of them a cycle.
-			for _, d := range names {
-				if d != k && !expands[d] && !slices.Contains(deps[k], d) {
-					deps[k] = append(deps[k], d)
-				}
-			}
-		}
+		deps[k] = varDeps(k, vars, names, expands)
 	}
 
 	const (
@@ -328,4 +304,29 @@ func evalOrder(vars map[string]any) ([]string, error) {
 	}
 
 	return order, nil
+}
+
+// varDeps returns the vars that the var k is evaluated after; see evalOrder.
+// names are the names of vars, sorted, and expands those of them that expand
+// a template.
+func varDeps(k string, vars map[string]any, names []string, expands map[string]bool) []string {
+	var deps []string
+	keys, dynamic := expr.Refs(vars[k], "vars")
+	for _, d := range keys {
+		// A name that is not a var reads as nil, as it always has.
+		if _, ok := vars[d]; ok {
+			deps = append(deps, d)
+		}
+	}
+	for _, d := range names {
+		// A var that reads vars as a whole is taken to read every other
+		// var, but not itself: only a key it names reads itself. Two vars
+		// that expand templates are not taken to read each other, which
+		// would make every pair of them a cycle.
+		after := dynamic || expands[k] && !expands[d]
+		if after && d != k && !slices.Contains(deps, d) {
+			deps = append(deps, d)
+		}
+	}
+	return deps
 }

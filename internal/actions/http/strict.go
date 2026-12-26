@@ -63,24 +63,38 @@ func walkUndeclared(schemas []*base.Schema, data any, path string, depth int, ou
 	}
 }
 
-func walkObject(all []*base.Schema, obj map[string]any, path string, depth int, out *[]undeclaredProperty) {
-	open := false
-	declared := map[string][]*base.Schema{}
-	var patterns []*regexp.Regexp
-	var patternSchemas []*base.Schema
-	var additional []*base.Schema
+// declarations are what the schemas of an object say it holds.
+type declarations struct {
+	// open is whether one writes additionalProperties, and additional the
+	// schemas written there.
+	open       bool
+	additional []*base.Schema
+	// properties are the schemas of each property, by its name.
+	properties map[string][]*base.Schema
+	patterns   []patternSchema
+}
+
+// patternSchema is the schema of the properties whose names re matches.
+type patternSchema struct {
+	re     *regexp.Regexp
+	schema *base.Schema
+}
+
+// declaredBy returns what all, the schemas of an object, declare.
+func declaredBy(all []*base.Schema) declarations {
+	d := declarations{properties: map[string][]*base.Schema{}}
 	for _, s := range all {
 		if s.AdditionalProperties != nil {
-			open = true
+			d.open = true
 			if s.AdditionalProperties.IsA() {
 				if as := schemaOf(s.AdditionalProperties.A); as != nil {
-					additional = append(additional, as)
+					d.additional = append(d.additional, as)
 				}
 			}
 		}
 		if s.Properties != nil {
 			for name, p := range s.Properties.FromOldest() {
-				declared[name] = append(declared[name], schemaOf(p))
+				d.properties[name] = append(d.properties[name], schemaOf(p))
 			}
 		}
 		if s.PatternProperties != nil {
@@ -89,12 +103,29 @@ func walkObject(all []*base.Schema, obj map[string]any, path string, depth int, 
 				if err != nil {
 					continue
 				}
-				patterns = append(patterns, re)
-				patternSchemas = append(patternSchemas, schemaOf(p))
+				d.patterns = append(d.patterns, patternSchema{re, schemaOf(p)})
 			}
 		}
 	}
-	report := !open && (len(declared) > 0 || len(patterns) > 0)
+	return d
+}
+
+// of returns the schemas of the property name, and whether it is declared,
+// by its name or by a pattern.
+func (d declarations) of(name string) ([]*base.Schema, bool) {
+	schemas, ok := d.properties[name]
+	for _, p := range d.patterns {
+		if p.re.MatchString(name) {
+			ok = true
+			schemas = append(schemas, p.schema)
+		}
+	}
+	return schemas, ok
+}
+
+func walkObject(all []*base.Schema, obj map[string]any, path string, depth int, out *[]undeclaredProperty) {
+	d := declaredBy(all)
+	report := !d.open && (len(d.properties) > 0 || len(d.patterns) > 0)
 
 	names := make([]string, 0, len(obj))
 	for name := range obj {
@@ -104,19 +135,13 @@ func walkObject(all []*base.Schema, obj map[string]any, path string, depth int, 
 
 	for _, name := range names {
 		field := path + "." + name
-		children, isDeclared := declared[name]
-		for i, re := range patterns {
-			if re.MatchString(name) {
-				isDeclared = true
-				children = append(children, patternSchemas[i])
-			}
-		}
+		children, isDeclared := d.of(name)
 		if !isDeclared {
 			if report {
-				*out = append(*out, undeclaredProperty{field: field, name: name, declared: sortedKeys(declared)})
+				*out = append(*out, undeclaredProperty{field: field, name: name, declared: sortedKeys(d.properties)})
 				continue
 			}
-			children = additional
+			children = d.additional
 		}
 		walkUndeclared(children, obj[name], field, depth+1, out)
 	}

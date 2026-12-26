@@ -49,19 +49,12 @@ func Read(path string) ([]Var, error) {
 // An error starts with the line it is about, as "3: ...".
 func Parse(r io.Reader) ([]Var, error) {
 	var vars []Var
-	sc := bufio.NewScanner(r)
-	// A value may be long, such as a certificate, so a line may be longer
-	// than a scanner takes by default.
-	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-
-	line := 0
-	for sc.Scan() {
-		line++
-		start := line
+	l := newLines(r)
+	for l.next() {
 		// The spaces at the end of the line are kept until the value is
 		// known not to be quoted: in quotes that go on over lines they
 		// are part of the value.
-		text := strings.TrimLeft(strings.TrimPrefix(sc.Text(), "\xef\xbb\xbf"), " \t")
+		text := strings.TrimLeft(strings.TrimPrefix(l.text(), "\xef\xbb\xbf"), " \t")
 		if trimmed := strings.TrimSpace(text); trimmed == "" || strings.HasPrefix(trimmed, "#") {
 			continue
 		}
@@ -72,58 +65,107 @@ func Parse(r io.Reader) ([]Var, error) {
 		name, value, ok := strings.Cut(text, "=")
 		name = strings.TrimSpace(name)
 		if !ok {
-			return nil, fmt.Errorf("%d: %q is not NAME=value", start, strings.TrimSpace(text))
+			return nil, l.errorf("%q is not NAME=value", strings.TrimSpace(text))
 		}
 		if !validName(name) {
-			return nil, fmt.Errorf("%d: %q is not a name of an environment variable: letters, digits and _, not starting with a digit", start, name)
+			return nil, l.errorf("%q is not a name of an environment variable: letters, digits and _, not starting with a digit", name)
 		}
 
-		value = strings.TrimLeft(value, " \t")
-		switch {
-		case strings.HasPrefix(value, `"`):
-			// What is quoted goes on until the quote that closes it, on
-			// this line or on one after it.
-			body := value[1:]
-			for {
-				unquoted, rest, closed := unquoteDouble(body)
-				if closed {
-					if err := onlyComment(rest); err != nil {
-						return nil, fmt.Errorf("%d: %s: %w", line, name, err)
-					}
-					value = unquoted
-					break
-				}
-				if !sc.Scan() {
-					// A file that could not be read to its end is told
-					// as that, not as a quote left open.
-					if err := sc.Err(); err != nil {
-						return nil, fmt.Errorf("%d: %w", line+1, err)
-					}
-					return nil, fmt.Errorf("%d: %s: the double quote is not closed", start, name)
-				}
-				line++
-				body += "\n" + sc.Text()
-			}
-		case strings.HasPrefix(value, `'`):
-			end := strings.IndexByte(value[1:], '\'')
-			if end < 0 {
-				return nil, fmt.Errorf("%d: %s: the single quote is not closed", start, name)
-			}
-			if err := onlyComment(value[end+2:]); err != nil {
-				return nil, fmt.Errorf("%d: %s: %w", start, name, err)
-			}
-			value = value[1 : end+1]
-		default:
-			// A # starts a comment when a space or a tab comes before it,
-			// so that a value such as a URL with a fragment keeps its own.
-			value = strings.TrimSpace(uncomment(value))
+		value, err := l.value(name, strings.TrimLeft(value, " \t"))
+		if err != nil {
+			return nil, err
 		}
 		vars = append(vars, Var{Name: name, Value: value})
 	}
-	if err := sc.Err(); err != nil {
-		return nil, fmt.Errorf("%d: %w", line+1, err)
+	if err := l.err(); err != nil {
+		return nil, err
 	}
 	return vars, nil
+}
+
+// lines reads the lines of a file, and counts them for the errors.
+type lines struct {
+	sc *bufio.Scanner
+	n  int
+}
+
+func newLines(r io.Reader) *lines {
+	sc := bufio.NewScanner(r)
+	// A value may be long, such as a certificate, so a line may be longer
+	// than a scanner takes by default.
+	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	return &lines{sc: sc}
+}
+
+func (l *lines) next() bool {
+	if !l.sc.Scan() {
+		return false
+	}
+	l.n++
+	return true
+}
+
+func (l *lines) text() string { return l.sc.Text() }
+
+// errorf returns an error about the line read last.
+func (l *lines) errorf(format string, args ...any) error {
+	return fmt.Errorf("%d: "+format, append([]any{l.n}, args...)...)
+}
+
+// err returns why the lines could not be read to the end, or nil when they
+// were.
+func (l *lines) err() error {
+	if err := l.sc.Err(); err != nil {
+		return fmt.Errorf("%d: %w", l.n+1, err)
+	}
+	return nil
+}
+
+// value returns the value of name that s, what comes after its =, writes.
+// It reads the lines a value in double quotes goes on over.
+func (l *lines) value(name, s string) (string, error) {
+	switch {
+	case strings.HasPrefix(s, `"`):
+		return l.doubleQuoted(name, s[1:])
+	case strings.HasPrefix(s, `'`):
+		end := strings.IndexByte(s[1:], '\'')
+		if end < 0 {
+			return "", l.errorf("%s: the single quote is not closed", name)
+		}
+		if err := onlyComment(s[end+2:]); err != nil {
+			return "", l.errorf("%s: %w", name, err)
+		}
+		return s[1 : end+1], nil
+	default:
+		// A # starts a comment when a space or a tab comes before it,
+		// so that a value such as a URL with a fragment keeps its own.
+		return strings.TrimSpace(uncomment(s)), nil
+	}
+}
+
+// doubleQuoted returns the value of name that starts with body, after its
+// double quote. It goes on until the quote that closes it, on this line or
+// on one after it.
+func (l *lines) doubleQuoted(name, body string) (string, error) {
+	notClosed := l.errorf("%s: the double quote is not closed", name)
+	for {
+		unquoted, rest, closed := unquoteDouble(body)
+		if closed {
+			if err := onlyComment(rest); err != nil {
+				return "", l.errorf("%s: %w", name, err)
+			}
+			return unquoted, nil
+		}
+		if !l.next() {
+			// A file that could not be read to its end is told as that,
+			// not as a quote left open.
+			if err := l.err(); err != nil {
+				return "", err
+			}
+			return "", notClosed
+		}
+		body += "\n" + l.text()
+	}
 }
 
 // uncomment returns s, a value that is not quoted, without the comment

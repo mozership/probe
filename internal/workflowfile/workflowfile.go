@@ -20,29 +20,21 @@ func Paths(filePath string) ([]string, error) {
 	var files []string
 
 	for path := range strings.SplitSeq(filePath, ",") {
-		path = strings.TrimSpace(path)
-
-		if info, err := os.Stat(path); err == nil {
-			if info.IsDir() {
-				entries, err := os.ReadDir(path)
-				if err != nil {
-					return nil, err
-				}
-				for _, e := range entries {
-					if f := filepath.Join(path, e.Name()); IsYAML(f) && !isDir(f) {
-						files = append(files, f)
-					}
-				}
-			} else if IsYAML(path) {
-				files = append(files, path)
-			} else {
-				// A file named on its own is not left out without a word,
-				// as one a directory or a glob finds is.
-				return nil, fmt.Errorf("%s: not a YAML file (.yml or .yaml)", path)
-			}
-			continue
+		found, err := pathFiles(strings.TrimSpace(path))
+		if err != nil {
+			return nil, err
 		}
+		files = append(files, found...)
+	}
 
+	return files, nil
+}
+
+// pathFiles returns the YAML files that path, one of those of Paths, names.
+func pathFiles(path string) ([]string, error) {
+	info, err := os.Stat(path)
+	switch {
+	case err != nil:
 		matches, err := filepath.Glob(path)
 		if err != nil {
 			return nil, err
@@ -50,14 +42,35 @@ func Paths(filePath string) ([]string, error) {
 		if len(matches) == 0 {
 			return nil, fmt.Errorf("%s: no such file or directory", path)
 		}
-		for _, m := range matches {
-			if IsYAML(m) && !isDir(m) {
-				files = append(files, m)
-			}
+		return onlyYAML(matches), nil
+	case info.IsDir():
+		entries, err := os.ReadDir(path)
+		if err != nil {
+			return nil, err
+		}
+		inDir := make([]string, 0, len(entries))
+		for _, e := range entries {
+			inDir = append(inDir, filepath.Join(path, e.Name()))
+		}
+		return onlyYAML(inDir), nil
+	case !IsYAML(path):
+		// A file named on its own is not left out without a word, as one
+		// a directory or a glob finds is.
+		return nil, fmt.Errorf("%s: not a YAML file (.yml or .yaml)", path)
+	}
+	return []string{path}, nil
+}
+
+// onlyYAML returns the YAML files of paths, without the directories named as
+// one.
+func onlyYAML(paths []string) []string {
+	var files []string
+	for _, p := range paths {
+		if IsYAML(p) && !isDir(p) {
+			files = append(files, p)
 		}
 	}
-
-	return files, nil
+	return files
 }
 
 // isDir reports whether path is a directory, or a symlink to one. A
