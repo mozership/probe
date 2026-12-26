@@ -88,6 +88,16 @@ probe workflow.yml
 FORCE_COLOR=1 probe workflow.yml | tee run.log
 ```
 
+### `PROBE_BACKGROUND`
+
+**型:** String  
+**値:** `light`, `dark`  
+**説明:** 端末の背景の明るさです。表示の色をこれに合わせます。設定しない場合は、実行時に端末へ問い合わせ、答えがなければ暗い背景とみなします。
+
+```bash
+PROBE_BACKGROUND=light probe workflow.yml
+```
+
 このページのこれ以降で扱うのは、利用者が定義し、ワークフローの`vars`から参照する環境変数です。
 
 ## 認証変数

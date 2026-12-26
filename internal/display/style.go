@@ -13,7 +13,7 @@ import (
 // shown. The colors and the icons of the statuses are those of the style
 // package, which an action uses for what it reports under its step.
 
-// colorSuccess returns a *color.Color for success (RGB 0,175,0)
+// colorSuccess returns a *color.Color for success (green)
 func colorSuccess() *color.Color {
 	return style.Success.Color()
 }

@@ -33,7 +33,7 @@ func newTestJobs(ids ...string) *liveJobs {
 // shown returns the lines without the star, which moves.
 func shown(l *liveJobs, now time.Time, width, height int) []string {
 	var out []string
-	for _, line := range l.lines(0, now, width, height) {
+	for _, line := range l.lines(liveColorsOn(false), 0, now, width, height) {
 		_, rest, _ := strings.Cut(line.String(), " ")
 		out = append(out, strings.TrimSpace(rest))
 	}
@@ -147,7 +147,7 @@ func TestLiveJobs_FitsTheTerminal(t *testing.T) {
 		t.Errorf("shown in 40 columns = %q", got)
 	}
 	for width := range 60 {
-		for _, line := range l.lines(3, base, width+1, 24) {
+		for _, line := range l.lines(liveColorsOn(false), 3, base, width+1, 24) {
 			if w := textwidth.Width(line.String()); w > width {
 				t.Fatalf("a line of %d columns in a terminal of %d: %q", w, width+1, line)
 			}
@@ -164,7 +164,7 @@ func TestLiveJobs_Masks(t *testing.T) {
 	l.label(func(string) string { return "with s3cr3t-value-long" })
 	l.start("a", outcome.Progress{Name: "use s3cr3t-value-long"}, time.Now())
 	for width := range 80 {
-		for _, line := range l.lines(0, time.Now(), width+1, 24) {
+		for _, line := range l.lines(liveColorsOn(false), 0, time.Now(), width+1, 24) {
 			if strings.Contains(line.String(), "s3c") {
 				t.Fatalf("the secret is shown: %q", line)
 			}
@@ -199,8 +199,9 @@ func TestSegment_Glow(t *testing.T) {
 	defer func(was bool) { color.NoColor = was }(color.NoColor)
 	color.NoColor = false
 	codes := regexp.MustCompile("\033\\[[0-9;]*m")
+	colors := liveColorsOn(false)
 	for glow := range 30 {
-		got := segment{text: "作成e\u0301x", color: colorStep(), glow: glow}.String()
+		got := segment{text: "作成e\u0301x", color: colors.step, glow: glow, glowColor: colors.glow}.String()
 		if codes.ReplaceAllString(got, "") != "作成e\u0301x" || !strings.Contains(got, "e\u0301") {
 			t.Fatalf("glow %d = %q", glow, got)
 		}
@@ -355,6 +356,29 @@ func TestPrinter_LiveNeedsATerminal(t *testing.T) {
 		p.StopSpinner()
 		if out.Len() != 0 {
 			t.Errorf("%s: wrote %q", name, out.String())
+		}
+	}
+}
+
+// The colors follow the background of the terminal.
+func TestLive_ColorsFollowBackground(t *testing.T) {
+	defer func(was bool) { color.NoColor = was }(color.NoColor)
+	color.NoColor = false
+	for background, want := range map[string][]string{
+		"dark":  {"\033[38;5;221m", "\033[38;5;110m"},
+		"light": {"\033[38;5;172m", "\033[38;5;24m"},
+	} {
+		jobs := newTestJobs("a")
+		p, _ := newLivePrinter(jobs)
+		t.Setenv("PROBE_BACKGROUND", background)
+		var out string
+		p.live.write = func(s string) { out += s }
+		jobs.start("a", outcome.Progress{Name: "a long name"}, time.Now())
+		p.redraw()
+		for _, code := range want {
+			if !strings.Contains(out, code) {
+				t.Errorf("%s: %q does not have %q", background, out, code)
+			}
 		}
 	}
 }

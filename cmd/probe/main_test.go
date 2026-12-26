@@ -314,6 +314,24 @@ func TestExportTTY(t *testing.T) {
 	}
 }
 
+// TestExportBackground tests that the terminal is asked for its background
+// only when out is one, and that the value given is kept.
+func TestExportBackground(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close(); _ = w.Close() }()
+
+	for _, given := range []string{"", "light"} {
+		t.Setenv("PROBE_BACKGROUND", given)
+		exportBackground(w, func() bool { t.Error("a pipe was asked for its background"); return false })
+		if v := os.Getenv("PROBE_BACKGROUND"); v != given {
+			t.Errorf("PROBE_BACKGROUND = %q, want the %q it was", v, given)
+		}
+	}
+}
+
 func TestExportExecutable(t *testing.T) {
 	t.Setenv(sdk.ExecutableEnv, "")
 	exportExecutable()

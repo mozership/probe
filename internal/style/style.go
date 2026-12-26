@@ -6,7 +6,8 @@
 // An action runs in a process of its own, whose standard output is not the
 // terminal, so it would print no color by itself. Probe sets PROBE_TTY to 1
 // in the environment of the action when it prints to a terminal, and a mark
-// is colored then, as it is when FORCE_COLOR is 1.
+// is colored then, as it is when FORCE_COLOR is 1. In the same way it sets
+// PROBE_BACKGROUND to light or dark, as the background of the terminal is.
 package style
 
 import (
@@ -40,12 +41,29 @@ var marks = map[Mark]struct {
 	icon  string
 	color func() *color.Color
 }{
-	Success: {"✓", func() *color.Color { return color.RGB(0, 175, 0) }},
+	Success: {"✓", success},
 	Failure: {"✗", func() *color.Color { return color.New(color.FgRed) }},
 	NoTest:  {"△", func() *color.Color { return color.RGB(0, 102, 204) }},
 	Skipped: {"⏭", func() *color.Color { return color.New(color.FgBlue) }},
 	Warning: {"⚠︎", func() *color.Color { return color.New(color.FgYellow) }},
 	Info:    {"⏺", func() *color.Color { return color.New(color.FgBlue) }},
+}
+
+// success is a green that can be told on the background of the terminal.
+func success() *color.Color {
+	if LightBackground() {
+		return color.RGB(0, 135, 0)
+	}
+	return color.RGB(0, 175, 0)
+}
+
+// BackgroundEnv tells the background of the terminal a run is printed to,
+// light or dark. The probe command sets it, unless it was given.
+const BackgroundEnv = "PROBE_BACKGROUND"
+
+// LightBackground tells whether what is printed goes on a light background.
+func LightBackground() bool {
+	return os.Getenv(BackgroundEnv) == "light"
 }
 
 // Icon is the icon of m, without color, or "?" for a Mark that is none of

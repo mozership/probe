@@ -172,7 +172,7 @@ probe --mutate workflow.yml
 **デフォルト:** `auto`  
 **説明:** レポートの出力方法を選択します。`auto`は対話的な端末なら`spinner`、それ以外なら`stream`を選びます。`spinner`は進捗をその場で描き換え、`stream`は完了したものから順に書き出すため、CIのログやパイプに向いています。
 
-ジョブの実行中、`spinner`は動いているジョブごとに1行を表示し、いまのステップとその経過時間を示します。`repeat`の何回目か、`retry`の何回目の試行か、`wait`の長さも同じ行に出ます。最後の行は、完了したジョブの数です。
+ジョブの実行中、`spinner`は動いているジョブごとに1行を表示し、いまのステップとその経過時間を示します。`repeat`の何回目か、`retry`の何回目の試行か、`wait`の長さも同じ行に出ます。最後の行は、完了したジョブの数です。色は端末の背景が明るいか暗いかに合わせます。端末から背景の色がわからないときは、[`PROBE_BACKGROUND`](#probe_background)で指定できます。
 
 ```
 ✶ API › Create user  run 8/20  2.8s
@@ -1101,6 +1101,16 @@ probe workflow.yml
 
 ```bash
 FORCE_COLOR=1 probe workflow.yml
+```
+
+### `PROBE_BACKGROUND`
+
+**型:** String  
+**値:** `light`, `dark`  
+**説明:** 端末の背景の明るさです。表示の色をこれに合わせます。設定しない場合は、実行時に端末へ問い合わせ、答えがなければ暗い背景とみなします。
+
+```bash
+PROBE_BACKGROUND=light probe workflow.yml
 ```
 
 これら以外の環境変数は、ワークフローの`vars`から名前そのままで参照できます。詳しくは[環境変数](/ja/reference/environment-variables)を参照してください。

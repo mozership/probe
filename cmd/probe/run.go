@@ -8,6 +8,7 @@ import (
 	"github.com/mattn/go-isatty"
 	"github.com/mozership/probe"
 	"github.com/mozership/probe/internal/actions"
+	"github.com/mozership/probe/internal/display"
 	"github.com/mozership/probe/internal/envfile"
 	"github.com/mozership/probe/internal/report"
 	"github.com/mozership/probe/internal/varsfile"
@@ -19,6 +20,7 @@ func (c *Cmd) runProbe() int {
 	if err := c.configure(&p.Config); err != nil {
 		return c.fail(err)
 	}
+	exportBackground(os.Stdout, display.LightTerminal)
 	if err := p.Do(); err != nil {
 		return c.fail(err)
 	}

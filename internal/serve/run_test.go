@@ -89,6 +89,7 @@ func TestRunner_Start(t *testing.T) {
 			rn := &runner{exe: fakeProbeExe(t, 0, tt.exit), results: t.TempDir(), dir: t.TempDir()}
 			t.Setenv("PROBE_REPORT", "markdown")
 			t.Setenv("PROBE_TTY", "1")
+			t.Setenv("PROBE_BACKGROUND", "light")
 			w := &Workflow{Files: []string{"/w.yml"}, Vars: map[string]any{"env": "prod"}}
 			r := rn.start(context.Background(), "health", w, map[string]any{"cursor": "7"})
 			if r.Status != tt.want || r.ExitStatus != tt.exit || r.Err != nil {
@@ -101,8 +102,8 @@ func TestRunner_Start(t *testing.T) {
 			if want := map[string]string{"env": "prod", "cursor": "7"}; !reflect.DeepEqual(fr.Vars, want) {
 				t.Errorf("vars = %v, want %v", fr.Vars, want)
 			}
-			if slices.Contains(fr.Env, "PROBE_REPORT=markdown") || slices.Contains(fr.Env, "PROBE_TTY=1") {
-				t.Error("the run was given PROBE_REPORT or PROBE_TTY")
+			if slices.Contains(fr.Env, "PROBE_REPORT=markdown") || slices.Contains(fr.Env, "PROBE_TTY=1") || slices.Contains(fr.Env, "PROBE_BACKGROUND=light") {
+				t.Error("the run was given PROBE_REPORT, PROBE_TTY or PROBE_BACKGROUND")
 			}
 			if want, _ := filepath.EvalSymlinks(rn.dir); fr.Dir != want {
 				t.Errorf("the run ran in %s, want %s", fr.Dir, rn.dir)
