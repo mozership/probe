@@ -45,7 +45,7 @@ func TestOutputsAreUpToDate(t *testing.T) {
 			t.Fatal(err)
 		}
 		if string(got) != want {
-			t.Errorf("%s is not what go run . draws; run it in misc/_architecture", o.path)
+			t.Errorf("%s is not what go run . draws; run it in misc/architecture", o.path)
 		}
 	}
 }
