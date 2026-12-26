@@ -106,105 +106,97 @@ func extendPath(path, key string) string {
 func (m *matcher) deepMatch(src, target any, diffs *[]string, path string) bool {
 	switch targetVal := target.(type) {
 	case map[string]any:
-		// Check if src is also a map
-		srcMap, ok := src.(map[string]any)
-		if !ok {
-			*diffs = append(*diffs, fmt.Sprintf("Key '%s': Expected a map, got %T", path, src))
-			return false
-		}
-		// Check for missing or mismatched keys
-		for _, key := range slices.Sorted(maps.Keys(targetVal)) {
-			targetValue := targetVal[key]
-			newPath := extendPath(path, key)
-			srcValue, exists := srcMap[key]
-			if !exists {
-				*diffs = append(*diffs, fmt.Sprintf("Key '%s': Missing in source", newPath))
-				return false
-			}
-			if !m.deepMatch(srcValue, targetValue, diffs, newPath) {
-				return false
-			}
-		}
-		// Check for extra keys in src
-		for _, key := range slices.Sorted(maps.Keys(srcMap)) {
-			if _, exists := targetVal[key]; !exists {
-				newPath := extendPath(path, key)
-				*diffs = append(*diffs, fmt.Sprintf("Key '%s': Extra field in source", newPath))
-				return false
-			}
-		}
-		return true
-
+		return m.matchMap(src, targetVal, diffs, path)
 	case []any:
-		// Check if src is also a slice
-		srcSlice, ok := src.([]any)
-		if !ok {
-			*diffs = append(*diffs, fmt.Sprintf("Key '%s': Expected a slice, got %T", path, src))
-			return false
-		}
-		if len(srcSlice) != len(targetVal) {
-			*diffs = append(*diffs, fmt.Sprintf("Key '%s': Slice length mismatch (expected %d, got %d)", path, len(targetVal), len(srcSlice)))
-			return false
-		}
-		// Recursively compare each element in the slice
-		for i, targetElem := range targetVal {
-			newPath := fmt.Sprintf("%s[%d]", path, i)
-			if !m.deepMatch(srcSlice[i], targetElem, diffs, newPath) {
-				return false
-			}
-		}
-		return true
-
+		return m.matchSlice(src, targetVal, diffs, path)
 	case int, int64, uint, uint64, float64:
-		targetStr, ok := scalar.String(target)
-		if !ok {
-			*diffs = append(*diffs, fmt.Sprintf("Key '%s': Expected number, got %T", path, target))
-			return false
-		}
-		srcStr, ok := scalar.String(src)
-		if !ok {
-			*diffs = append(*diffs, fmt.Sprintf("Key '%s': Expected %#v, got %#v", path, target, src))
-			return false
-		}
-		if srcStr != targetStr {
-			*diffs = append(*diffs, fmt.Sprintf("Key '%s': Expected %s, got %s", path, targetStr, srcStr))
-			return false
-		}
-		return true
-
+		return matchNumber(src, target, diffs, path)
 	case string:
-		// If the target value is a regex (e.g., "/regex/")
-		if pattern, ok := regexPattern(targetVal); ok {
-			re := m.patterns[pattern]
-			srcStr, ok := src.(string)
-			if ok {
-				if !re.MatchString(srcStr) {
-					*diffs = append(*diffs, fmt.Sprintf("Key '%s': Regex mismatch (pattern: %s, value: %v)", path, pattern, srcStr))
-					return false
-				}
-			} else {
-				srcStr, ok := scalar.String(src)
-				if !ok || !re.MatchString(srcStr) {
-					*diffs = append(*diffs, fmt.Sprintf("Key '%s': Regex mismatch (pattern: %s, value: %v)", path, pattern, srcStr))
-					return false
-				}
-			}
-			return true
-		}
-		// Otherwise, compare as a regular string
-		srcStr, ok := src.(string)
-		if !ok || srcStr != targetVal {
-			*diffs = append(*diffs, fmt.Sprintf("Key '%s': Expected '%s', got '%v'", path, targetVal, src))
-			return false
-		}
-		return true
-
+		return m.matchString(src, targetVal, diffs, path)
 	default:
 		// Compare all other types directly
 		if src != target {
-			*diffs = append(*diffs, fmt.Sprintf("Key '%s': Expected '%v', got '%v'", path, target, src))
-			return false
+			return differ(diffs, "Key '%s': Expected '%v', got '%v'", path, target, src)
 		}
 		return true
 	}
+}
+
+// differ adds a difference to diffs and returns false, for a comparison to
+// return.
+func differ(diffs *[]string, format string, args ...any) bool {
+	*diffs = append(*diffs, fmt.Sprintf(format, args...))
+	return false
+}
+
+func (m *matcher) matchMap(src any, target map[string]any, diffs *[]string, path string) bool {
+	srcMap, ok := src.(map[string]any)
+	if !ok {
+		return differ(diffs, "Key '%s': Expected a map, got %T", path, src)
+	}
+	// Check for missing or mismatched keys
+	for _, key := range slices.Sorted(maps.Keys(target)) {
+		newPath := extendPath(path, key)
+		srcValue, exists := srcMap[key]
+		if !exists {
+			return differ(diffs, "Key '%s': Missing in source", newPath)
+		}
+		if !m.deepMatch(srcValue, target[key], diffs, newPath) {
+			return false
+		}
+	}
+	// Check for extra keys in src
+	for _, key := range slices.Sorted(maps.Keys(srcMap)) {
+		if _, exists := target[key]; !exists {
+			return differ(diffs, "Key '%s': Extra field in source", extendPath(path, key))
+		}
+	}
+	return true
+}
+
+func (m *matcher) matchSlice(src any, target []any, diffs *[]string, path string) bool {
+	srcSlice, ok := src.([]any)
+	if !ok {
+		return differ(diffs, "Key '%s': Expected a slice, got %T", path, src)
+	}
+	if len(srcSlice) != len(target) {
+		return differ(diffs, "Key '%s': Slice length mismatch (expected %d, got %d)", path, len(target), len(srcSlice))
+	}
+	for i, targetElem := range target {
+		if !m.deepMatch(srcSlice[i], targetElem, diffs, fmt.Sprintf("%s[%d]", path, i)) {
+			return false
+		}
+	}
+	return true
+}
+
+func matchNumber(src, target any, diffs *[]string, path string) bool {
+	targetStr, ok := scalar.String(target)
+	if !ok {
+		return differ(diffs, "Key '%s': Expected number, got %T", path, target)
+	}
+	srcStr, ok := scalar.String(src)
+	if !ok {
+		return differ(diffs, "Key '%s': Expected %#v, got %#v", path, target, src)
+	}
+	if srcStr != targetStr {
+		return differ(diffs, "Key '%s': Expected %s, got %s", path, targetStr, srcStr)
+	}
+	return true
+}
+
+// matchString compares src to a string, or to the pattern of a "/regex/"
+// one, which a scalar of another type, such as a number, can match too.
+func (m *matcher) matchString(src any, target string, diffs *[]string, path string) bool {
+	if pattern, ok := regexPattern(target); ok {
+		srcStr, ok := scalar.String(src)
+		if !ok || !m.patterns[pattern].MatchString(srcStr) {
+			return differ(diffs, "Key '%s': Regex mismatch (pattern: %s, value: %v)", path, pattern, srcStr)
+		}
+		return true
+	}
+	if srcStr, ok := src.(string); !ok || srcStr != target {
+		return differ(diffs, "Key '%s': Expected '%s', got '%v'", path, target, src)
+	}
+	return true
 }

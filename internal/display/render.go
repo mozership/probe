@@ -360,83 +360,95 @@ func (r *Renderer) stepResultsText(jobID string, stepResults []outcome.Step) str
 	baseline := r.baseline.BaselineSteps(jobID)
 
 	for _, stepResult := range stepResults {
-		// Handle repeat steps
 		if stepResult.RepeatCounter != nil {
-			r.writeStepRepeatStart(&output, stepResult.Index, stepResult.RepeatCounter.Name, stepResult.RepeatCounter.SuccessCount+stepResult.RepeatCounter.FailureCount+stepResult.RepeatCounter.SkippedCount, stepResult.RepeatCounter.Warmup)
-			r.writeStepRepeatResult(&output, stepResult.RepeatCounter, stepResult.HasTest)
-			r.writeStepRepeatError(&output, stepResult.RepeatCounter)
-			r.writeStepBaseline(&output, stepResult.RepeatCounter, baseline.Next(stepResult.ID))
-			for _, echo := range stepResult.RepeatCounter.Echoes {
-				// A run that echoed nothing but white space is left out.
-				if strings.TrimSpace(echo) == "" {
-					continue
-				}
-				writeEcho(&output, echo)
-			}
-			r.writeMutation(&output, stepResult.Mutation)
+			r.writeRepeatedStep(&output, stepResult, baseline.Next(stepResult.ID))
 		} else {
-			num := ColorDim().Sprintf("%2d.", stepResult.Index)
-
-			// Add wait time indicator if present
-			waitPrefix := ""
-			if stepResult.WaitTime != "" {
-				waitPrefix = ColorDim().Sprintf("%s%s → ", IconWait, stepResult.WaitTime)
-			}
-
-			// Add suffix: retry info then timing (start time + response time)
-			ps := ""
-			if stepResult.RetryAttempt > 0 {
-				retryColor := ColorDim()
-				if stepResult.RetryAttempt > 1 {
-					retryColor = ColorWarning()
-				}
-				ps += retryColor.Sprintf(" %s %d/%d", IconRetry, stepResult.RetryAttempt, stepResult.RetryMax)
-			}
-			if !stepResult.StartedAt.IsZero() || stepResult.RT != "" {
-				timing := ""
-				if !stepResult.StartedAt.IsZero() {
-					timing = fmt.Sprintf("@%d", stepResult.StartedAt.Unix())
-				}
-				if stepResult.RT != "" {
-					if timing != "" {
-						timing += " " + stepResult.RT
-					} else {
-						timing = stepResult.RT
-					}
-				}
-				ps += ColorDim().Sprintf(" (%s)", timing)
-			}
-
-			icon, c := statusIcon(stepResult.Status)
-			mark := c.Sprint(icon)
-			switch stepResult.Status {
-			case outcome.StatusSuccess, outcome.StatusWarning:
-				r.fprintf(&output, "%s %s %s%s%s\n", num, mark, waitPrefix, stepResult.Name, ps)
-			case outcome.StatusError:
-				if why := r.FailureText(stepResult.Failure, stepResult.Test); why != "" {
-					r.fprintf(&output, "%s %s %s%s%s\n%s\n", num, mark, waitPrefix, stepResult.Name, ps, why)
-				} else {
-					r.fprintf(&output, "%s %s %s%s%s\n", num, mark, waitPrefix, stepResult.Name, ps)
-				}
-			case outcome.StatusSkipped:
-				r.fprintf(&output, "%s %s %s%s%s\n", num, mark, waitPrefix, ColorDim().Sprintf("%s", stepTitle(stepResult)), ps)
-			}
-
-			if stepResult.Report != "" {
-				a5space := "     "
-				re := strings.ReplaceAll(stepResult.Report, "\n", "\n"+a5space)
-				re = strings.TrimRight(re, " \n\t\r")
-				output.WriteString(a5space + re + "\n")
-			}
-
-			if stepResult.HasEcho {
-				writeEcho(&output, stepResult.Echo)
-			}
-			r.writeMutation(&output, stepResult.Mutation)
+			r.writeStep(&output, stepResult)
 		}
+		r.writeMutation(&output, stepResult.Mutation)
 	}
 
 	return output.String()
+}
+
+// writeRepeatedStep writes the lines of a step that was repeated, with its
+// times against those of before, the same step in the baseline.
+func (r *Renderer) writeRepeatedStep(b *strings.Builder, st outcome.Step, before *report.RepeatBaseline) {
+	c := st.RepeatCounter
+	r.writeStepRepeatStart(b, st.Index, c.Name, c.SuccessCount+c.FailureCount+c.SkippedCount, c.Warmup)
+	r.writeStepRepeatResult(b, c, st.HasTest)
+	r.writeStepRepeatError(b, c)
+	r.writeStepBaseline(b, c, before)
+	for _, echo := range c.Echoes {
+		// A run that echoed nothing but white space is left out.
+		if strings.TrimSpace(echo) == "" {
+			continue
+		}
+		writeEcho(b, echo)
+	}
+}
+
+// writeStep writes the lines of a step that ran once: its status, then why
+// it failed, its report and its echo when it has them.
+func (r *Renderer) writeStep(b *strings.Builder, st outcome.Step) {
+	num := ColorDim().Sprintf("%2d.", st.Index)
+
+	// Add wait time indicator if present
+	waitPrefix := ""
+	if st.WaitTime != "" {
+		waitPrefix = ColorDim().Sprintf("%s%s → ", IconWait, st.WaitTime)
+	}
+
+	suffix := stepSuffix(st)
+	icon, c := statusIcon(st.Status)
+	mark := c.Sprint(icon)
+	switch st.Status {
+	case outcome.StatusSuccess, outcome.StatusWarning:
+		r.fprintf(b, "%s %s %s%s%s\n", num, mark, waitPrefix, st.Name, suffix)
+	case outcome.StatusError:
+		if why := r.FailureText(st.Failure, st.Test); why != "" {
+			suffix += "\n" + why
+		}
+		r.fprintf(b, "%s %s %s%s%s\n", num, mark, waitPrefix, st.Name, suffix)
+	case outcome.StatusSkipped:
+		r.fprintf(b, "%s %s %s%s%s\n", num, mark, waitPrefix, ColorDim().Sprintf("%s", stepTitle(st)), suffix)
+	}
+
+	if st.Report != "" {
+		a5space := "     "
+		re := strings.ReplaceAll(st.Report, "\n", "\n"+a5space)
+		re = strings.TrimRight(re, " \n\t\r")
+		b.WriteString(a5space + re + "\n")
+	}
+
+	if st.HasEcho {
+		writeEcho(b, st.Echo)
+	}
+}
+
+// stepSuffix returns what follows the name of a step: its retries, then its
+// timing, which is its start time and its response time.
+func stepSuffix(st outcome.Step) string {
+	suffix := ""
+	if st.RetryAttempt > 0 {
+		retryColor := ColorDim()
+		if st.RetryAttempt > 1 {
+			retryColor = ColorWarning()
+		}
+		suffix = retryColor.Sprintf(" %s %d/%d", IconRetry, st.RetryAttempt, st.RetryMax)
+	}
+
+	var timing []string
+	if !st.StartedAt.IsZero() {
+		timing = append(timing, fmt.Sprintf("@%d", st.StartedAt.Unix()))
+	}
+	if st.RT != "" {
+		timing = append(timing, st.RT)
+	}
+	if len(timing) > 0 {
+		suffix += ColorDim().Sprintf(" (%s)", strings.Join(timing, " "))
+	}
+	return suffix
 }
 
 // writeMutation writes under a step what its test let through of the
