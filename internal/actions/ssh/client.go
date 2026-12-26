@@ -252,27 +252,11 @@ func createSSHConfig(params *sshParams) (*ssh.ClientConfig, error) {
 
 	// Key-based authentication
 	if params.keyFile != "" {
-		keyFile, err := expandHome(params.keyFile)
+		auth, err := keyAuth(params.keyFile, params.keyPassphrase)
 		if err != nil {
 			return nil, err
 		}
-
-		key, err := os.ReadFile(keyFile)
-		if err != nil {
-			return nil, fmt.Errorf("failed to read private key file: %w", err)
-		}
-
-		var signer ssh.Signer
-		if params.keyPassphrase != "" {
-			signer, err = ssh.ParsePrivateKeyWithPassphrase(key, []byte(params.keyPassphrase))
-		} else {
-			signer, err = ssh.ParsePrivateKey(key)
-		}
-		if err != nil {
-			return nil, fmt.Errorf("failed to parse private key: %w", err)
-		}
-
-		authMethods = append(authMethods, ssh.PublicKeys(signer))
+		authMethods = append(authMethods, auth)
 	}
 
 	// Last, as the server asks for it after the others when it wants a
@@ -283,41 +267,71 @@ func createSSHConfig(params *sshParams) (*ssh.ClientConfig, error) {
 
 	// Configure host key verification
 	if params.strictHostCheck {
-		if params.knownHosts != "" {
-			// Use custom known hosts file
-			knownHostsFile, err := expandHome(params.knownHosts)
-			if err != nil {
-				return nil, err
-			}
-
-			hostKeyCallback, err := knownhosts.New(knownHostsFile)
-			if err != nil {
-				return nil, fmt.Errorf("failed to create known hosts callback: %w", err)
-			}
-			config.HostKeyCallback = hostKeyCallback
-		} else {
-			// Use default known hosts files
-			homeDir, err := os.UserHomeDir()
-			if err != nil {
-				return nil, fmt.Errorf("failed to get home directory: %w", err)
-			}
-
-			files, err := existingFiles(filepath.Join(homeDir, ".ssh", "known_hosts"), systemKnownHosts)
-			if err != nil {
-				return nil, err
-			}
-			hostKeyCallback, err := knownhosts.New(files...)
-			if err != nil {
-				return nil, fmt.Errorf("failed to create known hosts callback: %w", err)
-			}
-			config.HostKeyCallback = hostKeyCallback
+		callback, err := knownHostsCallback(params.knownHosts)
+		if err != nil {
+			return nil, err
 		}
+		config.HostKeyCallback = callback
 	} else {
 		// Skip host key verification (not recommended for production)
 		config.HostKeyCallback = ssh.InsecureIgnoreHostKey()
 	}
 
 	return config, nil
+}
+
+// keyAuth returns the authentication with the private key in file, which
+// passphrase opens when it is not empty.
+func keyAuth(file, passphrase string) (ssh.AuthMethod, error) {
+	keyFile, err := expandHome(file)
+	if err != nil {
+		return nil, err
+	}
+
+	key, err := os.ReadFile(keyFile)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read private key file: %w", err)
+	}
+
+	var signer ssh.Signer
+	if passphrase != "" {
+		signer, err = ssh.ParsePrivateKeyWithPassphrase(key, []byte(passphrase))
+	} else {
+		signer, err = ssh.ParsePrivateKey(key)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse private key: %w", err)
+	}
+	return ssh.PublicKeys(signer), nil
+}
+
+// knownHostsCallback returns the check of the key of a host against file, a
+// known hosts file, or against the default ones when it is empty.
+func knownHostsCallback(file string) (ssh.HostKeyCallback, error) {
+	files, err := knownHostsFiles(file)
+	if err != nil {
+		return nil, err
+	}
+	callback, err := knownhosts.New(files...)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create known hosts callback: %w", err)
+	}
+	return callback, nil
+}
+
+func knownHostsFiles(file string) ([]string, error) {
+	if file != "" {
+		custom, err := expandHome(file)
+		if err != nil {
+			return nil, err
+		}
+		return []string{custom}, nil
+	}
+	homeDir, err := os.UserHomeDir()
+	if err != nil {
+		return nil, fmt.Errorf("failed to get home directory: %w", err)
+	}
+	return existingFiles(filepath.Join(homeDir, ".ssh", "known_hosts"), systemKnownHosts)
 }
 
 func (r *Req) Do() (re *Result, er error) {

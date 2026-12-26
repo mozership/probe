@@ -92,55 +92,72 @@ func (m *Mail) SendSession() error {
 		return fmt.Errorf("smtp hello error: %w", err)
 	}
 	if !m.StartTLSDisabled {
-		ok, _ := c.Extension("STARTTLS")
-		switch {
-		case ok:
-			config := &tls.Config{ServerName: c.serverName, InsecureSkipVerify: m.InsecureSkipVerify}
-			if testHookStartTLS != nil {
-				testHookStartTLS(config)
-			}
-			if err = c.StartTLS(config); err != nil {
-				return fmt.Errorf("starttls error: %w", err)
-			}
-		case m.StartTLSRequired:
-			return errors.New("starttls error: the server does not offer STARTTLS")
+		if err = m.startTLS(c); err != nil {
+			return err
 		}
 	}
 
 	for i := 0; i < m.MessageCount; i++ {
-		if err = c.Mail(m.MailFrom); err != nil {
-			return fmt.Errorf("smtp mailfrom error: %w", err)
-		}
-		for _, addr := range m.RcptTo {
-			if err = c.Rcpt(addr); err != nil {
-				return fmt.Errorf("smtp rcptto error: %w", err)
-			}
-		}
-		w, err := c.Data()
+		sent, err := m.sendMessage(c)
 		if err != nil {
-			return fmt.Errorf("smtp data error: %w", err)
-		}
-
-		// Only the headers are stamped, so that each message copies them
-		// and not the body, which may be long.
-		header, body := splitHeader(m.Data)
-		sent := &SentMessage{Header: stamp(header), Body: body}
-		_, err = w.Write(sent.Header)
-		if err == nil {
-			_, err = w.Write(sent.Body)
-		}
-		if err != nil {
-			return fmt.Errorf("smtp data write error: %w", err)
-		}
-		err = w.Close()
-		if err != nil {
-			return fmt.Errorf("smtp data close error: %w", err)
+			return err
 		}
 		m.Delivered++
 		m.LastSent = sent
 	}
 
 	return c.Quit()
+}
+
+// startTLS upgrades the session to TLS when the server offers it, and
+// returns an error when it does not and TLS is required.
+func (m *Mail) startTLS(c *Client) error {
+	if ok, _ := c.Extension("STARTTLS"); !ok {
+		if m.StartTLSRequired {
+			return errors.New("starttls error: the server does not offer STARTTLS")
+		}
+		return nil
+	}
+	config := &tls.Config{ServerName: c.serverName, InsecureSkipVerify: m.InsecureSkipVerify}
+	if testHookStartTLS != nil {
+		testHookStartTLS(config)
+	}
+	if err := c.StartTLS(config); err != nil {
+		return fmt.Errorf("starttls error: %w", err)
+	}
+	return nil
+}
+
+// sendMessage sends one copy of Data, and returns it as it was stamped.
+func (m *Mail) sendMessage(c *Client) (*SentMessage, error) {
+	if err := c.Mail(m.MailFrom); err != nil {
+		return nil, fmt.Errorf("smtp mailfrom error: %w", err)
+	}
+	for _, addr := range m.RcptTo {
+		if err := c.Rcpt(addr); err != nil {
+			return nil, fmt.Errorf("smtp rcptto error: %w", err)
+		}
+	}
+	w, err := c.Data()
+	if err != nil {
+		return nil, fmt.Errorf("smtp data error: %w", err)
+	}
+
+	// Only the headers are stamped, so that each message copies them
+	// and not the body, which may be long.
+	header, body := splitHeader(m.Data)
+	sent := &SentMessage{Header: stamp(header), Body: body}
+	_, err = w.Write(sent.Header)
+	if err == nil {
+		_, err = w.Write(sent.Body)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("smtp data write error: %w", err)
+	}
+	if err := w.Close(); err != nil {
+		return nil, fmt.Errorf("smtp data close error: %w", err)
+	}
+	return sent, nil
 }
 
 func getFQDN() string {

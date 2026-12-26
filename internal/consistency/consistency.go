@@ -125,68 +125,30 @@ func Check(entries []history.Entry, opts Options) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	ops := ModelOps(opts.Model)
-
-	// The operations by key, in the order of the keys as they first come.
-	var keys []string
-	byKey := map[string][]porcupine.Operation{}
-	unended := map[string]int{}
-	var last int64
-	for i, e := range entries {
-		if e.Ended {
-			last = max(last, e.End)
-		}
-		last = max(last, e.Start)
-		if err := validate(e, ops); err != nil {
-			return Result{}, fmt.Errorf("operation %d (%s): %w", i, where(e), err)
-		}
+	last, err := validateAll(entries, ModelOps(opts.Model))
+	if err != nil {
+		return Result{}, err
 	}
-	// An operation that did not end is given an end after the last time,
-	// which the largest int64 has none after.
-	if last == math.MaxInt64 && slices.ContainsFunc(entries, func(e history.Entry) bool { return !e.Ended }) {
-		return Result{}, errors.New("an operation that did not end needs a time after the last, which is the largest int64")
-	}
-	for i, e := range entries {
-		in, out, err := m.io(e)
-		if err != nil {
-			return Result{}, fmt.Errorf("operation %d (%s): %w", i, where(e), err)
-		}
-		key := ""
-		if e.HasKey {
-			if key, err = canonical(e.Key); err != nil {
-				return Result{}, fmt.Errorf("operation %d (%s): key: %w", i, where(e), err)
-			}
-		}
-		if _, ok := byKey[key]; !ok {
-			keys = append(keys, key)
-		}
-		// One that did not end may take effect at any moment after it
-		// started: it is given an end after every other has ended.
-		end := e.End
-		if !e.Ended {
-			end = last + 1
-			unended[key]++
-		}
-		byKey[key] = append(byKey[key], porcupine.Operation{
-			ClientId: i, Input: in, Output: out, Call: e.Start, Return: end, Metadata: i,
-		})
+	parts, err := m.partitions(entries, last)
+	if err != nil {
+		return Result{}, err
 	}
 
-	res := Result{Verdict: OK, Operations: len(entries), Keys: len(keys)}
+	res := Result{Verdict: OK, Operations: len(entries), Keys: len(parts)}
 	var deadline time.Time
 	if opts.TimeLimit > 0 {
 		deadline = time.Now().Add(opts.TimeLimit)
 	}
-	for _, key := range keys {
-		if n := unended[key]; m.name != Register && n > MaxUnended {
+	for _, p := range parts {
+		if n := p.unended; m.name != Register && n > MaxUnended {
 			res.Verdict = Unknown
-			res.Reason = fmt.Sprintf("%d operations%s did not end, each of which may have taken effect or not, which is more than the %d a %s is checked with", n, ofKey(key), MaxUnended, m.name)
+			res.Reason = fmt.Sprintf("%d operations%s did not end, each of which may have taken effect or not, which is more than the %d a %s is checked with", n, ofKey(p.key), MaxUnended, m.name)
 			return res, nil
 		}
 	}
 	pm := m.porcupine()
 	timeUp := fmt.Sprintf("the check did not come to an answer in %s", opts.TimeLimit)
-	for _, key := range keys {
+	for _, p := range parts {
 		var limit time.Duration
 		if !deadline.IsZero() {
 			limit = time.Until(deadline)
@@ -195,8 +157,7 @@ func Check(entries []history.Entry, opts Options) (Result, error) {
 				return res, nil
 			}
 		}
-		partition := byKey[key]
-		verdict, info, done := checkWithin(pm, partition, limit)
+		verdict, info, done := checkWithin(pm, p.ops, limit)
 		if !done {
 			res.Verdict, res.Reason = Unknown, timeUp
 			return res, nil
@@ -204,7 +165,7 @@ func Check(entries []history.Entry, opts Options) (Result, error) {
 		switch verdict {
 		case porcupine.Illegal:
 			res.Verdict = Illegal
-			res.Conflict = conflict(entries, key, partition, info)
+			res.Conflict = conflict(entries, p.key, p.ops, info)
 			return res, nil
 		case porcupine.Unknown:
 			res.Verdict, res.Reason = Unknown, timeUp
@@ -212,6 +173,71 @@ func Check(entries []history.Entry, opts Options) (Result, error) {
 		}
 	}
 	return res, nil
+}
+
+// partition is the operations of one key, which are checked on their own.
+type partition struct {
+	key string
+	ops []porcupine.Operation
+	// unended is how many of ops did not end.
+	unended int
+}
+
+// validateAll checks that entries can be checked against a model that has
+// ops, and returns the last time one started or ended.
+func validateAll(entries []history.Entry, ops []string) (int64, error) {
+	var last int64
+	for i, e := range entries {
+		if e.Ended {
+			last = max(last, e.End)
+		}
+		last = max(last, e.Start)
+		if err := validate(e, ops); err != nil {
+			return 0, fmt.Errorf("operation %d (%s): %w", i, where(e), err)
+		}
+	}
+	// An operation that did not end is given an end after the last time,
+	// which the largest int64 has none after.
+	if last == math.MaxInt64 && slices.ContainsFunc(entries, func(e history.Entry) bool { return !e.Ended }) {
+		return 0, errors.New("an operation that did not end needs a time after the last, which is the largest int64")
+	}
+	return last, nil
+}
+
+// partitions returns the operations of entries by key, in the order of the
+// keys as they first come. last is the last time of entries.
+func (m *model) partitions(entries []history.Entry, last int64) ([]*partition, error) {
+	var parts []*partition
+	byKey := map[string]*partition{}
+	for i, e := range entries {
+		in, out, err := m.io(e)
+		if err != nil {
+			return nil, fmt.Errorf("operation %d (%s): %w", i, where(e), err)
+		}
+		key := ""
+		if e.HasKey {
+			if key, err = canonical(e.Key); err != nil {
+				return nil, fmt.Errorf("operation %d (%s): key: %w", i, where(e), err)
+			}
+		}
+		p, ok := byKey[key]
+		if !ok {
+			p = &partition{key: key}
+			byKey[key] = p
+			parts = append(parts, p)
+		}
+		// One that did not end may take effect at any moment after it
+		// started: it is given an end after every other has ended.
+		end := e.End
+		if !e.Ended {
+			end = last + 1
+			p.unended++
+		}
+		p.ops = append(p.ops, porcupine.Operation{
+			ClientId: i, Input: in, Output: out, Call: e.Start, Return: end, Metadata: i,
+		})
+	}
+	return parts, nil
 }
 
 // checkWithin checks the operations of a key against pm, and reports
