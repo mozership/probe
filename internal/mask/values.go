@@ -212,48 +212,7 @@ func (r *renamed) place(parts []respath.Part) []respath.Part {
 func (m *Masker) keys(v any, r *renamed, at []respath.Part, same *[]string) any {
 	switch val := v.(type) {
 	case map[string]any:
-		type entry struct {
-			from  string
-			v     any
-			r     *renamed
-			order [sha256.Size]byte
-		}
-		hidden := make(map[string][]entry, len(val))
-		for k, e := range val {
-			mk := m.Key(k)
-			er := &renamed{}
-			ev := m.keys(e, er, append(slices.Clip(at), respath.Key(mk)), same)
-			hidden[mk] = append(hidden[mk], entry{k, ev, er, sha256.Sum256([]byte(k))})
-		}
-		r.keys = make(map[string]*renamed, len(val))
-		out := make(map[string]any, len(val))
-		names := slices.Sorted(maps.Keys(hidden))
-		for _, mk := range names {
-			es := hidden[mk]
-			sort.Slice(es, func(i, j int) bool { return bytes.Compare(es[i].order[:], es[j].order[:]) < 0 })
-			n := 1
-			for i, e := range es {
-				k := mk
-				if i > 0 {
-					for {
-						n++
-						k = mk + "#" + strconv.Itoa(n)
-						if _, taken := hidden[k]; !taken {
-							if _, used := out[k]; !used {
-								break
-							}
-						}
-					}
-				}
-				out[k] = e.v
-				e.r.to = k
-				r.keys[e.from] = e.r
-				if len(es) > 1 {
-					*same = append(*same, respath.String(append(slices.Clip(at), respath.Key(k))))
-				}
-			}
-		}
-		return out
+		return m.objectKeys(val, r, at, same)
 	case []any:
 		out := make([]any, len(val))
 		r.items = make([]*renamed, len(val))
@@ -264,4 +223,59 @@ func (m *Masker) keys(v any, r *renamed, at []respath.Part, same *[]string) any 
 		return out
 	}
 	return v
+}
+
+// hiddenEntry is an entry of an object whose key is hidden.
+type hiddenEntry struct {
+	from string
+	v    any
+	r    *renamed
+	// order is the digest of from, which orders the entries whose keys
+	// are hidden as the same.
+	order [sha256.Size]byte
+}
+
+// objectKeys is keys for an object.
+func (m *Masker) objectKeys(val map[string]any, r *renamed, at []respath.Part, same *[]string) map[string]any {
+	hidden := make(map[string][]hiddenEntry, len(val))
+	for k, e := range val {
+		mk := m.Key(k)
+		er := &renamed{}
+		ev := m.keys(e, er, append(slices.Clip(at), respath.Key(mk)), same)
+		hidden[mk] = append(hidden[mk], hiddenEntry{k, ev, er, sha256.Sum256([]byte(k))})
+	}
+	r.keys = make(map[string]*renamed, len(val))
+	out := make(map[string]any, len(val))
+	for _, mk := range slices.Sorted(maps.Keys(hidden)) {
+		es := hidden[mk]
+		sort.Slice(es, func(i, j int) bool { return bytes.Compare(es[i].order[:], es[j].order[:]) < 0 })
+		n := 1
+		for i, e := range es {
+			k := mk
+			if i > 0 {
+				k, n = freeKey(mk, n, hidden, out)
+			}
+			out[k] = e.v
+			e.r.to = k
+			r.keys[e.from] = e.r
+			if len(es) > 1 {
+				*same = append(*same, respath.String(append(slices.Clip(at), respath.Key(k))))
+			}
+		}
+	}
+	return out
+}
+
+// freeKey returns key with the first number after n that makes it one that
+// neither hidden nor out has, as key#2, and that number.
+func freeKey(key string, n int, hidden map[string][]hiddenEntry, out map[string]any) (string, int) {
+	for {
+		n++
+		k := key + "#" + strconv.Itoa(n)
+		_, taken := hidden[k]
+		_, used := out[k]
+		if !taken && !used {
+			return k, n
+		}
+	}
 }

@@ -66,38 +66,17 @@ func Escape(s string, style Style) string {
 	if found == nil {
 		return s
 	}
-	// The text is parsed as it is written out, where a | of a name ends no
-	// cell of a table: each is read as a letter, which keeps every offset.
-	src := []byte(s)
-	for _, m := range found {
-		for i := m[0]; i < m[1]; i++ {
-			if src[i] == '|' {
-				src[i] = 'x'
-			}
-		}
-	}
-	code, rows := parse(src)
+	code, rows := parse(withoutPipes(s, found))
 	delim := strings.Repeat("`", unusedRun(s))
 
 	var b strings.Builder
 	last := 0
 	prevEnd := -1
-	// next is the first code span that does not end before the placeholder;
-	// the placeholders and the spans are both in order, so it only moves on.
-	next := 0
-	// row is the first table row that does not end before the
-	// placeholder, which moves on as next does.
-	row := 0
+	inCode, inRow := cursor{spans: code}, cursor{spans: rows}
 	for _, m := range found {
-		for next < len(code) && code[next].end < m[1] {
-			next++
-		}
-		for row < len(rows) && rows[row].end < m[1] {
-			row++
-		}
-		inTable := row < len(rows) && rows[row].start <= m[0]
+		inTable := inRow.covers(m)
 		label := s[m[0]:m[1]]
-		if next < len(code) && code[next].start <= m[0] {
+		if inCode.covers(m) {
 			// A placeholder in code shows as it is. In a table, which has
 			// no code block, the code is a span, and a | of the name would
 			// end the cell, and the span with it.
@@ -131,6 +110,38 @@ func Escape(s string, style Style) string {
 	}
 	b.WriteString(s[last:])
 	return b.String()
+}
+
+// withoutPipes returns s with each | of the placeholders found read as a
+// letter, which keeps every offset. The text is parsed so, as it is written
+// out, where a | of a name ends no cell of a table.
+func withoutPipes(s string, found [][]int) []byte {
+	src := []byte(s)
+	for _, m := range found {
+		for i := m[0]; i < m[1]; i++ {
+			if src[i] == '|' {
+				src[i] = 'x'
+			}
+		}
+	}
+	return src
+}
+
+// cursor finds which of spans the placeholders of a text are in. Both are in
+// order, so it only moves on.
+type cursor struct {
+	spans []span
+	// next is the first span that does not end before the placeholder.
+	next int
+}
+
+// covers reports whether a span covers m, a placeholder after those it was
+// asked of before.
+func (c *cursor) covers(m []int) bool {
+	for c.next < len(c.spans) && c.spans[c.next].end < m[1] {
+		c.next++
+	}
+	return c.next < len(c.spans) && c.spans[c.next].start <= m[0]
 }
 
 // parse returns the spans of src that are code, the lines of code blocks,

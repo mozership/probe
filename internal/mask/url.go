@@ -171,8 +171,7 @@ func redactQueryCredentials(s string) string {
 	if strings.IndexByte(s, '?') < 0 && strings.IndexByte(s, '#') < 0 {
 		return s
 	}
-	var b strings.Builder
-	done := 0
+	r := queryRedactor{s: s}
 	for i := 0; i < len(s); {
 		k := strings.IndexAny(s[i:], "?#")
 		if k < 0 {
@@ -196,42 +195,65 @@ func redactQueryCredentials(s string) string {
 		// A URL that comes right after a <, with no > before its query,
 		// is written in angle brackets.
 		angled := s[start] == '<' && strings.IndexByte(s[start:q], '>') < 0
-		for p := q + 1; p < end; {
-			stop, sep := nextParam(s[p:end])
-			stop += p
-			param := s[p:stop]
-			ended := false
-			if n := paramEnd(param, angled); n < len(param) {
-				param, ended = param[:n], true
-			}
-			if eq := strings.IndexByte(param, '='); eq > 0 && isQueryCredential(strings.TrimPrefix(param[:eq], "amp;")) {
-				value := param[eq+1:]
-				if value != "" && !isLabel(value) {
-					if done == 0 {
-						b.Grow(len(s))
-					}
-					b.WriteString(s[done : p+eq+1])
-					b.WriteString(redactedValue)
-					done = p + eq + 1 + len(value)
-				}
-			}
-			if ended {
-				// What follows, such as the next element of an XML
-				// body, may hold another URL.
-				i = p + len(param)
-				break
-			}
-			if sep == 0 {
-				break
-			}
-			p = stop + sep
+		i = r.params(q+1, end, angled)
+	}
+	return r.text()
+}
+
+// queryRedactor writes s with the credentials of the queries in it replaced.
+type queryRedactor struct {
+	s string
+	b strings.Builder
+	// done is how much of s is written to b, with what replaces it.
+	done int
+}
+
+// params redacts the parameters of a URL, which are s[p:end], and returns
+// where to look for the next URL: end, or where the URL ended before it.
+// What follows there, such as the next element of an XML body, may hold
+// another URL.
+func (r *queryRedactor) params(p, end int, angled bool) int {
+	for p < end {
+		stop, sep := nextParam(r.s[p:end])
+		stop += p
+		param := r.s[p:stop]
+		n := paramEnd(param, angled)
+		r.param(p, param[:n])
+		if n < len(param) {
+			return p + n
 		}
+		if sep == 0 {
+			break
+		}
+		p = stop + sep
 	}
-	if done == 0 {
-		return s
+	return end
+}
+
+// param redacts the value of param, which is at p, when it is a credential.
+func (r *queryRedactor) param(p int, param string) {
+	eq := strings.IndexByte(param, '=')
+	if eq <= 0 || !isQueryCredential(strings.TrimPrefix(param[:eq], "amp;")) {
+		return
 	}
-	b.WriteString(s[done:])
-	return b.String()
+	value := param[eq+1:]
+	if value == "" || isLabel(value) {
+		return
+	}
+	if r.done == 0 {
+		r.b.Grow(len(r.s))
+	}
+	r.b.WriteString(r.s[r.done : p+eq+1])
+	r.b.WriteString(redactedValue)
+	r.done = p + len(param)
+}
+
+// text returns s as it is redacted.
+func (r *queryRedactor) text() string {
+	if r.done == 0 {
+		return r.s
+	}
+	return r.b.String() + r.s[r.done:]
 }
 
 // redactUserinfoPasswords returns s with the password of every URL in it
