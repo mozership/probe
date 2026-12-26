@@ -75,34 +75,9 @@ func typeShape(t reflect.Type) expr.Shape {
 // data. A value whose kind is not known is taken to be of the kind that
 // would be right.
 func (c *checker) checkTypes() {
-	check := func(path, where, field, input string, template bool, names map[string]expr.Shape, outcome string) {
-		if strings.TrimSpace(input) == "" {
-			return
-		}
-		err := expr.CheckTypes(input, names, outcome != "")
-		if err == nil {
-			return
-		}
-		msg := engine.FirstLine(err.Error())
-		var hints []string
-		if h, ok := errors.AsType[*expr.HintError](err); ok {
-			msg, hints = h.Err.Error(), h.Hints
-		}
-		if errors.Is(err, expr.ErrNotBool) {
-			msg += ", " + outcome
-		}
-		if template {
-			msg = fmt.Sprintf("template {{%s}}: %s", input, msg)
-		}
-		for _, h := range hints {
-			msg += "; " + h
-		}
-		c.addOnce(SeverityError, path, where, "%s: %s", field, msg)
-	}
-
 	forStrings("vars", c.wf.Vars, func(path, s string) {
 		for _, input := range expr.TemplateExprs(s) {
-			check(path, "", path, input, true, nil, "")
+			c.checkTypesOf(typesRead{path: path, field: path, input: input, template: true})
 		}
 	})
 	c.eachExpr(func(e exprAt) {
@@ -110,29 +85,17 @@ func (c *checker) checkTypes() {
 		if e.step >= 0 {
 			prefix = fmt.Sprintf("jobs[%d].steps[%d].", e.job, e.step)
 		}
-		field := strings.TrimPrefix(e.path, prefix)
-		template := e.field != "test" && e.field != "skipif" && e.field != "history.ok" && !strings.HasPrefix(e.field, "outputs.")
-		var names map[string]expr.Shape
+		r := typesRead{path: e.path, where: e.where, field: strings.TrimPrefix(e.path, prefix), input: e.input, outcome: notBoolOutcome(e)}
+		r.template = e.field != "test" && e.field != "skipif" && e.field != "history.ok" && !strings.HasPrefix(e.field, "outputs.")
 		// The name of a job is evaluated against the job, whose fields are
 		// not those of a step, so only what it writes is known.
 		if e.step >= 0 || e.field != "name" {
-			names = stepShapes
+			r.names = stepShapes
 		}
 		if e.step >= 0 && e.result {
-			names = c.resultShapes(c.wf.Jobs[e.job].Steps[e.step])
+			r.names = c.resultShapes(c.wf.Jobs[e.job].Steps[e.step])
 		}
-		var outcome string
-		switch {
-		case e.field == "test":
-			outcome = "so the step fails"
-		case e.field == "history.ok":
-			outcome = "so the operation is recorded with an error, which the check refuses"
-		case e.field == "skipif" && e.step >= 0:
-			outcome = "so the step is not skipped, whatever it comes to"
-		case e.field == "skipif":
-			outcome = "so the job is not skipped, whatever it comes to"
-		}
-		check(e.path, e.where, field, e.input, template, names, outcome)
+		c.checkTypesOf(r)
 	})
 	for i, job := range c.wf.Jobs {
 		if job.Repeat == nil {
@@ -140,9 +103,67 @@ func (c *checker) checkTypes() {
 		}
 		names := repeatShapes(job)
 		for _, t := range job.Repeat.Tests() {
-			check(fmt.Sprintf("jobs[%d].repeat.%s", i, t.Key), c.jobWhere(i), "repeat."+t.Key, t.Test, false, names, "so the job fails")
+			c.checkTypesOf(typesRead{
+				path: fmt.Sprintf("jobs[%d].repeat.%s", i, t.Key), where: c.jobWhere(i), field: "repeat." + t.Key,
+				input: t.Test, names: names, outcome: "so the job fails",
+			})
 		}
 	}
+}
+
+// typesRead is an expression whose types checkTypes checks.
+type typesRead struct {
+	path, where, field, input string
+	// template is whether input is written in a template, as {{input}}.
+	template bool
+	// names are the kinds of what it can read.
+	names map[string]expr.Shape
+	// outcome is what comes of input when it is not true or false; empty
+	// when it does not have to be.
+	outcome string
+}
+
+// notBoolOutcome returns what comes of e when it is not true or false, or
+// "" when it does not have to be.
+func notBoolOutcome(e exprAt) string {
+	switch {
+	case e.field == "test":
+		return "so the step fails"
+	case e.field == "history.ok":
+		return "so the operation is recorded with an error, which the check refuses"
+	case e.field == "skipif" && e.step >= 0:
+		return "so the step is not skipped, whatever it comes to"
+	case e.field == "skipif":
+		return "so the job is not skipped, whatever it comes to"
+	}
+	return ""
+}
+
+// checkTypesOf reports r when it is sure to go wrong by the kinds of the
+// values it reads.
+func (c *checker) checkTypesOf(r typesRead) {
+	if strings.TrimSpace(r.input) == "" {
+		return
+	}
+	err := expr.CheckTypes(r.input, r.names, r.outcome != "")
+	if err == nil {
+		return
+	}
+	msg := engine.FirstLine(err.Error())
+	var hints []string
+	if h, ok := errors.AsType[*expr.HintError](err); ok {
+		msg, hints = h.Err.Error(), h.Hints
+	}
+	if errors.Is(err, expr.ErrNotBool) {
+		msg += ", " + r.outcome
+	}
+	if r.template {
+		msg = fmt.Sprintf("template {{%s}}: %s", r.input, msg)
+	}
+	for _, h := range hints {
+		msg += "; " + h
+	}
+	c.addOnce(SeverityError, r.path, r.where, "%s: %s", r.field, msg)
 }
 
 // resultShapes returns the shapes of the names an expression of st reads

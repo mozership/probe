@@ -99,32 +99,52 @@ func loadBase(base *Base, actions []string) (*engine.Workflow, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The action.yml of a local action named by an absolute path is read
-	// from the work tree too, and with it the contracts the action asks for.
 	if base.Tree != "" && base.Repository != "" {
-		for _, job := range wf.Jobs {
-			for _, st := range job.Steps {
-				if st == nil || !actionref.IsExternal(st.Uses) {
-					continue
-				}
-				ref, err := actionref.Parse(st.Uses)
-				if err != nil || ref.Local == "" {
-					continue
-				}
-				// The directory is cleaned as the action is read from it,
-				// and its action.yml may be a link of its own.
-				dir := ref.Local
-				if !filepath.IsAbs(dir) {
-					dir = filepath.Join(wf.BaseDir(), dir)
-				}
-				dir = filepath.Clean(dir)
-				if inWorkTree(dir, base.Tree, base.Repository) || inWorkTree(filepath.Join(dir, "action.yml"), base.Tree, base.Repository) {
-					return nil, fmt.Errorf("it uses the action %s, whose action.yml is read as it is now, not as it was", st.Uses)
-				}
-			}
+		if err := actionsInWorkTree(wf, base); err != nil {
+			return nil, err
 		}
 	}
 	return wf, nil
+}
+
+// actionsInWorkTree returns an error for a local action wf uses that is in
+// the work tree. The action.yml of one named by an absolute path is read
+// from there too, and with it the contracts the action asks for.
+func actionsInWorkTree(wf *engine.Workflow, base *Base) error {
+	for _, job := range wf.Jobs {
+		for _, st := range job.Steps {
+			if st == nil {
+				continue
+			}
+			dir := localActionDir(wf, st.Uses)
+			if dir == "" {
+				continue
+			}
+			// Its action.yml may be a link of its own.
+			if inWorkTree(dir, base.Tree, base.Repository) || inWorkTree(filepath.Join(dir, "action.yml"), base.Tree, base.Repository) {
+				return fmt.Errorf("it uses the action %s, whose action.yml is read as it is now, not as it was", st.Uses)
+			}
+		}
+	}
+	return nil
+}
+
+// localActionDir returns the directory of the local action that uses names
+// in a step of wf, cleaned as the action is read from it, or "" when it
+// names none.
+func localActionDir(wf *engine.Workflow, uses string) string {
+	if !actionref.IsExternal(uses) {
+		return ""
+	}
+	ref, err := actionref.Parse(uses)
+	if err != nil || ref.Local == "" {
+		return ""
+	}
+	dir := ref.Local
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(wf.BaseDir(), dir)
+	}
+	return filepath.Clean(dir)
 }
 
 // baseContracts returns the keys of with that ask each action of wf, the

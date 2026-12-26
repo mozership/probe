@@ -23,16 +23,7 @@ type recorder struct {
 // whole; and a consistency step that checks a history against a model that
 // has no operation a step records in it.
 func (c *checker) checkHistories() {
-	recorders := map[string][]recorder{}
-	for i, job := range c.wf.Jobs {
-		for j, st := range job.Steps {
-			if st == nil || st.History == nil || st.History.Name == "" {
-				continue
-			}
-			name := st.History.Name
-			recorders[name] = append(recorders[name], recorder{job: i, step: j, op: st.History.Op})
-		}
-	}
+	recorders := c.historyRecorders()
 	names := slices.Sorted(maps.Keys(recorders))
 	needs := c.ancestors()
 	read := map[string]bool{}
@@ -41,42 +32,13 @@ func (c *checker) checkHistories() {
 	// that it may read any.
 	readAny := false
 
-	// complete reports e when the history called name may not hold every
-	// operation by the time e reads it.
-	complete := func(e exprAt, name string) {
-		// The runs of a job that repeats with async overlap, so a step of
-		// one run may read before an earlier step of another has recorded.
-		repeat := c.wf.Jobs[e.job].Repeat
-		overlaps := repeat != nil && repeat.Async
-		for _, r := range recorders[name] {
-			// A job's skipif is read before its steps, at step -1.
-			if r.job == e.job && r.step < e.step && !overlaps {
-				continue
-			}
-			if r.job != e.job && needs[e.job][r.job] {
-				continue
-			}
-			var why string
-			switch {
-			case r.job == e.job && overlaps:
-				why = fmt.Sprintf("%s records it in runs of this job that overlap, as it repeats with async; read it in a job that needs this one", c.stepWhere(r.job, r.step))
-			case r.job == e.job:
-				why = fmt.Sprintf("%s records it after this step", c.stepWhere(r.job, r.step))
-			default:
-				why = fmt.Sprintf("%s records it, in a job this one does not need; %s", c.stepWhere(r.job, r.step), c.needIt(r.job))
-			}
-			c.addOnce(SeverityWarning, e.path, e.where, "%s: histories.%s may not hold every operation, as %s", e.field, name, why)
-			return
-		}
-	}
-
 	c.eachExpr(func(e exprAt) {
 		keys, dynamic := expr.ExprRefs(e.input, "histories")
 		if dynamic {
 			// It may read any history, which may not be whole either.
 			readAny = true
 			for _, name := range names {
-				complete(e, name)
+				c.checkHistoryWhole(e, name, recorders[name], needs)
 			}
 		}
 		for _, name := range keys {
@@ -89,7 +51,7 @@ func (c *checker) checkHistories() {
 				c.addOnce(SeverityError, e.path, e.where, "%s", msg)
 				continue
 			}
-			complete(e, name)
+			c.checkHistoryWhole(e, name, recorders[name], needs)
 		}
 	})
 	for _, name := range names {
@@ -101,6 +63,51 @@ func (c *checker) checkHistories() {
 		c.add(SeverityWarning, c.line(path), c.stepWhere(r.job, r.step), "history: %s is recorded but no step reads histories.%s, as a step of the consistency action does to check it", name, name)
 	}
 	c.checkConsistencyModels(recorders, needs)
+}
+
+// historyRecorders returns the steps that record each history, by its name.
+func (c *checker) historyRecorders() map[string][]recorder {
+	recorders := map[string][]recorder{}
+	for i, job := range c.wf.Jobs {
+		for j, st := range job.Steps {
+			if st == nil || st.History == nil || st.History.Name == "" {
+				continue
+			}
+			name := st.History.Name
+			recorders[name] = append(recorders[name], recorder{job: i, step: j, op: st.History.Op})
+		}
+	}
+	return recorders
+}
+
+// checkHistoryWhole reports e when the history called name, which recorders
+// record, may not hold every operation by the time e reads it. needs are
+// the jobs each job needs; see ancestors.
+func (c *checker) checkHistoryWhole(e exprAt, name string, recorders []recorder, needs []map[int]bool) {
+	// The runs of a job that repeats with async overlap, so a step of
+	// one run may read before an earlier step of another has recorded.
+	repeat := c.wf.Jobs[e.job].Repeat
+	overlaps := repeat != nil && repeat.Async
+	for _, r := range recorders {
+		// A job's skipif is read before its steps, at step -1.
+		if r.job == e.job && r.step < e.step && !overlaps {
+			continue
+		}
+		if r.job != e.job && needs[e.job][r.job] {
+			continue
+		}
+		var why string
+		switch {
+		case r.job == e.job && overlaps:
+			why = fmt.Sprintf("%s records it in runs of this job that overlap, as it repeats with async; read it in a job that needs this one", c.stepWhere(r.job, r.step))
+		case r.job == e.job:
+			why = fmt.Sprintf("%s records it after this step", c.stepWhere(r.job, r.step))
+		default:
+			why = fmt.Sprintf("%s records it, in a job this one does not need; %s", c.stepWhere(r.job, r.step), c.needIt(r.job))
+		}
+		c.addOnce(SeverityWarning, e.path, e.where, "%s: histories.%s may not hold every operation, as %s", e.field, name, why)
+		return
+	}
 }
 
 // recordsAfter reports whether r records only once the step at index j of

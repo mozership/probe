@@ -51,66 +51,77 @@ func exprKeys(t reflect.Type) []string {
 // are checked.
 func (c *checker) checkNames() {
 	workflowVars := varNames(c.wf.Vars)
-	// later are the vars the step defines that are not defined yet where
-	// input is read.
-	read := func(path, where, field, input string, names, vars, later []string) {
-		add := func(severity, format string, args ...any) {
-			c.addOnce(severity, path, where, "%s: "+format, append([]any{field}, args...)...)
-		}
-		for _, name := range expr.Names(input) {
-			if names == nil || slices.Contains(names, name) {
-				continue
-			}
-			add(SeverityError, "%s is not defined; it can read %s%s", name, engine.ListNames(names), nameHint(name, names))
-		}
-		for _, h := range expr.MethodCallHints(input) {
-			add(SeverityError, "%s", h)
-		}
-		if vars == nil {
-			return
-		}
-		for _, chain := range expr.Reads(input, "vars") {
-			if slices.Contains(vars, chain[0]) {
-				continue
-			}
-			msg := fmt.Sprintf("vars.%s is not defined by the workflow, so it is nil unless --var gives it", chain[0])
-			if slices.Contains(later, chain[0]) {
-				msg = fmt.Sprintf("vars.%s is not defined yet: a step's vars read only those of the workflow, so it is nil unless --var gives it", chain[0])
-			} else {
-				msg += suggest.Hint(chain[0], vars)
-			}
-			add(SeverityWarning, "%s", msg)
-		}
-	}
 
 	forStrings("vars", c.wf.Vars, func(path, s string) {
 		for _, input := range expr.TemplateExprs(s) {
-			read(path, "", "vars", input, nil, workflowVars, nil)
+			c.checkNamesOf(namesRead{path: path, field: "vars", input: input, vars: workflowVars})
 		}
 	})
 	c.eachExpr(func(e exprAt) {
-		names, vars := stepNames, workflowVars
-		var later []string
-		if e.step < 0 {
-			if e.field == "name" {
-				names = nil
-			}
-		} else {
-			vars, later = stepVars(workflowVars, c.wf.Jobs[e.job].Steps[e.step], e.field)
+		r := namesRead{path: e.path, where: e.where, field: e.field, input: e.input, names: stepNames, vars: workflowVars}
+		if e.step >= 0 {
+			r.vars, r.later = stepVars(workflowVars, c.wf.Jobs[e.job].Steps[e.step], e.field)
+		} else if e.field == "name" {
+			r.names = nil
 		}
-		read(e.path, e.where, e.field, e.input, names, vars, later)
+		c.checkNamesOf(r)
 	})
 	for i, job := range c.wf.Jobs {
 		if job.Repeat == nil {
 			continue
 		}
 		for _, t := range job.Repeat.Tests() {
-			read(fmt.Sprintf("jobs[%d].repeat.%s", i, t.Key), c.jobWhere(i), "repeat."+t.Key, t.Test, repeatNames, workflowVars, nil)
+			c.checkNamesOf(namesRead{
+				path: fmt.Sprintf("jobs[%d].repeat.%s", i, t.Key), where: c.jobWhere(i), field: "repeat." + t.Key,
+				input: t.Test, names: repeatNames, vars: workflowVars,
+			})
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(c.wf.Outputs)) {
 		path := "outputs." + name
-		read(path, "", path, c.wf.Outputs[name], outputNames, workflowVars, nil)
+		c.checkNamesOf(namesRead{path: path, field: path, input: c.wf.Outputs[name], names: outputNames, vars: workflowVars})
+	}
+}
+
+// namesRead is an expression whose names checkNames checks.
+type namesRead struct {
+	path, where, field, input string
+	// names are the names it can read, and vars the vars defined where it
+	// is read; those that are nil are not checked.
+	names, vars []string
+	// later are the vars the step defines that are not defined yet where
+	// input is read.
+	later []string
+}
+
+// checkNamesOf checks the names, the methods and the vars that r reads.
+func (c *checker) checkNamesOf(r namesRead) {
+	add := func(severity, format string, args ...any) {
+		c.addOnce(severity, r.path, r.where, "%s: "+format, append([]any{r.field}, args...)...)
+	}
+	for _, name := range expr.Names(r.input) {
+		if r.names == nil || slices.Contains(r.names, name) {
+			continue
+		}
+		add(SeverityError, "%s is not defined; it can read %s%s", name, engine.ListNames(r.names), nameHint(name, r.names))
+	}
+	for _, h := range expr.MethodCallHints(r.input) {
+		add(SeverityError, "%s", h)
+	}
+	if r.vars == nil {
+		return
+	}
+	for _, chain := range expr.Reads(r.input, "vars") {
+		if slices.Contains(r.vars, chain[0]) {
+			continue
+		}
+		msg := fmt.Sprintf("vars.%s is not defined by the workflow, so it is nil unless --var gives it", chain[0])
+		if slices.Contains(r.later, chain[0]) {
+			msg = fmt.Sprintf("vars.%s is not defined yet: a step's vars read only those of the workflow, so it is nil unless --var gives it", chain[0])
+		} else {
+			msg += suggest.Hint(chain[0], r.vars)
+		}
+		add(SeverityWarning, "%s", msg)
 	}
 }
 
@@ -123,20 +134,13 @@ func (c *checker) checkNames() {
 // whose action.yml says what it returns without Probe knowing it. Only the
 // top level is checked, as what is under a field, such as a body, is data.
 func (c *checker) checkResults() {
-	add := func(severity string, e exprAt, format string, args ...any) {
-		c.addOnce(severity, e.path, e.where, "%s: "+format, append([]any{e.field}, args...)...)
-	}
 	c.eachExpr(func(e exprAt) {
 		if e.step < 0 {
 			return
 		}
 		st := c.wf.Jobs[e.job].Steps[e.step]
 		if !e.result {
-			for _, name := range expr.Names(e.input) {
-				if name == "res" || name == "req" {
-					add(SeverityError, e, "%s is empty here, as the step has not run yet when its %s is evaluated; %s is read by the step's test, echo and outputs", name, e.field, name)
-				}
-			}
+			c.checkResultEmpty(e)
 			return
 		}
 		fields, ok := c.resultFields(st)
@@ -156,20 +160,36 @@ func (c *checker) checkResults() {
 				if slices.Contains(declared, chain[0]) {
 					continue
 				}
-				msg := fmt.Sprintf("%s.%s is not a field the %s action returns", name, chain[0], st.Uses)
-				// Among the few fields of a res, one two edits away, as
-				// code is from body, is as likely another as the one meant.
-				if s := suggest.Within(chain[0], declared, 1); s != "" {
-					msg += fmt.Sprintf("; did you mean %q?", s)
-				}
-				msg += fmt.Sprintf("; its %s has %s", name, engine.ListNames(declared))
-				if name == "res" && chain[0] == "status" {
-					msg += "; the step's own status is read as status"
-				}
-				add(severity, e, "%s", msg)
+				c.addOnce(severity, e.path, e.where, "%s: %s", e.field, undeclaredField(name, chain[0], st.Uses, declared))
 			}
 		}
 	})
+}
+
+// checkResultEmpty reports res and req read by e, which is evaluated before
+// the step runs.
+func (c *checker) checkResultEmpty(e exprAt) {
+	for _, name := range expr.Names(e.input) {
+		if name == "res" || name == "req" {
+			c.addOnce(SeverityError, e.path, e.where, "%s: %s is empty here, as the step has not run yet when its %s is evaluated; %s is read by the step's test, echo and outputs", e.field, name, e.field, name)
+		}
+	}
+}
+
+// undeclaredField returns what is told of field, read under name, res or
+// req, that is none of declared, the fields the action uses returns there.
+func undeclaredField(name, field, uses string, declared []string) string {
+	msg := fmt.Sprintf("%s.%s is not a field the %s action returns", name, field, uses)
+	// Among the few fields of a res, one two edits away, as code is from
+	// body, is as likely another as the one meant.
+	if s := suggest.Within(field, declared, 1); s != "" {
+		msg += fmt.Sprintf("; did you mean %q?", s)
+	}
+	msg += fmt.Sprintf("; its %s has %s", name, engine.ListNames(declared))
+	if name == "res" && field == "status" {
+		msg += "; the step's own status is read as status"
+	}
+	return msg
 }
 
 // resultFields returns the fields of req and of res that the action of st
