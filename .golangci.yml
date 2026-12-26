@@ -3,12 +3,11 @@ version: "2"
 linters:
   enable:
     # How hard a function is to follow: branches count more the deeper they
-    # are nested. The limit starts at what few functions were over, and is to
-    # come down to 40, then to the default of 30.
+    # are nested. The limit is to come down to the default of 30.
     - gocognit
   settings:
     gocognit:
-      min-complexity: 50
+      min-complexity: 40
   exclusions:
     rules:
       - path: _test\.go$

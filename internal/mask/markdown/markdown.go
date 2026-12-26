@@ -156,43 +156,11 @@ func parse(src []byte) (code, rows []span) {
 			add(n.Lines())
 			return ast.WalkSkipChildren, nil
 		case *east.TableHeader, *east.TableRow:
-			// A row is from the start of its first cell.
-			row := span{-1, -1}
-			for c := n.FirstChild(); c != nil; c = c.NextSibling() {
-				lines := c.Lines()
-				for i := range lines.Len() {
-					seg := lines.At(i)
-					if row.start < 0 || seg.Start < row.start {
-						row.start = seg.Start
-					}
-					row.end = max(row.end, seg.Stop)
-				}
-			}
-			if row.start >= 0 {
-				// A row is one line, and goes on to its end, past the
-				// cells of more than the columns of the header, which are
-				// dropped.
-				if i := bytes.IndexByte(src[row.end:], '\n'); i >= 0 {
-					row.end += i
-				} else {
-					row.end = len(src)
-				}
+			if row, ok := rowSpan(src, n); ok {
 				rows = append(rows, row)
 			}
 		case *ast.CodeSpan:
-			// The span is from the start of its first text to the end of
-			// its last. In a table, its text is cut at a \| to leave the
-			// backslash out, and the span goes on over it.
-			cs := span{-1, -1}
-			for c := n.FirstChild(); c != nil; c = c.NextSibling() {
-				if t, ok := c.(*ast.Text); ok {
-					if cs.start < 0 {
-						cs.start = t.Segment.Start
-					}
-					cs.end = t.Segment.Stop
-				}
-			}
-			if cs.start >= 0 {
+			if cs, ok := codeSpan(n); ok {
 				code = append(code, cs)
 			}
 			return ast.WalkSkipChildren, nil
@@ -203,6 +171,52 @@ func parse(src []byte) (code, rows []span) {
 	slices.SortFunc(code, byStart)
 	slices.SortFunc(rows, byStart)
 	return code, rows
+}
+
+// rowSpan returns the span of row, a row of a table of src, and false when
+// it has no text. A row is from the start of its first cell. It is one line,
+// and goes on to its end, past the cells of more than the columns of the
+// header, which are dropped.
+func rowSpan(src []byte, row ast.Node) (span, bool) {
+	s := span{-1, -1}
+	for c := row.FirstChild(); c != nil; c = c.NextSibling() {
+		lines := c.Lines()
+		for i := range lines.Len() {
+			seg := lines.At(i)
+			if s.start < 0 || seg.Start < s.start {
+				s.start = seg.Start
+			}
+			s.end = max(s.end, seg.Stop)
+		}
+	}
+	if s.start < 0 {
+		return s, false
+	}
+	if i := bytes.IndexByte(src[s.end:], '\n'); i >= 0 {
+		s.end += i
+	} else {
+		s.end = len(src)
+	}
+	return s, true
+}
+
+// codeSpan returns the span of the text of n, a code span, and false when it
+// has none. The span is from the start of its first text to the end of its
+// last. In a table, its text is cut at a \| to leave the backslash out, and
+// the span goes on over it.
+func codeSpan(n *ast.CodeSpan) (span, bool) {
+	s := span{-1, -1}
+	for c := n.FirstChild(); c != nil; c = c.NextSibling() {
+		t, ok := c.(*ast.Text)
+		if !ok {
+			continue
+		}
+		if s.start < 0 {
+			s.start = t.Segment.Start
+		}
+		s.end = t.Segment.Stop
+	}
+	return s, s.start >= 0
 }
 
 // escapePipes escapes the | of s for a table, which reads a | right after

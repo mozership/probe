@@ -26,45 +26,56 @@ func (c *checker) checkRepeatTests() {
 			ids = append(ids, st.IDAt(j))
 		}
 		for _, t := range job.Repeat.Tests() {
-			if strings.TrimSpace(t.Test) == "" || expr.Parse(t.Test) != nil {
-				continue
-			}
-			key := "repeat." + t.Key
-			path := fmt.Sprintf("jobs[%d].%s", i, key)
-			add := func(severity, msg string) {
-				if msg != "" {
-					c.addOnce(severity, path, c.jobWhere(i), "%s: %s", key, msg)
-				}
-			}
-			for _, chain := range expr.Reads(t.Test, "steps") {
-				add(SeverityError, repeatChainProblem("steps", chain, ids, engine.RepeatRunFields))
-			}
-			baseline := expr.Reads(t.Test, "baseline")
-			byKey := expr.ReadsByVariableKey(t.Test, "baseline")
-			// A test against the run compared to that reads it by a key
-			// known only when it runs is refused as the workflow is loaded;
-			// see Repeat.Validate.
-			switch {
-			case t.Key == "test" && len(baseline)+len(byKey) > 0:
-				add(SeverityError, "baseline is read only by repeat.baseline_test")
-			case t.Key == "test":
-			case len(baseline) == 0 && len(byKey) == 0:
-				add(SeverityWarning, "it reads nothing under baseline, so it can go in repeat.test")
-			}
-			for _, chain := range baseline {
-				if t.Key != "baseline_test" {
-					break
-				}
-				if chain[0] != "steps" {
-					add(SeverityError, fmt.Sprintf("baseline has no %s; it has steps", chain[0]))
-					continue
-				}
-				if len(chain) > 1 {
-					add(SeverityError, repeatChainProblem("baseline.steps", chain[1:], ids, engine.BaselineRunFields))
-				}
-			}
+			c.checkRepeatTest(i, t, ids)
 		}
 	}
+}
+
+// checkRepeatTest checks t, a test of the repeated job at i, whose steps
+// have ids.
+func (c *checker) checkRepeatTest(i int, t engine.RepeatTest, ids []string) {
+	if strings.TrimSpace(t.Test) == "" || expr.Parse(t.Test) != nil {
+		return
+	}
+	key := "repeat." + t.Key
+	path := fmt.Sprintf("jobs[%d].%s", i, key)
+	add := func(severity, msg string) {
+		if msg != "" {
+			c.addOnce(severity, path, c.jobWhere(i), "%s: %s", key, msg)
+		}
+	}
+	for _, chain := range expr.Reads(t.Test, "steps") {
+		add(SeverityError, repeatChainProblem("steps", chain, ids, engine.RepeatRunFields))
+	}
+	baseline := expr.Reads(t.Test, "baseline")
+	// A test against the run compared to that reads it by a key known only
+	// when it runs is refused as the workflow is loaded; see
+	// Repeat.Validate.
+	readsBaseline := len(baseline) > 0 || len(expr.ReadsByVariableKey(t.Test, "baseline")) > 0
+	if t.Key == "test" {
+		if readsBaseline {
+			add(SeverityError, "baseline is read only by repeat.baseline_test")
+		}
+		return
+	}
+	if !readsBaseline {
+		add(SeverityWarning, "it reads nothing under baseline, so it can go in repeat.test")
+	}
+	for _, chain := range baseline {
+		add(SeverityError, baselineChainProblem(chain, ids))
+	}
+}
+
+// baselineChainProblem returns what is wrong with chain, read under
+// baseline, given the ids of the steps of the job; empty when nothing is.
+func baselineChainProblem(chain, ids []string) string {
+	if chain[0] != "steps" {
+		return fmt.Sprintf("baseline has no %s; it has steps", chain[0])
+	}
+	if len(chain) == 1 {
+		return ""
+	}
+	return repeatChainProblem("baseline.steps", chain[1:], ids, engine.BaselineRunFields)
 }
 
 // repeatChainProblem returns what is wrong with chain, read by a test of a
