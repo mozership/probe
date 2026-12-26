@@ -2,9 +2,8 @@
 // show, which follows the reader's system setting, and the two the docs site
 // shows, one for each of its themes.
 //
-// It outlines its text in the Helvetica of macOS, so it is run on a Mac. It
-// is a module of its own, so that what it needs to read the font does not
-// become a dependency of Probe. Run it from its directory:
+// It outlines its text in the Helvetica of macOS, so it is run on a Mac. Run
+// it from its directory:
 //
 //	go run .
 package main
