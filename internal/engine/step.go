@@ -346,6 +346,9 @@ func (st *stepRun) executeActionWithRetry(runner ActionRunner, expW map[string]a
 		// result, so its first attempt reports a failure as a final one.
 		st.attempt = attempt
 		st.evaluated = nil
+		// An attempt that ends in an error returns nothing, and is not to be
+		// told with what the attempt before it returned.
+		st.ctx.Req, st.ctx.Res, st.ctx.Status, st.ctx.RT = nil, nil, 0, ResponseTime{}
 		p := st.progress(jCtx)
 		p.Attempt, p.Attempts = attempt, retry.MaxAttempts
 		jCtx.Outcome.NotifyStepUpdate(jCtx.CurrentJobID, p)
