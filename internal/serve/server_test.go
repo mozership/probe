@@ -826,6 +826,31 @@ func TestServer_StateUnreadable(t *testing.T) {
 	}
 }
 
+// A loop whose state cannot be read tries again, and so runs its workflow
+// once the state is put right, without serve being started anew.
+func TestServer_StateUnreadableIsReadAgain(t *testing.T) {
+	s, log, path := stateServer(t, `{"messages": []}`)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("{"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	repaired := false
+	serveUntil(t, s, "a run of the source once its state is put right", func() bool {
+		if !repaired && len(logged(t, log, "run skipped: the state cannot be read")) > 0 {
+			if err := writeState(path, map[string]any{"cursor": 5}); err != nil {
+				t.Fatal(err)
+			}
+			repaired = true
+		}
+		return len(sourceRuns(t, log)) > 0
+	})
+	if first := fakeReportAt(t, sourceRuns(t, log)[0]["report"].(string)); first.Vars["cursor"] != "5" {
+		t.Errorf("the source was given %v, want the state put right", first.Vars)
+	}
+}
+
 // The line serve starts with tells its description, when the serve file
 // gives one.
 func TestServer_LogsDescription(t *testing.T) {
