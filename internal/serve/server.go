@@ -24,10 +24,12 @@ type Server struct {
 	// stopping is closed once serve is stopped, as no run starts from then.
 	stopping chan struct{}
 	stopOnce sync.Once
-	// runs ends the runs going, once serve has waited the grace for them.
-	runs    context.Context
+	// runsCtx is done, by endRuns, once the runs going are to end: serve
+	// has waited the grace for them.
+	runsCtx context.Context
 	endRuns context.CancelFunc
-	wg      sync.WaitGroup
+	// wg waits for the runs started, each with its items and its state.
+	wg sync.WaitGroup
 	// now is the time a schedule is matched against, time.Now but in tests.
 	now func() time.Time
 }
@@ -36,7 +38,7 @@ type Server struct {
 // command, and which logs each run to log, each line with the name of c as
 // serve.
 func New(c *Config, exe string, log *slog.Logger) *Server {
-	runs, endRuns := context.WithCancel(context.Background())
+	runsCtx, endRuns := context.WithCancel(context.Background())
 	s := &Server{
 		config:   c,
 		runner:   &runner{exe: exe, results: c.Results.Dir, dir: c.dir},
@@ -45,7 +47,7 @@ func New(c *Config, exe string, log *slog.Logger) *Server {
 		busy:     make(map[string]*atomic.Bool, len(c.Workflows)),
 		stopping: make(chan struct{}),
 		now:      time.Now,
-		runs:     runs,
+		runsCtx:  runsCtx,
 		endRuns:  endRuns,
 	}
 	for name := range c.Workflows {
@@ -76,9 +78,9 @@ func (s *Server) Serve(ctx context.Context) {
 		w := s.config.Workflows[name]
 		switch {
 		case w.schedule != nil:
-			triggers.Go(func() { s.onSchedule(ctx, name, w) })
+			triggers.Go(func() { s.runOnSchedule(ctx, name, w) })
 		case w.Loop:
-			triggers.Go(func() { s.loop(ctx, name, w) })
+			triggers.Go(func() { s.runInLoop(ctx, name, w) })
 		}
 	}
 	if s.config.Results.Keep.Duration > 0 {
@@ -89,6 +91,14 @@ func (s *Server) Serve(ctx context.Context) {
 	s.stopOnce.Do(func() { close(s.stopping) })
 	triggers.Wait()
 	s.log.Info("stopping", "grace", s.config.Grace.String())
+	s.waitForRuns()
+	s.log.Info("stopped")
+}
+
+// waitForRuns waits Config.Grace for the runs going, then ends those still
+// going, and returns once each is over.
+func (s *Server) waitForRuns() {
+	defer s.endRuns()
 	done := make(chan struct{})
 	go func() {
 		s.wg.Wait()
@@ -100,8 +110,6 @@ func (s *Server) Serve(ctx context.Context) {
 		s.endRuns()
 		<-done
 	}
-	s.endRuns()
-	s.log.Info("stopped")
 }
 
 // Abort kills the runs going at once, and any that would start, as a second
@@ -111,6 +119,7 @@ func (s *Server) Abort() {
 	s.endRuns()
 }
 
+// isStopping reports whether serve is stopped, and so starts no run.
 func (s *Server) isStopping() bool {
 	select {
 	case <-s.stopping:
@@ -120,31 +129,28 @@ func (s *Server) isStopping() bool {
 	}
 }
 
-// run runs w with vars once a worker is free, within its timeout, and logs
-// the run with tag, after check has had its say on it. It reports whether
-// the run started, which it does not once serve is stopped.
-func (s *Server) run(name string, w *Workflow, vars map[string]any, check func(*Run), tag ...any) (Run, bool) {
+// runOnWorker runs w with vars once a worker is free, and returns how the run
+// went. stopping is true when w was not run, as serve was stopped before a
+// worker was free; it is false for a run that was started, even one that could
+// not run or that the stop ended.
+func (s *Server) runOnWorker(name string, w *Workflow, vars map[string]any) (r Run, stopping bool) {
 	select {
 	case s.workers <- struct{}{}:
 	case <-s.stopping:
-		return Run{}, false
+		return Run{}, true
 	}
+	defer func() { <-s.workers }()
+	// A worker may come free as serve is stopped, and select takes either.
 	if s.isStopping() {
-		<-s.workers
-		return Run{}, false
+		return Run{}, true
 	}
-	r := s.runOnce(name, w, vars)
-	<-s.workers
-	if check != nil {
-		check(&r)
-	}
-	s.logRun(r, tag...)
-	return r, true
+	return s.runWithTimeout(name, w, vars), false
 }
 
-// runOnce runs w with vars, within its timeout, and returns how it went.
-func (s *Server) runOnce(name string, w *Workflow, vars map[string]any) Run {
-	ctx := s.runs
+// runWithTimeout runs w with vars, within its timeout, and returns how it
+// went.
+func (s *Server) runWithTimeout(name string, w *Workflow, vars map[string]any) Run {
+	ctx := s.runsCtx
 	if w.Timeout.Duration > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, w.Timeout.Duration)

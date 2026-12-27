@@ -12,29 +12,24 @@ import (
 	"path/filepath"
 )
 
-// statePath returns the path of the file that keeps the state of the
-// workflow name.
-func (s *Server) statePath(name string) string {
-	return filepath.Join(s.config.Results.Dir, name, "state.json")
-}
-
-// keepState saves the state of w that the run of o gave, once the run
+// saveState saves the state of w that the run of o gave, once the run
 // passed and every item it gave was handled, over what the run did not
 // give. Otherwise the state is left as it was, for the next run to start
 // from it and to give the items again. It reports whether the state is
 // settled: saved, or left as it was by a run that gave neither the state
 // nor items, as a source with nothing new does.
-func (s *Server) keepState(name string, w *Workflow, o outcome) bool {
+func (s *Server) saveState(name string, w *Workflow, o outcome) (settled bool) {
 	attrs := []any{"workflow", name, "run", o.run.ID}
-	kept := func(level slog.Level, reason string, more ...any) bool {
+	logKept := func(level slog.Level, reason string, more ...any) {
 		s.log.Log(context.Background(), level, "state kept", append(append(attrs, "reason", reason), more...)...)
-		return false
 	}
 	switch {
 	case o.run.Status != StatusPassed:
-		return kept(slog.LevelInfo, "the run did not pass")
-	case o.handled < o.items:
-		return kept(slog.LevelInfo, "not every item of the run was handled", "items", o.items, "handled", o.handled)
+		logKept(slog.LevelInfo, "the run did not pass")
+		return false
+	case o.handled < len(o.items):
+		logKept(slog.LevelInfo, "not every item of the run was handled", "items", len(o.items), "handled", o.handled)
+		return false
 	}
 	var given []string
 	for _, key := range w.State {
@@ -43,21 +38,24 @@ func (s *Server) keepState(name string, w *Workflow, o outcome) bool {
 			continue
 		}
 		if masked(v) {
-			return kept(slog.LevelError, "an output of the state holds a secret or a credential, which the report masks", "output", key)
+			logKept(slog.LevelError, "an output of the state holds a secret or a credential, which the report masks", "output", key)
+			return false
 		}
 		given = append(given, key)
 	}
 	if len(given) == 0 {
-		if o.items == 0 {
-			kept(slog.LevelInfo, "the run gave none of the outputs of the state, nor items")
+		if len(o.items) == 0 {
+			logKept(slog.LevelInfo, "the run gave none of the outputs of the state, nor items")
 			return true
 		}
-		return kept(slog.LevelWarn, "the run gave items, but none of the outputs of the state", "state", w.State)
+		logKept(slog.LevelWarn, "the run gave items, but none of the outputs of the state", "state", w.State)
+		return false
 	}
 	path := s.statePath(name)
 	state, err := readState(path, w.State)
 	if err != nil {
-		return kept(slog.LevelError, "the state cannot be read", "error", err.Error())
+		logKept(slog.LevelError, "the state cannot be read", "error", err.Error())
+		return false
 	}
 	if state == nil {
 		state = map[string]any{}
@@ -66,7 +64,8 @@ func (s *Server) keepState(name string, w *Workflow, o outcome) bool {
 		state[key] = o.outputs[key]
 	}
 	if err := writeState(path, state); err != nil {
-		return kept(slog.LevelError, "the state cannot be saved", "error", err.Error())
+		logKept(slog.LevelError, "the state cannot be saved", "error", err.Error())
+		return false
 	}
 	s.log.Info("state saved", append(attrs, "state", given)...)
 	return true
@@ -143,4 +142,10 @@ func writeState(path string, state map[string]any) error {
 		_ = d.Close()
 	}
 	return nil
+}
+
+// statePath returns the path of the file that keeps the state of the
+// workflow name.
+func (s *Server) statePath(name string) string {
+	return filepath.Join(s.config.Results.Dir, name, "state.json")
 }

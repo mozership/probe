@@ -5,9 +5,9 @@ import (
 	"time"
 )
 
-// onSchedule starts a run of w at each time its schedule matches, until ctx
+// runOnSchedule starts a run of w at each time its schedule matches, until ctx
 // is done.
-func (s *Server) onSchedule(ctx context.Context, name string, w *Workflow) {
+func (s *Server) runOnSchedule(ctx context.Context, name string, w *Workflow) {
 	for {
 		now := s.now()
 		next, ok := w.schedule.Next(now)
@@ -21,7 +21,7 @@ func (s *Server) onSchedule(ctx context.Context, name string, w *Workflow) {
 			timer.Stop()
 			return
 		case <-timer.C:
-			s.trigger(name, w)
+			s.startUnlessBusy(name, w)
 		}
 	}
 }
@@ -34,16 +34,16 @@ const (
 	lastBackoff  = time.Minute
 )
 
-// loop runs w, and again once the run is over and Interval has passed,
+// runInLoop runs w, and again once the run is over and Interval has passed,
 // until ctx is done.
-func (s *Server) loop(ctx context.Context, name string, w *Workflow) {
+func (s *Server) runInLoop(ctx context.Context, name string, w *Workflow) {
 	var backoff time.Duration
 	for ctx.Err() == nil {
 		wait := w.Interval.Duration
-		if done, ok := s.trigger(name, w); ok {
+		if done, started := s.startUnlessBusy(name, w); started {
 			select {
 			case o := <-done:
-				if o.run.Status != StatusPassed || (o.items > 0 && o.handled == 0) || (len(w.State) > 0 && !o.stateSettled) {
+				if o.needsBackoff(w) {
 					backoff = min(max(2*backoff, firstBackoff), lastBackoff)
 					wait = max(wait, backoff)
 				} else {
@@ -63,23 +63,38 @@ func (s *Server) loop(ctx context.Context, name string, w *Workflow) {
 }
 
 // outcome is how a run of a workflow started by its schedule or loop went:
-// the run, the outputs it gave, how many items it gave, and how many of
-// them were handled.
+// the run, the outputs and the items it gave, and how many of the items were
+// handled.
 type outcome struct {
-	run            Run
-	outputs        map[string]any
-	items, handled int
+	run     Run
+	outputs map[string]any
+	items   []map[string]any
+	handled int
 	// stateSettled is whether the state of the run was saved, or the run
 	// had nothing to save and no item to move past.
 	stateSettled bool
 }
 
-// trigger starts a run of w unless one is going or waiting for a worker,
-// as the log then says. It returns what has the outcome once the run is
-// over, with the items it gave handled, and whether it started one. A run
-// waiting for a worker when serve is stopped is not run, and nothing is
-// sent.
-func (s *Server) trigger(name string, w *Workflow) (<-chan outcome, bool) {
+// needsBackoff reports whether w, whose run went as o, is to wait longer
+// before it runs again, as it would only do the same: the run did not pass,
+// none of its items was handled, or its state was not saved.
+func (o outcome) needsBackoff(w *Workflow) bool {
+	switch {
+	case o.run.Status != StatusPassed:
+		return true
+	case len(o.items) > 0 && o.handled == 0:
+		return true
+	default:
+		return len(w.State) > 0 && !o.stateSettled
+	}
+}
+
+// startUnlessBusy starts a run of w unless one is going or waiting for a
+// worker, as the log then says, or serve is stopped. It returns whether it
+// started one, and what has the outcome once the run is over and its items
+// are handled. A run waiting for a worker when serve is stopped is not run,
+// and nothing is sent.
+func (s *Server) startUnlessBusy(name string, w *Workflow) (done <-chan outcome, started bool) {
 	if s.isStopping() {
 		return nil, false
 	}
@@ -87,49 +102,45 @@ func (s *Server) trigger(name string, w *Workflow) (<-chan outcome, bool) {
 		s.log.Warn("run skipped: the run before it is still going", "workflow", name)
 		return nil, false
 	}
-	done := make(chan outcome, 1)
+	ended := make(chan outcome, 1)
 	s.wg.Go(func() {
-		r, outputs, items, ok := s.runSource(name, w)
-		if !ok {
-			s.busy[name].Store(false)
-			return
-		}
-		o := outcome{run: r, outputs: outputs, items: len(items), handled: s.forEach(w.ForEach, r, items)}
-		if len(w.State) > 0 && r.ID != "" {
-			o.stateSettled = s.keepState(name, w, o)
-		}
+		o, stopping := s.runWithStateAndItems(name, w)
 		// No longer busy before the loop is told, so that the run it starts
 		// next is not skipped.
 		s.busy[name].Store(false)
-		done <- o
+		if !stopping {
+			ended <- o
+		}
 	})
-	return done, true
+	return ended, true
 }
 
-// runSource runs w, with the state it keeps as vars, and returns the run
-// with the outputs and the items it gave, read once it is over, as its
-// for_each and its state read them, once the run is logged. A run that
-// passed but gave no list of items is logged as an error; so is one whose
-// state cannot be read, which is not run.
-func (s *Server) runSource(name string, w *Workflow) (Run, map[string]any, []map[string]any, bool) {
+// runWithStateAndItems runs w with the state it keeps as vars, handles the
+// items the run gave, and saves the state it gave. A run whose state cannot
+// be read is not run, and is an outcome in error, for its loop to try again.
+// stopping is true when w was not run, as serve is stopped.
+func (s *Server) runWithStateAndItems(name string, w *Workflow) (o outcome, stopping bool) {
 	state, err := readState(s.statePath(name), w.State)
 	if err != nil {
 		s.log.Error("run skipped: the state cannot be read", "workflow", name, "error", err.Error())
-		return Run{Status: StatusError}, nil, nil, true
+		return outcome{run: Run{Status: StatusError}}, false
 	}
-	var outputs map[string]any
-	var items []map[string]any
-	r, ok := s.run(name, w, state, func(r *Run) {
-		if r.Status != StatusPassed || (w.ForEach == nil && len(w.State) == 0) {
-			return
-		}
-		var err error
-		if outputs, err = readOutputs(r.ReportPath()); err == nil && w.ForEach != nil {
-			items, err = itemsOf(outputs, w.ForEach.Items)
-		}
+	o.run, stopping = s.runOnWorker(name, w, state)
+	if stopping {
+		return outcome{}, true
+	}
+	// The outputs are read as soon as the run is over: its report may be
+	// pruned while its items are handled.
+	if o.run.Status == StatusPassed {
+		o.outputs, o.items, err = readOutputsAndItems(o.run, w)
 		if err != nil {
-			r.Status, r.Err = StatusError, err
+			o.run.Status, o.run.Err = StatusError, err
 		}
-	})
-	return r, outputs, items, ok
+	}
+	s.logRun(o.run)
+	o.handled = s.handleItems(w.ForEach, o.run, o.items)
+	if len(w.State) > 0 {
+		o.stateSettled = s.saveState(name, w, o)
+	}
+	return o, false
 }
