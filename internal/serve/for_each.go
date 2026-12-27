@@ -1,0 +1,93 @@
+package serve
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"sync/atomic"
+)
+
+// handleItems handles each of items, the items r gave, as f says: at most
+// f.Concurrency at once, each by a run of f.Workflow and then of
+// f.OnSuccess or f.OnFailure, with the item as its vars. It returns once
+// each item started is handled, with how many were; once serve is stopped,
+// no item starts.
+func (s *Server) handleItems(f *ForEach, r Run, items []map[string]any) int {
+	if f == nil || len(items) == 0 {
+		return 0
+	}
+	slots := make(chan struct{}, f.Concurrency)
+	var wg sync.WaitGroup
+	var handled atomic.Int64
+	for i, item := range items {
+		select {
+		case slots <- struct{}{}:
+		case <-s.stopping:
+		}
+		if s.isStopping() {
+			break
+		}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			if s.handleItem(f, r, i, item) {
+				handled.Add(1)
+			}
+		})
+	}
+	wg.Wait()
+	return int(handled.Load())
+}
+
+// handleItem runs f.Workflow for item, the item of index i that r gave, and
+// then f.OnSuccess or f.OnFailure as it passed or not. It reports whether
+// the item was handled: its run passed and so did its OnSuccess, or it
+// failed and its OnFailure passed. An item whose vars cannot be given as
+// they are is not run, and is logged as an error.
+func (s *Server) handleItem(f *ForEach, from Run, i int, item map[string]any) bool {
+	tag := []any{"from", from.ID, "item", i}
+	if err := checkItem(item); err != nil {
+		s.log.Error("item skipped", append(tag, "workflow", f.Workflow, "error", err.Error())...)
+		return false
+	}
+	r, stopping := s.runOnWorker(f.Workflow, s.config.Workflows[f.Workflow], item)
+	if stopping {
+		return false
+	}
+	s.logRun(r, tag...)
+
+	next := f.OnFailure
+	if r.Status == StatusPassed {
+		next = f.OnSuccess
+	}
+	if next == "" {
+		return r.Status == StatusPassed
+	}
+	after, stopping := s.runOnWorker(next, s.config.Workflows[next], item)
+	if stopping {
+		return false
+	}
+	s.logRun(after, append(tag, "for", r.ID)...)
+	return after.Status == StatusPassed
+}
+
+// checkItem returns why the vars of item cannot be given to its runs as it
+// holds them: a key that --vars-file refuses, or a key or a value the report
+// masked, as it holds a secret or a credential.
+func checkItem(item map[string]any) error {
+	seen := map[string]bool{}
+	for key, v := range item {
+		name := strings.TrimSpace(key)
+		if name == "" {
+			return errors.New("a key of the item is empty, which no var can be named")
+		}
+		if seen[name] {
+			return fmt.Errorf("the item has the key %s twice, once the white space around them is left out", name)
+		}
+		seen[name] = true
+		if masked(key) || masked(v) {
+			return fmt.Errorf("%s holds a secret or a credential, which the report masks, so the run would be given what hides it", key)
+		}
+	}
+	return nil
+}

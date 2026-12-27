@@ -121,20 +121,20 @@ func TestServer_Loop(t *testing.T) {
 
 // A workflow is not started while a run of it is going, which the log says;
 // a failed run is logged as an error.
-func TestServer_TriggerSkipsWhileRunning(t *testing.T) {
+func TestServer_StartSkipsWhileRunning(t *testing.T) {
 	exe := fakeProbeExe(t, 500*time.Millisecond, 1)
 	w := &Workflow{Files: []string{"/w.yml"}}
 	s, log := newTestServer(t, exe, map[string]*Workflow{"w": w}, time.Second)
 
-	done, ok := s.trigger("w", w)
+	done, ok := s.startUnlessBusy("w", w)
 	if !ok {
 		t.Fatal("the first trigger started no run")
 	}
-	if _, ok := s.trigger("w", w); ok {
+	if _, ok := s.startUnlessBusy("w", w); ok {
 		t.Error("a second run started while the first was going")
 	}
 	<-done
-	if _, ok := s.trigger("w", w); !ok {
+	if _, ok := s.startUnlessBusy("w", w); !ok {
 		t.Error("no run started once the first was over")
 	}
 	s.wg.Wait()
@@ -306,11 +306,11 @@ func TestServer_StopStartsNoWaitingRun(t *testing.T) {
 		s.Serve(ctx)
 		close(done)
 	}()
-	if _, ok := s.trigger("a", a); !ok {
+	if _, ok := s.startUnlessBusy("a", a); !ok {
 		t.Fatal("a did not start")
 	}
 	eventually(t, "a to take the worker", func() bool { return len(s.workers) == 1 })
-	if _, ok := s.trigger("b", b); !ok {
+	if _, ok := s.startUnlessBusy("b", b); !ok {
 		t.Fatal("b was not triggered")
 	}
 	cancel()
@@ -775,11 +775,11 @@ func TestServer_StateKeepsLargeIntegers(t *testing.T) {
 
 // The state of a run is saved from the outputs read as the run was over,
 // though its report is gone by the time its items are handled.
-func TestServer_KeepStateFromOutputsRead(t *testing.T) {
+func TestServer_SaveStateFromOutputsRead(t *testing.T) {
 	s, _, path := stateServer(t, `{}`)
 	w := s.config.Workflows["source"]
 	r := Run{ID: "20261126T000000.000000Z-1", Status: StatusPassed, Dir: filepath.Join(t.TempDir(), "gone")}
-	s.keepState("source", w, outcome{run: r, outputs: map[string]any{"cursor": json.Number("12345678901234567890")}})
+	s.saveState("source", w, outcome{run: r, outputs: map[string]any{"cursor": json.Number("12345678901234567890")}})
 	state, err := readState(path, w.State)
 	if err != nil || !reflect.DeepEqual(state, map[string]any{"cursor": json.Number("12345678901234567890")}) {
 		t.Errorf("state = %v, %v", state, err)
@@ -823,6 +823,31 @@ func TestServer_StateUnreadable(t *testing.T) {
 	serveUntil(t, s, "the run to be skipped", func() bool { return len(logged(t, log, "run skipped: the state cannot be read")) > 0 })
 	if runs := sourceRuns(t, log); len(runs) != 0 {
 		t.Errorf("the source ran: %v", runs)
+	}
+}
+
+// A loop whose state cannot be read tries again, and so runs its workflow
+// once the state is put right, without serve being started anew.
+func TestServer_StateUnreadableIsReadAgain(t *testing.T) {
+	s, log, path := stateServer(t, `{"messages": []}`)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("{"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	repaired := false
+	serveUntil(t, s, "a run of the source once its state is put right", func() bool {
+		if !repaired && len(logged(t, log, "run skipped: the state cannot be read")) > 0 {
+			if err := writeState(path, map[string]any{"cursor": 5}); err != nil {
+				t.Fatal(err)
+			}
+			repaired = true
+		}
+		return len(sourceRuns(t, log)) > 0
+	})
+	if first := fakeReportAt(t, sourceRuns(t, log)[0]["report"].(string)); first.Vars["cursor"] != "5" {
+		t.Errorf("the source was given %v, want the state put right", first.Vars)
 	}
 }
 
