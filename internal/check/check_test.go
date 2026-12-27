@@ -5,12 +5,14 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/mozership/probe/internal/actionref"
 	"github.com/mozership/probe/internal/engine"
+	"github.com/mozership/probe/internal/kind"
 	"github.com/mozership/probe/internal/yamlnode"
 )
 
@@ -1675,6 +1677,178 @@ jobs:
 		{SeverityError, 23, `with: op "Write" is not a value the file action takes; it takes read, write, append or delete; did you mean "write"?`},
 		{SeverityError, 41, `with: op 1 is not a value the file action takes`},
 	})
+}
+
+// TestCheck_ParamTypes checks that a value of a key of with that takes a map
+// or a list is reported when it is of another kind, wherever a with is
+// written, on its line and without the value, which may be a secret; and
+// that one whose kind is known only when it runs, or with nothing in it, is
+// not.
+func TestCheck_ParamTypes(t *testing.T) {
+	dir := t.TempDir()
+	writeWorkflow(t, dir, "steps.yml", `- name: Included
+  uses: shell
+  with:
+    cmd: env
+    env: "FOO=s3cret"
+  test: res.code == 0
+`)
+	path := writeWorkflow(t, dir, "workflow.yml", `name: kinds
+vars:
+  env: &shared
+    FOO: bar
+  text: &text "FOO=s3cret"
+defaults:
+  shell:
+    env: "FOO=s3cret"
+jobs:
+- name: Wrong
+  defaults:
+    ssh:
+      env:
+      - FOO=s3cret
+  steps:
+  - name: A string
+    uses: shell
+    with:
+      cmd: env
+      env: "FOO=s3cret"
+    test: res.code == 0
+  - name: A list
+    uses: shell
+    with:
+      cmd: env
+      env: [FOO=s3cret]
+    test: res.code == 0
+  - name: Text around a template
+    uses: shell
+    with:
+      cmd: env
+      env: "FOO={{ vars.text }}"
+    test: res.code == 0
+  - name: A number
+    uses: ssh
+    with:
+      cmd: env
+      env: 5
+    test: res.code == 0
+  - name: An alias of a string
+    uses: ssh
+    with:
+      cmd: env
+      env: *text
+    test: res.code == 0
+  - name: A map for a list
+    uses: consistency
+    with:
+      history: {a: 1}
+    test: res.code == 0
+  - include: steps.yml
+- name: Right
+  steps:
+  - uses: shell
+    with:
+      cmd: env
+      env:
+        FOO: bar
+        PORT: 8080
+        URL: "{{ vars.text }}"
+    test: res.code == 0
+  - uses: shell
+    with:
+      cmd: env
+      env: "{{ vars.env }}"
+    test: res.code == 0
+  - uses: shell
+    with:
+      cmd: env
+      env: " {{ vars.text }}{{ vars.text }} "
+    test: res.code == 0
+  - uses: shell
+    with:
+      cmd: env
+      env: *shared
+    test: res.code == 0
+  - uses: shell
+    with:
+      cmd: env
+      env:
+        <<: *shared
+        BAR: baz
+    test: res.code == 0
+  - uses: shell
+    with:
+      cmd: env
+      env:
+    test: res.code == 0
+  - uses: shell
+    with:
+      cmd: env
+      env: {}
+    test: res.code == 0
+  - uses: shell
+    with:
+      cmd: env
+      env: []
+    test: res.code == 0
+  - uses: shell
+    with:
+      cmd: env
+      env: ""
+    test: res.code == 0
+  - name: A key of text takes any value as text
+    uses: shell
+    with:
+      cmd: 5
+    test: res.code == 0
+  - uses: consistency
+    with:
+      history: "{{ histories.a }}"
+    test: res.code == 0
+`)
+	opts := CheckOptions{
+		Actions: []string{"consistency", "shell", "ssh"},
+		Params:  map[string][]string{"consistency": {"history"}, "shell": {"cmd", "env"}, "ssh": {"cmd", "env"}},
+		ParamTypes: map[string]map[string]string{
+			"consistency": {"history": kind.List},
+			"shell":       {"cmd": kind.String, "env": kind.Map},
+			"ssh":         {"cmd": kind.String, "env": kind.Map},
+		},
+	}
+	findings, err := Check(path, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []Finding
+	for _, f := range findings {
+		if strings.Contains(f.Message, "s3cret") {
+			t.Errorf("a finding shows the value: %s", f)
+		}
+		if strings.Contains(f.Message, "which the") {
+			f.File = filepath.Base(f.File)
+			got = append(got, f)
+		}
+	}
+	want := []Finding{
+		{SeverityError, "steps.yml", 5, `job 0 "Wrong", step 6 "Included"`, "with: env is a string, which the shell action does not take; it takes a map of names to values"},
+		{SeverityError, "workflow.yml", 8, "", "defaults.shell: env is a string, which the shell action does not take; it takes a map of names to values"},
+		{SeverityError, "workflow.yml", 13, `job 0 "Wrong"`, "defaults.ssh: env is a list, which the ssh action does not take; it takes a map of names to values"},
+		{SeverityError, "workflow.yml", 20, `job 0 "Wrong", step 0 "A string"`, "with: env is a string, which the shell action does not take; it takes a map of names to values"},
+		{SeverityError, "workflow.yml", 26, `job 0 "Wrong", step 1 "A list"`, "with: env is a list, which the shell action does not take; it takes a map of names to values"},
+		{SeverityError, "workflow.yml", 32, `job 0 "Wrong", step 2 "Text around a template"`, "with: env is a string, which the shell action does not take; it takes a map of names to values"},
+		{SeverityError, "workflow.yml", 38, `job 0 "Wrong", step 3 "A number"`, "with: env is a number, which the ssh action does not take; it takes a map of names to values"},
+		{SeverityError, "workflow.yml", 44, `job 0 "Wrong", step 4 "An alias of a string"`, "with: env is a string, which the ssh action does not take; it takes a map of names to values"},
+		{SeverityError, "workflow.yml", 49, `job 0 "Wrong", step 5 "A map for a list"`, "with: history is a map, which the consistency action does not take; it takes a list"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("findings:")
+		for _, f := range got {
+			t.Errorf("  got  %#v", f)
+		}
+		for _, f := range want {
+			t.Errorf("  want %#v", f)
+		}
+	}
 }
 
 // TestCheck_ExternalChoices checks a value of with against the choices the

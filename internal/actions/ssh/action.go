@@ -60,15 +60,16 @@ func serve() {
 // or key_file, to log in with.
 func Spec() actionspec.Spec {
 	return actionspec.Spec{
-		Serve:     serve,
-		Keeps:     actionspec.KeepsNone(),
-		Params:    mapping.FieldTags(Req{}),
-		Contracts: actionspec.NoContracts(),
-		ReqFields: mapping.FieldTags(Req{}),
-		ResFields: mapping.FieldTags(Res{}),
-		ReqTypes:  kind.Fields(Req{}),
-		ResTypes:  kind.Fields(Res{}),
-		Required:  [][]string{{"host"}, {"user"}, {"cmd"}, {"password", "key_file"}},
-		Choices:   actionspec.NoChoices(),
+		Serve:      serve,
+		Keeps:      actionspec.KeepsNone(),
+		Params:     mapping.FieldTags(Req{}),
+		ParamTypes: kind.Fields(Req{}),
+		Contracts:  actionspec.NoContracts(),
+		ReqFields:  mapping.FieldTags(Req{}),
+		ResFields:  mapping.FieldTags(Res{}),
+		ReqTypes:   kind.Fields(Req{}),
+		ResTypes:   kind.Fields(Res{}),
+		Required:   [][]string{{"host"}, {"user"}, {"cmd"}, {"password", "key_file"}},
+		Choices:    actionspec.NoChoices(),
 	}
 }

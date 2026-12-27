@@ -52,6 +52,7 @@ func Spec() actionspec.Spec {
 		Serve:        serve,
 		Keeps:        []string{sdk.KindReadOnly, sdk.KindAllowHost},
 		AnyParams:    true,
+		ParamTypes:   actionspec.AnyParamTypes(),
 		Contracts:    actionspec.NoContracts(),
 		ReqFields:    []string{},
 		ResFields:    []string{"dump", "status"},

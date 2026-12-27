@@ -33,6 +33,7 @@ func TestCheckOptions(t *testing.T) {
 	want := check.CheckOptions{
 		Actions:      Names(),
 		Params:       AllParams(),
+		ParamTypes:   AllParamTypes(),
 		Contracts:    Contracts(),
 		ReqFields:    AllReqFields(),
 		ResFields:    AllResFields(),

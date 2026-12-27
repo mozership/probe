@@ -82,15 +82,16 @@ func stopStartedOnSignal() {
 // is allowed by name. It cannot run without cmd.
 func Spec() actionspec.Spec {
 	return actionspec.Spec{
-		Serve:     serve,
-		Keeps:     actionspec.KeepsNone(),
-		Params:    mapping.FieldTags(Req{}),
-		Contracts: actionspec.NoContracts(),
-		ReqFields: mapping.FieldTags(Req{}),
-		ResFields: mapping.FieldTags(Res{}),
-		ReqTypes:  kind.Fields(Req{}),
-		ResTypes:  kind.Fields(Res{}),
-		Required:  [][]string{{"cmd"}},
-		Choices:   actionspec.NoChoices(),
+		Serve:      serve,
+		Keeps:      actionspec.KeepsNone(),
+		Params:     mapping.FieldTags(Req{}),
+		ParamTypes: kind.Fields(Req{}),
+		Contracts:  actionspec.NoContracts(),
+		ReqFields:  mapping.FieldTags(Req{}),
+		ResFields:  mapping.FieldTags(Res{}),
+		ReqTypes:   kind.Fields(Req{}),
+		ResTypes:   kind.Fields(Res{}),
+		Required:   [][]string{{"cmd"}},
+		Choices:    actionspec.NoChoices(),
 	}
 }

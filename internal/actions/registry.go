@@ -88,6 +88,16 @@ func AllParams() map[string][]string {
 	})
 }
 
+// AllParamTypes returns the kinds of the keys each built-in action takes in
+// with, by its name, as number, string, bool, map or list, for probe check to
+// report a value of another kind for a key that takes a map or a list. A key
+// left out may take a value of any kind.
+func AllParamTypes() map[string]map[string]string {
+	return collect(func(s actionspec.Spec) (map[string]string, bool) {
+		return s.ParamTypes, true
+	})
+}
+
 // AllReqFields returns the fields of the req each built-in action returns,
 // by its name.
 func AllReqFields() map[string][]string {

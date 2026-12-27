@@ -46,15 +46,16 @@ func serve() {
 // is allowed by name. It cannot run without addr, from and to.
 func Spec() actionspec.Spec {
 	return actionspec.Spec{
-		Serve:     serve,
-		Keeps:     actionspec.KeepsNone(),
-		Params:    mapping.FieldTags(Req{}),
-		Contracts: actionspec.NoContracts(),
-		ReqFields: mapping.FieldTags(Req{}),
-		ResFields: mapping.FieldTags(Res{}),
-		ReqTypes:  kind.Fields(Req{}),
-		ResTypes:  kind.Fields(Res{}),
-		Required:  [][]string{{"addr"}, {"from"}, {"to"}},
+		Serve:      serve,
+		Keeps:      actionspec.KeepsNone(),
+		Params:     mapping.FieldTags(Req{}),
+		ParamTypes: kind.Fields(Req{}),
+		Contracts:  actionspec.NoContracts(),
+		ReqFields:  mapping.FieldTags(Req{}),
+		ResFields:  mapping.FieldTags(Res{}),
+		ReqTypes:   kind.Fields(Req{}),
+		ResTypes:   kind.Fields(Res{}),
+		Required:   [][]string{{"addr"}, {"from"}, {"to"}},
 		Choices: map[string]actionspec.Choices{
 			"starttls": {Values: []string{StartTLSOff, StartTLSAuto, StartTLSRequired}, IgnoreCase: true},
 		},

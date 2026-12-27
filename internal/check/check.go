@@ -75,6 +75,14 @@ type CheckOptions struct {
 	// of an action it does not name, which may take any key, is not
 	// checked.
 	Params map[string][]string
+	// ParamTypes are the kinds of the keys of with, by the action's name and
+	// then the key's: number, string, bool, map or list. A value written for
+	// a key that takes a map or a list is reported when it is of another
+	// kind, as env: "A=1" is for the shell action. A key of another kind,
+	// which an action reads a value of any kind into where it can, and a key
+	// they leave out, are not checked; nor is a value whose kind is known
+	// only when it runs, or one with nothing in it.
+	ParamTypes map[string]map[string]string
 	// Contracts are the keys of with that ask each action to check a step
 	// against a contract, which checks it as a test does, by its name: as
 	// openapi asks the http action. A step with such a key and no test is
