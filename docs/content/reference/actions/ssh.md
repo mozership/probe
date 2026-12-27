@@ -66,7 +66,7 @@ with:
     APP_VERSION: v1.2.3
 ```
 
-Numbers and booleans are passed as their text. The flat form `env__NODE_ENV: production` is accepted as well; when a name is given both ways, the value in `env` wins.
+Numbers and booleans are passed as their text. The flat form `env__NODE_ENV: production` is accepted as well; when a name is given both ways, the value in `env` wins. An `env` that is not a map of names to values, such as `env: "NODE_ENV=production"`, fails the step before the command runs.
 
 The variables are sent through the SSH session, and the server accepts only the names its `sshd_config` allows with `AcceptEnv`. A name the server refuses is skipped: Probe logs a warning that gives the name, never the value, and the command runs without it. Add the names the command needs to `AcceptEnv` on the server.
 

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/mozership/probe/internal/duration"
+	"github.com/mozership/probe/internal/kind"
 	"github.com/mozership/probe/internal/scalar"
 )
 
@@ -53,7 +54,9 @@ const envPrefix = "env__"
 // strings, ready for a map[string]string field. Flat env__NAME keys are folded
 // into it and removed, and every value is turned into a string, so that a
 // number such as PORT: 8080 is passed on instead of dropped. When a name is
-// given both ways, the nested env map wins. data itself is not modified.
+// given both ways, the nested env map wins. An env that holds something but
+// is no map is left as it is, for the field to refuse, rather than dropped
+// for the flat keys. data itself is not modified.
 //
 // Example:
 //
@@ -81,13 +84,18 @@ func EnvToStringValue(data map[string]any) map[string]any {
 		env[name] = envString(v)
 	}
 
-	if nested, ok := data["env"].(map[string]any); ok {
+	switch nested := data["env"].(type) {
+	case map[string]any:
 		for name, v := range nested {
 			env[name] = envString(v)
 		}
-	} else if nested, ok := data["env"].(map[string]string); ok {
+	case map[string]string:
 		for name, v := range nested {
 			env[name] = v
+		}
+	default:
+		if !kind.Empty(nested) {
+			return out
 		}
 	}
 

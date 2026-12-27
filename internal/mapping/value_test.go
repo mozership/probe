@@ -135,6 +135,16 @@ func TestEnvToStringValue(t *testing.T) {
 			want: map[string]any{"env__": "x"},
 		},
 		{
+			name: "an env that is no map is left to be refused, flat keys or not",
+			data: map[string]any{"env": "A=1", "env__B": "2"},
+			want: map[string]any{"env": "A=1"},
+		},
+		{
+			name: "an empty env that is no map gives way to flat keys",
+			data: map[string]any{"env": "", "env__B": "2"},
+			want: map[string]any{"env": map[string]any{"B": "2"}},
+		},
+		{
 			name: "no env at all",
 			data: map[string]any{"cmd": "run"},
 			want: map[string]any{"cmd": "run"},

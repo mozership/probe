@@ -17,7 +17,11 @@ import (
 // bool, 0 or 1, or a string such as "true"; a map[string]string field takes
 // a string, a number or a bool as its text and nil as an empty string, and
 // refuses a list or a map. A nested struct, or a list of them, is filled
-// from a map, or a list of maps, the same way. The error names the field.
+// from a map, or a list of maps, the same way. A field of a map, a struct or
+// a list of strings or structs refuses a value of another shape, unless there
+// is nothing in it, as in an empty string. A list of any other element type,
+// such as []any, is not filled, and is for the action to read from with. The
+// error names the field.
 //
 // Example:
 //

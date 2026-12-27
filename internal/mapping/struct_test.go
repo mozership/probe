@@ -5,6 +5,7 @@ import (
 	"maps"
 	"math"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -719,6 +720,96 @@ func TestMapToStructByTags_Refuses(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("%s: error = %v, want it to contain %q", tt.name, err, tt.want)
 		}
+	}
+}
+
+// An optional field given a value of another shape is refused, as a number
+// is, rather than left as it is with the value dropped. The error names the
+// field, what it takes and what it was given, and not the value, which may
+// be a secret.
+func TestMapToStructByTags_RefusesOptionalOfOtherShape(t *testing.T) {
+	type dest struct {
+		Env      map[string]string  `map:"env"`
+		Embed    TestEmbedStruct    `map:"embed"`
+		Names    []string           `map:"names"`
+		Structs  []TestEmbedStruct  `map:"structs"`
+		Pointers []*TestEmbedStruct `map:"pointers"`
+	}
+	for _, tt := range []struct {
+		key  string
+		v    any
+		want string
+	}{
+		{"env", "TOKEN=s3cret", "cannot assign a string to field 'env': give a map of names to values"},
+		{"env", []any{"TOKEN=s3cret"}, "cannot assign a list to field 'env': give a map of names to values"},
+		{"env", 5, "cannot assign a number to field 'env': give a map of names to values"},
+		{"env", false, "cannot assign a bool to field 'env': give a map of names to values"},
+		{"env", map[string]int{"A": 1}, "cannot assign map[string]int to field 'env': give a map of names to values"},
+		{"embed", "s3cret", "cannot assign a string to field 'embed': give a map"},
+		{"embed", []any{1}, "cannot assign a list to field 'embed': give a map"},
+		{"names", "s3cret", "cannot assign a string to field 'names': give a list of strings"},
+		{"names", map[string]any{"a": 1}, "cannot assign a map to field 'names': give a list of strings"},
+		{"structs", map[string]any{"name": "s3cret"}, "cannot assign a map to field 'structs': give a list of maps"},
+		{"pointers", "s3cret", "cannot assign a string to field 'pointers': give a list of maps"},
+	} {
+		if err := MapToStructByTags(map[string]any{tt.key: tt.v}, &dest{}); err == nil || err.Error() != tt.want {
+			t.Errorf("%s: %v: error = %v, want %q", tt.key, tt.v, err, tt.want)
+		}
+	}
+}
+
+// An optional field left out, or given a null or a value with nothing in it,
+// whatever its shape, is left as it is, as nothing is dropped; and the maps
+// and lists Go code gives are taken as before.
+func TestMapToStructByTags_TakesOptionalEmptyAndTyped(t *testing.T) {
+	type dest struct {
+		Env     map[string]string `map:"env"`
+		Embed   TestEmbedStruct   `map:"embed"`
+		Names   []string          `map:"names"`
+		Structs []TestEmbedStruct `map:"structs"`
+	}
+	kept := func() dest {
+		return dest{
+			Env:     map[string]string{"A": "1"},
+			Embed:   TestEmbedStruct{Name: "e"},
+			Names:   []string{"n"},
+			Structs: []TestEmbedStruct{{Name: "s"}},
+		}
+	}
+	got := kept()
+	if err := MapToStructByTags(map[string]any{}, &got); err != nil || !reflect.DeepEqual(got, kept()) {
+		t.Errorf("nothing given: %+v, %v", got, err)
+	}
+	for _, key := range []string{"env", "embed", "names", "structs"} {
+		for _, v := range []any{nil, "", map[string]any{}, []any{}} {
+			want := kept()
+			if list, ok := v.([]any); ok && key == "names" {
+				want.Names = make([]string, len(list))
+			}
+			got := kept()
+			if err := MapToStructByTags(map[string]any{key: v}, &got); err != nil || !reflect.DeepEqual(got, want) {
+				t.Errorf("%s: %#v: got %+v, %v, want %+v", key, v, got, err, want)
+			}
+		}
+	}
+
+	got = kept()
+	if err := MapToStructByTags(map[string]any{"env": map[string]string{"B": "2"}, "names": []string{"x"}}, &got); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got.Env, map[string]string{"A": "1", "B": "2"}) || !slices.Equal(got.Names, []string{"x"}) {
+		t.Errorf("typed values: got %+v", got)
+	}
+}
+
+// A list whose elements DecodeParams does not fill, such as a []any, is left
+// to the action to read from its params, as probe-db reads its params.
+func TestMapToStructByTags_LeavesListOfOtherElements(t *testing.T) {
+	var dest struct {
+		Params []any `map:"params"`
+	}
+	if err := MapToStructByTags(map[string]any{"params": []any{1, "a"}}, &dest); err != nil || dest.Params != nil {
+		t.Errorf("got %v, %v, want the field left as it is", dest.Params, err)
 	}
 }
 

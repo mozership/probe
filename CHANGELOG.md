@@ -4,6 +4,12 @@ Release notes for each version are generated from the commits by GoReleaser.
 This file records what those notes cannot carry well: changes that break code
 importing probe as a library.
 
+## Unreleased
+
+### Behaviour Changes
+
+- `env` of the shell and ssh actions written as a string or a list, such as `env: "FOO=bar"` or `env: [FOO=bar]`, fails the step before its command runs. It was dropped, and the command ran without the variables. Write it as a map, `env: {FOO: bar}`; a null or an empty `env` still sets none. `sdk.DecodeParams` refuses such a value in the same way for an optional field of a `map[string]string`, a struct, or a list of strings or structs, so an external action built with this version refuses it too
+
 ## v1.45.0 (2026-11-29)
 
 ### Breaking Changes

@@ -95,7 +95,7 @@ with:
     BUILD_VERSION: "{{vars.version}}"
 ```
 
-Numbers and booleans are passed as their text, so `PORT: 8080` sets `PORT` to `8080`. The variables are added to the environment Probe itself runs with.
+Numbers and booleans are passed as their text, so `PORT: 8080` sets `PORT` to `8080`. The variables are added to the environment Probe itself runs with. An `env` that is not a map of names to values, such as `env: "PORT=8080"` or `env: [PORT=8080]`, fails the step before the command runs.
 
 ### `background` (optional)
 

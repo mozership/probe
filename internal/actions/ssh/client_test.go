@@ -742,6 +742,32 @@ func TestExecute(t *testing.T) {
 	}
 }
 
+// An env that is not a map of names to values fails the step before the
+// command is sent, rather than running it without the variables.
+func TestExecuteRefusesEnvOfOtherShape(t *testing.T) {
+	for want, env := range map[string]any{
+		"cannot assign a string to field 'env': give a map of names to values": "FOO=s3cret",
+		"cannot assign a list to field 'env': give a map of names to values":   []any{"FOO=s3cret"},
+	} {
+		srv := newTestServer(t, echo)
+		_, err := Execute(map[string]any{
+			"host":              srv.host(),
+			"port":              srv.port(),
+			"user":              testUser,
+			"password":          testPassword,
+			"cmd":               "uptime",
+			"strict_host_check": false,
+			"env":               env,
+		})
+		if err == nil || err.Error() != want {
+			t.Errorf("Execute() error = %v, want %q", err, want)
+		}
+		if commands, _, _ := srv.received(); len(commands) != 0 {
+			t.Errorf("the server ran %q although env could not be read", commands)
+		}
+	}
+}
+
 func TestExecuteRefusesUnreadableStrings(t *testing.T) {
 	for key, value := range map[string]string{"port": "abc", "strict_host_check": "maybe"} {
 		t.Run(key, func(t *testing.T) {

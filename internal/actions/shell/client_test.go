@@ -924,6 +924,45 @@ func TestExecuteStopsOnUnreadableParameter(t *testing.T) {
 	}
 }
 
+// An env that is not a map of names to values fails the step before the
+// command runs, rather than running it without the variables, with a flat
+// env__ key beside it too. The error does not show the value.
+func TestExecuteRefusesEnvOfOtherShape(t *testing.T) {
+	for name, tt := range map[string]struct {
+		with map[string]any
+		want string
+	}{
+		"a string":                 {map[string]any{"env": "FOO=s3cret"}, "cannot assign a string to field 'env': give a map of names to values"},
+		"a list":                   {map[string]any{"env": []any{"FOO=s3cret"}}, "cannot assign a list to field 'env': give a map of names to values"},
+		"a string with a flat key": {map[string]any{"env": "FOO=s3cret", "env__BAR": "1"}, "cannot assign a string to field 'env': give a map of names to values"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			tt.with["cmd"], tt.with["workdir"] = "touch ran", dir
+			if _, err := Execute(tt.with); err == nil || err.Error() != tt.want {
+				t.Errorf("Execute() error = %v, want %q", err, tt.want)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "ran")); !os.IsNotExist(err) {
+				t.Errorf("the command ran although env could not be read: %v", err)
+			}
+		})
+	}
+}
+
+// An env with nothing in it runs the command without variables of its own.
+func TestExecuteTakesEmptyEnv(t *testing.T) {
+	for _, env := range []any{nil, "", map[string]any{}, []any{}} {
+		got, err := Execute(map[string]any{"cmd": "echo ok", "env": env})
+		if err != nil {
+			t.Errorf("env %#v: %v", env, err)
+			continue
+		}
+		if res := got["res"].(map[string]any); res["stdout"] != "ok\n" {
+			t.Errorf("env %#v: res = %v", env, res)
+		}
+	}
+}
+
 // A command stopped at its timeout is a result marked as timed out, with what
 // it wrote until then, and it is not waited on past the timeout even when a
 // process it started still holds its output open.
