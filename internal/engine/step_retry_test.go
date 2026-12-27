@@ -236,6 +236,27 @@ func TestStep_executeActionWithRetry_TestFailAllAttempts(t *testing.T) {
 	}
 }
 
+// TestStep_executeActionWithRetry_ErrorAfterAResponse retries a step whose
+// first attempt returns a response that fails its test, and whose last ends
+// in an error: the last returned nothing, so the step is left with nothing,
+// rather than with what the attempt before returned.
+func TestStep_executeActionWithRetry_ErrorAfterAResponse(t *testing.T) {
+	runner := &timedRunner{answers: []map[string]any{
+		{"req": map[string]any{"path": "/first"}, "res": map[string]any{"code": 500}, "rt": "50ms", "status": 1},
+		nil,
+	}}
+	step := newStepRun(&Step{Uses: "http", Test: "res.code == 200", Retry: &StepRetry{MaxAttempts: 2}}, nil)
+	step.ctx.Vars = map[string]any{"kept": true}
+	jCtx := &JobContext{runEnv: &runEnv{Printer: newBufferPrinter()}}
+
+	if _, err := step.executeActionWithRetry(runner, map[string]any{}, jCtx, "test"); err == nil {
+		t.Fatal("Expected the error of the last attempt, got nil")
+	}
+	if want := (StepContext{Vars: map[string]any{"kept": true}}); !reflect.DeepEqual(step.ctx, want) {
+		t.Errorf("ctx = %+v, want %+v", step.ctx, want)
+	}
+}
+
 // TestStep_executeActionWithRetry_QuietsNonFinalAttempts pins the behaviour
 // that keeps a readiness wait from logging its retries as errors: an action
 // cannot tell that it is being retried, so the runner silences every attempt

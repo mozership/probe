@@ -348,6 +348,62 @@ func TestWorkflow_RepeatLatencyLeavesOutRetriedError(t *testing.T) {
 	}
 }
 
+// TestWorkflow_RetriedErrorLeavesOutEarlierResponse retries a step whose
+// first attempt returns a response that fails its test, and whose last ends
+// in an error: the failure is told without the request, the response and the
+// time of the attempt before, in a job run once and in a repeated one.
+func TestWorkflow_RetriedErrorLeavesOutEarlierResponse(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		repeat *Repeat
+	}{
+		{name: "once"},
+		{name: "repeated", repeat: &Repeat{Count: 2}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			first := map[string]any{"req": map[string]any{"path": "/first"}, "res": map[string]any{"code": 500}, "rt": "50ms"}
+			runner := &timedRunner{answers: []map[string]any{first, nil, first, nil}}
+			workflow := &Workflow{
+				Name: "Retry",
+				Jobs: []Job{{
+					ID:     "search",
+					Name:   "Search",
+					Repeat: tt.repeat,
+					Steps: []*Step{{
+						Name: "Query", Uses: "http", Test: "res.code == 200",
+						Retry: &StepRetry{MaxAttempts: 2},
+					}},
+				}},
+				printer: newBufferPrinter(),
+			}
+
+			jsonPath := filepath.Join(t.TempDir(), "report.json")
+			if err := workflow.Start(Config{ActionRunner: runner, Timing: true, Reports: []report.Target{{Format: report.JSON, Path: jsonPath}}}); err != nil {
+				t.Fatalf("Start: %v", err)
+			}
+
+			data, err := os.ReadFile(jsonPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var r report.Report
+			if err := json.Unmarshal(data, &r); err != nil {
+				t.Fatalf("invalid JSON: %v", err)
+			}
+			f := r.Jobs[0].Steps[0].Failure
+			if f == nil || f.Kind != outcome.FailureAction || !strings.HasSuffix(f.Message, "connection refused") {
+				t.Fatalf("failure = %+v, want the error of the last attempt", f)
+			}
+			if f.Request != nil || f.Response != nil {
+				t.Errorf("request, response = %v, %v, want none", f.Request, f.Response)
+			}
+			if out := workflow.printer.Out().(*bytes.Buffer).String(); strings.Contains(out, "50ms") {
+				t.Errorf("output shows the time of the first attempt:\n%s", out)
+			}
+		})
+	}
+}
+
 // TestWorkflow_RepeatLeavesOutWarmup repeats a step after two warmup runs,
 // one whose action failed and one whose test did: neither fails the job or
 // sets the exit status, and the counts and the times are of the runs after
