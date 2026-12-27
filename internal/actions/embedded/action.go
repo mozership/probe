@@ -68,14 +68,15 @@ func ServeWithActions(builtin []string, opts ...Option) {
 // ServeWithActions to tell it the names of the actions of Probe.
 func Spec() actionspec.Spec {
 	return actionspec.Spec{
-		Keeps:     []string{sdk.KindReadOnly, sdk.KindAllowHost},
-		Params:    mapping.FieldTags(Req{}),
-		Contracts: actionspec.NoContracts(),
-		ReqFields: mapping.FieldTags(Req{}),
-		ResFields: mapping.FieldTags(Res{}),
-		ReqTypes:  kind.Fields(Req{}),
-		ResTypes:  kind.Fields(Res{}),
-		Required:  [][]string{{"path"}},
-		Choices:   actionspec.NoChoices(),
+		Keeps:      []string{sdk.KindReadOnly, sdk.KindAllowHost},
+		Params:     mapping.FieldTags(Req{}),
+		ParamTypes: kind.Fields(Req{}),
+		Contracts:  actionspec.NoContracts(),
+		ReqFields:  mapping.FieldTags(Req{}),
+		ResFields:  mapping.FieldTags(Res{}),
+		ReqTypes:   kind.Fields(Req{}),
+		ResTypes:   kind.Fields(Res{}),
+		Required:   [][]string{{"path"}},
+		Choices:    actionspec.NoChoices(),
 	}
 }

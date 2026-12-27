@@ -41,6 +41,20 @@ func Of(v any) (string, bool) {
 	return "", false
 }
 
+// Empty reports whether v holds nothing: nil, or a string, a list or a map,
+// of any type, with nothing in it. An action given it for a key that takes
+// another kind loses nothing by leaving the key to its default.
+func Empty(v any) bool {
+	if v == nil {
+		return true
+	}
+	switch rv := reflect.ValueOf(v); rv.Kind() {
+	case reflect.String, reflect.Slice, reflect.Map:
+		return rv.Len() == 0
+	}
+	return false
+}
+
 // Fields returns the kinds of the fields of v, a struct or a pointer to one,
 // by the names their map tags give, as an action that returns the struct
 // sends them: a number for a field of a number type, a string for one of

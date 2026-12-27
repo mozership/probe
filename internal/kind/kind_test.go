@@ -31,6 +31,19 @@ func TestOf(t *testing.T) {
 	}
 }
 
+func TestEmpty(t *testing.T) {
+	for _, v := range []any{nil, "", []any{}, []string(nil), map[string]any{}, map[string]string{}} {
+		if !Empty(v) {
+			t.Errorf("Empty(%#v) = false, want true", v)
+		}
+	}
+	for _, v := range []any{" ", 0, false, []any{nil}, map[string]any{"a": nil}, struct{}{}} {
+		if Empty(v) {
+			t.Errorf("Empty(%#v) = true, want false", v)
+		}
+	}
+}
+
 func TestFields(t *testing.T) {
 	type nested struct {
 		A int `map:"a"`

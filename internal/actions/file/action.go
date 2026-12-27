@@ -39,13 +39,14 @@ func serve() {
 // nothing. It cannot run without path.
 func Spec() actionspec.Spec {
 	return actionspec.Spec{
-		Serve:     serve,
-		Keeps:     []string{sdk.KindReadOnly, sdk.KindAllowHost},
-		Params:    mapping.FieldTags(Req{}),
-		Contracts: actionspec.NoContracts(),
-		ReqFields: mapping.FieldTags(Req{}),
-		ResFields: []string{"content", "exists", "group", "mode", "modified", "owner", "size", "type"},
-		ReqTypes:  kind.Fields(Req{}),
+		Serve:      serve,
+		Keeps:      []string{sdk.KindReadOnly, sdk.KindAllowHost},
+		Params:     mapping.FieldTags(Req{}),
+		ParamTypes: kind.Fields(Req{}),
+		Contracts:  actionspec.NoContracts(),
+		ReqFields:  mapping.FieldTags(Req{}),
+		ResFields:  []string{"content", "exists", "group", "mode", "modified", "owner", "size", "type"},
+		ReqTypes:   kind.Fields(Req{}),
 		ResTypes: map[string]string{
 			"content":  kind.String,
 			"group":    kind.String,

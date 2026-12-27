@@ -22,6 +22,7 @@ func CheckOptions() check.CheckOptions {
 	return check.CheckOptions{
 		Actions:      Names(),
 		Params:       AllParams(),
+		ParamTypes:   AllParamTypes(),
 		Contracts:    Contracts(),
 		ReqFields:    AllReqFields(),
 		ResFields:    AllResFields(),

@@ -7,16 +7,17 @@ import (
 
 func TestUndeclared(t *testing.T) {
 	full := Spec{
-		Serve:     func() {},
-		Keeps:     KeepsNone(),
-		Params:    []string{"url"},
-		Contracts: NoContracts(),
-		ReqFields: []string{},
-		ResFields: []string{"code"},
-		ReqTypes:  map[string]string{},
-		ResTypes:  map[string]string{},
-		Required:  NoneRequired(),
-		Choices:   NoChoices(),
+		Serve:      func() {},
+		Keeps:      KeepsNone(),
+		Params:     []string{"url"},
+		ParamTypes: map[string]string{},
+		Contracts:  NoContracts(),
+		ReqFields:  []string{},
+		ResFields:  []string{"code"},
+		ReqTypes:   map[string]string{},
+		ResTypes:   map[string]string{},
+		Required:   NoneRequired(),
+		Choices:    NoChoices(),
 	}
 	tests := []struct {
 		name string
@@ -25,9 +26,10 @@ func TestUndeclared(t *testing.T) {
 	}{
 		{"every field declared", func(s Spec) Spec { return s }, nil},
 		{"any key taken", func(s Spec) Spec { s.Params, s.AnyParams = nil, true; return s }, nil},
-		{"nothing declared", func(Spec) Spec { return Spec{} }, []string{"Serve", "Keeps", "Params", "Contracts", "ReqFields", "ResFields", "ReqTypes", "ResTypes", "Required", "Choices"}},
+		{"nothing declared", func(Spec) Spec { return Spec{} }, []string{"Serve", "Keeps", "Params", "ParamTypes", "Contracts", "ReqFields", "ResFields", "ReqTypes", "ResTypes", "Required", "Choices"}},
 		{"keeps forgotten", func(s Spec) Spec { s.Keeps = nil; return s }, []string{"Keeps"}},
 		{"params given with any key", func(s Spec) Spec { s.AnyParams = true; return s }, []string{"Params with AnyParams"}},
+		{"param types forgotten", func(s Spec) Spec { s.ParamTypes = nil; return s }, []string{"ParamTypes"}},
 		{"required forgotten", func(s Spec) Spec { s.Required = nil; return s }, []string{"Required"}},
 		{"choices forgotten", func(s Spec) Spec { s.Choices = nil; return s }, []string{"Choices"}},
 	}
@@ -48,6 +50,9 @@ func TestNoneIsDeclared(t *testing.T) {
 	}
 	if NoContracts() == nil || len(NoContracts()) != 0 {
 		t.Errorf("NoContracts() = %#v, want empty and not nil", NoContracts())
+	}
+	if AnyParamTypes() == nil || len(AnyParamTypes()) != 0 {
+		t.Errorf("AnyParamTypes() = %#v, want empty and not nil", AnyParamTypes())
 	}
 	if NoneRequired() == nil || len(NoneRequired()) != 0 {
 		t.Errorf("NoneRequired() = %#v, want empty and not nil", NoneRequired())

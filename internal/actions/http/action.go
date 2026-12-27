@@ -71,16 +71,17 @@ func serve() {
 // contract, for a response checked against an OpenAPI document.
 func Spec() actionspec.Spec {
 	return actionspec.Spec{
-		Serve:     serve,
-		Keeps:     []string{sdk.KindReadOnly, sdk.KindAllowHost},
-		Params:    params(),
-		Contracts: []string{"openapi"},
-		ReqFields: append(mapping.FieldTags(Req{}), "multipart"),
-		ResFields: append(mapping.FieldTags(Res{}), "contract", "violations"),
-		ReqTypes:  kind.Fields(Req{}),
-		ResTypes:  resTypes(),
-		Required:  required(),
-		Choices:   actionspec.NoChoices(),
+		Serve:      serve,
+		Keeps:      []string{sdk.KindReadOnly, sdk.KindAllowHost},
+		Params:     params(),
+		ParamTypes: paramTypes(),
+		Contracts:  []string{"openapi"},
+		ReqFields:  append(mapping.FieldTags(Req{}), "multipart"),
+		ResFields:  append(mapping.FieldTags(Res{}), "contract", "violations"),
+		ReqTypes:   kind.Fields(Req{}),
+		ResTypes:   resTypes(),
+		Required:   required(),
+		Choices:    actionspec.NoChoices(),
 	}
 }
 
@@ -93,6 +94,17 @@ func params() []string {
 		params = append(params, strings.ToLower(m))
 	}
 	return append(params, "basic_auth", "cookies", "form", "keep_cookies", "multipart", "openapi", "trace_header")
+}
+
+// paramTypes returns the kinds of the keys of Req and of those the action
+// reads apart from it that take a map. openapi takes false as well as a map,
+// so it is left out.
+func paramTypes() map[string]string {
+	types := kind.Fields(Req{})
+	for _, key := range []string{"basic_auth", "cookies", "form", "multipart"} {
+		types[key] = kind.Map
+	}
+	return types
 }
 
 // resTypes returns the kinds of the fields of Res and of those the action

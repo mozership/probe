@@ -8,7 +8,7 @@
 // package actions maps the action names to those functions.
 //
 // Every field is declared, an action that has none of something saying so
-// with KeepsNone, NoContracts, NoneRequired, NoChoices or AnyParams, so that one which
+// with KeepsNone, NoContracts, NoneRequired, NoChoices, AnyParamTypes or AnyParams, so that one which
 // forgets a field is told apart from one that has nothing to give;
 // Undeclared reports the fields left out.
 package actionspec
@@ -31,6 +31,13 @@ type Spec struct {
 	// AnyParams says that the action takes any key in with, so that probe
 	// check refuses none.
 	AnyParams bool
+	// ParamTypes are the kinds of the keys the action takes in with, as
+	// number, string, bool, map or list, for probe check to report a value
+	// written that is not a map or a list for a key that takes one, as
+	// env: "A=1" for the shell action. kind.Fields gives those of a Req. A
+	// key left out may take a value of any kind. An action that takes any
+	// key declares AnyParamTypes.
+	ParamTypes map[string]string
 	// Contracts are the keys of with that ask the action to check a step
 	// against a contract, such as openapi for the http action. An action
 	// that checks none declares NoContracts.
@@ -81,6 +88,10 @@ type Choices struct {
 // NoneRequired.
 func KeepsNone() []string { return []string{} }
 
+// AnyParamTypes declares an action whose keys of with take a value of any
+// kind.
+func AnyParamTypes() map[string]string { return map[string]string{} }
+
 // NoContracts declares an action that checks a step against no contract.
 func NoContracts() []string { return []string{} }
 
@@ -108,6 +119,9 @@ func (s Spec) Undeclared() []string {
 	}
 	if s.Params != nil && s.AnyParams {
 		out = append(out, "Params with AnyParams")
+	}
+	if s.ParamTypes == nil {
+		out = append(out, "ParamTypes")
 	}
 	if s.Contracts == nil {
 		out = append(out, "Contracts")

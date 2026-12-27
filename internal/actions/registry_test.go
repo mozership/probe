@@ -367,17 +367,18 @@ func TestSpecsAreFresh(t *testing.T) {
 // keeps to under --read-only and --allow-host.
 func TestRegistryReturnsCopies(t *testing.T) {
 	for name, get := range map[string]func() any{
-		"Keeps":        func() any { return Keeps() },
-		"Contracts":    func() any { return Contracts() },
-		"AllParams":    func() any { return AllParams() },
-		"AllReqFields": func() any { return AllReqFields() },
-		"AllResFields": func() any { return AllResFields() },
-		"AllReqTypes":  func() any { return AllReqTypes() },
-		"AllResTypes":  func() any { return AllResTypes() },
-		"AllRequired":  func() any { return AllRequired() },
-		"AllChoices":   func() any { return AllChoices() },
-		"WithFields":   func() any { return WithFields() },
-		"Names":        func() any { return Names() },
+		"Keeps":         func() any { return Keeps() },
+		"Contracts":     func() any { return Contracts() },
+		"AllParams":     func() any { return AllParams() },
+		"AllParamTypes": func() any { return AllParamTypes() },
+		"AllReqFields":  func() any { return AllReqFields() },
+		"AllResFields":  func() any { return AllResFields() },
+		"AllReqTypes":   func() any { return AllReqTypes() },
+		"AllResTypes":   func() any { return AllResTypes() },
+		"AllRequired":   func() any { return AllRequired() },
+		"AllChoices":    func() any { return AllChoices() },
+		"WithFields":    func() any { return WithFields() },
+		"Names":         func() any { return Names() },
 	} {
 		want := fmt.Sprint(get())
 		spoil(reflect.ValueOf(get()))
@@ -392,6 +393,35 @@ func TestRegistryReturnsCopies(t *testing.T) {
 func TestWithFields(t *testing.T) {
 	if got := WithFields(); !slices.Equal(got, []string{"hello"}) {
 		t.Errorf("WithFields() = %v, want [hello]", got)
+	}
+}
+
+// Each built-in action declares the kinds only of keys it takes, and probe
+// check reports a value of another kind for those that take a map or a list:
+// these, and no other.
+func TestParamTypes(t *testing.T) {
+	var got []string
+	for _, name := range Names() {
+		params := AllParams()[name]
+		for key, k := range AllParamTypes()[name] {
+			if !slices.Contains(params, key) {
+				t.Errorf("%s declares the kind of %q, which is not a key it takes", name, key)
+			}
+			if k == kind.Map || k == kind.List {
+				got = append(got, name+"."+key+" "+k)
+			}
+		}
+	}
+	slices.Sort(got)
+	want := []string{
+		"consistency.history list",
+		"embedded.vars map",
+		"http.basic_auth map", "http.cookies map", "http.form map", "http.headers map", "http.multipart map",
+		"shell.env map", "shell.ready map",
+		"ssh.env map",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("keys that take a map or a list = %v, want %v", got, want)
 	}
 }
 

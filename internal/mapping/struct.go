@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/mozership/probe/internal/kind"
 )
 
 const (
@@ -391,7 +393,8 @@ func assignField(field reflect.Value, params map[string]any, key string, require
 		case reflect.Struct, reflect.Pointer:
 			return assignStructSlice(field, params, key, required)
 		default:
-			// Nothing is taken into a list of another element type.
+			// Nothing is taken into a list of another element type, such as
+			// []any, which an action reads from its params itself.
 			if required {
 				return fmt.Errorf("required field '%s' is a list of %s, which cannot be given", key, field.Type().Elem())
 			}
@@ -402,24 +405,52 @@ func assignField(field reflect.Value, params map[string]any, key string, require
 	}
 }
 
+// refuseOther returns the error of v, a value of another shape than the
+// optional field key takes, which want tells. A null, or a value with nothing
+// in it, is no error: the field is left as it is, and nothing is dropped. The
+// error does not show v, which may hold a secret.
+func refuseOther(v any, key, want string) error {
+	if kind.Empty(v) {
+		return nil
+	}
+	given := fmt.Sprintf("%T", v)
+	if k, ok := kind.Of(v); ok {
+		given = "a " + k
+	}
+	return fmt.Errorf("cannot assign %s to field '%s': give %s", given, key, want)
+}
+
 func assignStruct(field reflect.Value, params map[string]any, key string, required bool) error {
 	nested, ok := params[key].(map[string]any)
 	if !ok {
 		if required {
 			return fmt.Errorf("required field '%s' is missing or not a map[string]any", key)
 		}
-		return nil
+		return refuseOther(params[key], key, "a map")
 	}
 	return MapToStructByTags(nested, field.Addr().Interface())
 }
 
 // assignStringMap merges params[key] into the map field has.
 func assignStringMap(field reflect.Value, params map[string]any, key string, required bool) error {
-	v, ok := params[key].(map[string]any)
-	if !ok && required {
-		return fmt.Errorf("expected map[string]any for field '%s'", key)
+	base := field.Interface().(map[string]string)
+	if strs, ok := params[key].(map[string]string); ok {
+		merged := make(map[string]string, len(base)+len(strs))
+		maps.Copy(merged, base)
+		maps.Copy(merged, strs)
+		field.Set(reflect.ValueOf(merged))
+		return nil
 	}
-	merged, err := mergeStringMaps(field.Interface().(map[string]string), v)
+	v, ok := params[key].(map[string]any)
+	if !ok {
+		if required {
+			return fmt.Errorf("expected map[string]any for field '%s'", key)
+		}
+		if err := refuseOther(params[key], key, "a map of names to values"); err != nil {
+			return err
+		}
+	}
+	merged, err := mergeStringMaps(base, v)
 	if err != nil {
 		return fmt.Errorf("%w in field '%s'", err, key)
 	}
@@ -459,6 +490,7 @@ func assignStringSlice(field reflect.Value, params map[string]any, key string, r
 		if required {
 			return fmt.Errorf("required field '%s' is missing or not a []string", key)
 		}
+		return refuseOther(v, key, "a list of strings")
 	}
 	return nil
 }
@@ -471,7 +503,7 @@ func assignStructSlice(field reflect.Value, params map[string]any, key string, r
 		if required {
 			return fmt.Errorf("required field '%s' is missing or not a list of maps", key)
 		}
-		return nil
+		return refuseOther(params[key], key, "a list of maps")
 	}
 	elemType := field.Type().Elem()
 	isPointer := elemType.Kind() == reflect.Pointer

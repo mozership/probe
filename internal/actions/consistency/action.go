@@ -184,13 +184,14 @@ func serve() {
 // the history could not have happened, and says why.
 func Spec() actionspec.Spec {
 	return actionspec.Spec{
-		Serve:     serve,
-		Keeps:     []string{sdk.KindReadOnly, sdk.KindAllowHost},
-		Params:    mapping.FieldTags(Req{}),
-		Contracts: actionspec.NoContracts(),
-		ReqFields: []string{"model", "operations"},
-		ResFields: []string{"keys", "operations", "result"},
-		ReqTypes:  map[string]string{"model": kind.String, "operations": kind.Number},
+		Serve:      serve,
+		Keeps:      []string{sdk.KindReadOnly, sdk.KindAllowHost},
+		Params:     mapping.FieldTags(Req{}),
+		ParamTypes: kind.Fields(Req{}),
+		Contracts:  actionspec.NoContracts(),
+		ReqFields:  []string{"model", "operations"},
+		ResFields:  []string{"keys", "operations", "result"},
+		ReqTypes:   map[string]string{"model": kind.String, "operations": kind.Number},
 		ResTypes: map[string]string{
 			"keys":       kind.Number,
 			"operations": kind.Number,

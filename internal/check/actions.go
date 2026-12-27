@@ -10,6 +10,7 @@ import (
 	"github.com/mozership/probe/internal/actionref"
 	"github.com/mozership/probe/internal/engine"
 	"github.com/mozership/probe/internal/expr"
+	"github.com/mozership/probe/internal/kind"
 	"github.com/mozership/probe/internal/suggest"
 )
 
@@ -218,6 +219,7 @@ func (c *checker) withKeys(action string, with map[string]any, path, where, fiel
 			continue
 		}
 		if !known || slices.Contains(params, key) {
+			c.withKind(action, key, with[key], path, where, field)
 			c.withValue(action, key, with[key], path, where, field)
 			continue
 		}
@@ -225,6 +227,25 @@ func (c *checker) withKeys(action string, with map[string]any, path, where, fiel
 		msg += suggest.Hint(key, params)
 		c.add(SeverityError, c.line(path+"."+key), where, "%s", msg)
 	}
+}
+
+// withKind reports v, the value of key in with at path, when the key takes a
+// map or a list and v is of another kind, which the action refuses. A value
+// that is a template is known only when it runs, unless it has text around
+// it, which makes it a string; and one with nothing in it leaves the key to
+// its default. Neither is reported. The finding does not show v, which may
+// be a secret, as in env: "TOKEN=...".
+func (c *checker) withKind(action, key string, v any, path, where, field string) {
+	want := c.opts.ParamTypes[action][key]
+	takes := map[string]string{kind.Map: "a map of names to values", kind.List: "a list"}[want]
+	got, known := kind.Of(v)
+	if takes == "" || !known || got == want || kind.Empty(v) {
+		return
+	}
+	if s, ok := v.(string); ok && strings.TrimSpace(expr.ReplaceTemplates(s, "")) == "" {
+		return
+	}
+	c.add(SeverityError, c.line(path+"."+key), where, "%s: %s is a %s, which the %s action does not take; it takes %s", field, key, got, action, takes)
 }
 
 // withValue reports v, the value of key in with at path, when the key takes
